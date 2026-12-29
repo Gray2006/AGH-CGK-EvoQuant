@@ -1131,11 +1131,17 @@ def visible_result(value):
                                 metric(f"{mode} / {name}", metrics, period)
         ref = data.get("reference")
         if isinstance(ref, dict):
+            modes = {"base": "基础成本", "stress": "双倍成本", "cash": "现金",
+                     "equal_weight_base": "等权基准", "equal_weight_stress": "等权双倍成本"}
             for i, h in enumerate(ref.get("holdouts", []), 1):
                 for name, item in (h.get("strategy") or {}).items():
-                    metric(name, item, f"第 {i} 窗")
+                    metric(modes.get(name, name), item, f"第 {i} 窗")
+                    if "liquidity" in item:
+                        liq = item["liquidity"]
+                        table[-1].update({"参与率峰值": percent(liq["peak_prior_share"]),
+                                          "开仓拒单": liq["blocked"]["entry"], "平仓拒单": liq["blocked"]["exit"]})
                 for name, item in h.get("comparators", {}).items():
-                    metric(name, item, f"第 {i} 窗")
+                    metric(modes.get(name, name), item, f"第 {i} 窗")
             if isinstance(ref.get("by_inst"), dict):
                 table = [
                     {
@@ -1197,4 +1203,17 @@ def visible_result(value):
             summary["verified"] = critical["verified"]
     else:
         summary = project(value)
-    return {"data": summary, "rows": rows, "truncated": truncated, "curves": verified_curve_series(value)}
+    output = {"data": summary, "rows": rows, "truncated": truncated, "curves": verified_curve_series(value)}
+    if isinstance(data, dict) and data.get("schema") in {"evoquant.vps-spot-reference/2","evoquant.vps-spot-reference/3"} and value.get("verified") is True:
+        ref = data["reference"]
+        assessment = ref["assessment"]
+        output["review"] = {
+            "raw": data["source"]["raw_capture_verified"],
+            "qualified": ref["eligible_count"], "candidates": ref["candidate_count"],
+            "passing": assessment["passing_windows"], "status": assessment["status"],
+            "capacity": ref.get("liquidity_policy"),
+            "windows": [{"excess": percent(w["stress_excess_over_equal_weight"]),
+                         "failed": [k for k,v in w["axes"].items() if v is False]}
+                        for w in assessment["windows"]],
+        }
+    return output

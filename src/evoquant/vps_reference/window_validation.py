@@ -25,6 +25,7 @@ def _small_report(run):
         "total_return": run["summary"]["total_return"],
         "max_dd": run["summary"]["max_dd"],
         "n_fills": run["n_trades"],
+        **({"liquidity": run["liquidity"]} if "liquidity" in run else {}),
         "open_positions": run["open_positions"],
         "ledger": run["ledger"],
         "concentration": run["concentration"],
@@ -53,7 +54,7 @@ def _hold_comparator(history, initial, fee, bps):
     }
 
 
-def multiwindow(history, plan):
+def multiwindow(history, plan, *, cap_prior_volume=False):
     """Freeze a single winner on the training prefix, evaluate each later window cash-reset once.
 
     Plan is a local declaration; this is not authenticated preregistration. The
@@ -104,6 +105,7 @@ def multiwindow(history, plan):
         "fee_rate": plan["fee_rate"],
         "slippage_bps": plan["slippage_bps"],
         "allow_short": False,
+        "cap_prior_volume": cap_prior_volume,
     }
     stress = dict(opts, fee_rate=2 * opts["fee_rate"], slippage_bps=2 * opts["slippage_bps"])
     train = {s: rows[:cut_index] for s, rows in hist.items()}
@@ -122,8 +124,10 @@ def multiwindow(history, plan):
                 "n_fills": min(a["n_trades"], b["n_trades"]),
             }
         )
+        if cap_prior_volume:
+            ranked[-1]["blocked_orders"] = sum(sum(run["liquidity"]["blocked"].values()) for run in (a,b))
     ranked.sort(key=lambda x: (-min(x["base_return"], x["stress_return"]), -x["max_drawdown"], digest(x["params"])))
-    eligible = [r for r in ranked if r["n_fills"] > 0 and min(r["base_return"], r["stress_return"]) >= 0]
+    eligible = [r for r in ranked if not r.get("blocked_orders") and r["n_fills"] > 0 and min(r["base_return"], r["stress_return"]) >= 0]
     winner = eligible[0] if eligible else None
     holdouts = []
     for a, b, first, last in ranges:

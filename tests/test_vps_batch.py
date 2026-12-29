@@ -339,3 +339,61 @@ def test_raw_capture_bytes_frozen_and_reconstructed(tmp_path):
     b.export_result(db, "study", result)
     assert result.read_bytes() == encoded(expected)
     assert expected["source"]["raw_capture_verified"]
+
+
+def test_thin_holdouts_and_v2_replay(tmp_path):
+    from evoquant.studio2_tools import visible_result
+
+    p, _, _ = fixture(tmp_path)
+    history = p / "history.json"
+    plan = p / "plan.json"
+    hist = json.loads(history.read_bytes())
+    for bars in hist.values():
+        for bar in bars[100:]:
+            bar["v"] = 0.001
+    history.write_bytes(encoded(hist))
+    old = bridge.spot_result(history, plan, schema=bridge.SPOT_V2)
+    assert "liquidity_policy" not in old["reference"]
+    (p / "report.json").write_bytes(encoded(old))
+    assert reopen_vps_spot(p)["report"] == old
+    new = bridge.spot_result(history, plan)
+    ref = new["reference"]
+    assert ref["eligible_count"] == old["reference"]["eligible_count"] > 0
+    assert not ref["assessment"]["axes"]["within_liquidity"]
+    assert ref["holdouts"][0]["strategy"]["base"]["liquidity"]["blocked"]["entry"]
+    (p / "report.json").write_bytes(encoded(new))
+    review = visible_result(reopen_vps_spot(p))["review"]
+    assert "within_liquidity" in review["windows"][0]["failed"]
+
+    for bars in hist.values():
+        for bar in bars[:100]:
+            bar["v"] = 0.001
+    history.write_bytes(encoded(hist))
+    ref = bridge.spot_result(history, plan)["reference"]
+    assert ref["eligible_count"] == 0
+    assert ref["liquidity_policy"]["blocked_training_candidates"] == ref["candidate_count"]
+    assert ref["assessment"]["axes"]["within_liquidity"] is None
+
+
+def test_exit_uses_previous_closed_volume_and_keeps_rejected_position(tmp_path):
+    from evoquant.vps_reference.research import replay
+
+    p, _, _ = fixture(tmp_path)
+    history = json.loads((p / "history.json").read_bytes())
+
+    def run(data):
+        return replay(data, bar="1d", as_of_ms=1720000000000, initial=1000,
+                      allow_short=False, cap_prior_volume=True, params={"take_profit": 0.03})
+
+    buy, sell = run(history)["trades"][:2]
+    assert buy["side"] == "buy" and sell["side"] == "sell"
+    sample = {s: [b for b in bars if b["t"] <= sell["execution_ts_ms"]] for s, bars in history.items()}
+    bars = sample[sell["symbol"]]
+    bars[-1]["v"] = 0.001
+    assert run(sample)["trades"] == [buy, sell]
+    bars[-2]["v"] = 0.001
+    result = run(sample)
+    assert result["trades"] == [buy]
+    assert result["open_positions"] == 1
+    assert result["liquidity"]["blocked"] == {"entry": 0, "exit": 1}
+    assert 0 < result["liquidity"]["peak_prior_share"] <= 0.01

@@ -16,7 +16,8 @@ from .vps_reliability import multiwindow_strict
 
 INPUT_LIMIT = 32 * 1024 * 1024
 SPOT_LEGACY_SCHEMA = "evoquant.vps-spot-reference/1"
-SPOT_SCHEMA = "evoquant.vps-spot-reference/2"
+SPOT_V2 = "evoquant.vps-spot-reference/2"
+SPOT_SCHEMA = "evoquant.vps-spot-reference/3"
 AUDIT_SCHEMA = "evoquant.vps-fill-audit/1"
 
 
@@ -48,7 +49,7 @@ def _json(raw):
 def spot_result_bytes(hraw, praw, rraw=None, capture_dir=None, *, schema=SPOT_SCHEMA):
     if (rraw is None) != (capture_dir is None):
         raise ValueError("capture receipt and raw page directory must be supplied together")
-    if schema not in {SPOT_LEGACY_SCHEMA, SPOT_SCHEMA}:
+    if schema not in {SPOT_LEGACY_SCHEMA, SPOT_V2, SPOT_SCHEMA}:
         raise ValueError("unsupported VPS spot report schema")
     hist, spec = _json(hraw), _json(praw)
     if type(hist) is not dict or type(spec) is not dict:
@@ -63,7 +64,7 @@ def spot_result_bytes(hraw, praw, rraw=None, capture_dir=None, *, schema=SPOT_SC
             "raw_capture_verified": True,
             "receipt_sha256": digest(rraw),
         }
-    report = multiwindow_strict(hist, spec) if schema == SPOT_SCHEMA else multiwindow(hist, spec)
+    report = multiwindow(hist, spec) if schema == SPOT_LEGACY_SCHEMA else multiwindow_strict(hist, spec, capped=schema == SPOT_SCHEMA)
     return {
         "schema": schema,
         "history_file_sha256": digest(hraw),

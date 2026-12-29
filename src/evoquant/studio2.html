@@ -499,6 +499,30 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 
 .tool-busy {color:#efb568}
 @media (max-width:1000px){.tool-head {display:block}.tool-head select {max-width:none;margin-top:10px}.tool-form{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}}
+.chart-panel{position:relative}
+.chart-panel .plot{cursor:crosshair;outline-offset:3px}
+#cursorNote{position:absolute;z-index:2;pointer-events:none;background:#1a293a;border:1px solid #3b536b;border-radius:8px;box-shadow:0 6px 20px #0005;padding:10px 14px;line-height:1.75;color:#eef6ff;font-size:12px;white-space:pre}
+.review-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}
+.review-strip article{padding:14px;background:#0e1723;border:1px solid var(--line);border-radius:8px}
+.review-strip strong{display:block;font-size:21px;margin:8px 0}
+.review-strip p{color:#adbed1;font-size:13px;line-height:1.65}
+.review-strip .warn{color:#f3b56c}
+@media(min-width:1100px) and (max-height:960px){
+  header{min-height:60px;margin-bottom:8px;padding:8px 0}
+  main{padding-bottom:4px}
+  .cards,.grid{gap:14px;margin-bottom:14px}
+  .cards section{min-height:118px;padding:15px 18px}
+  .cards .value{margin:8px 0 4px}
+  .chart-panel,.research-panel{min-height:306px;padding:16px 18px}
+  .chart-panel .plot{height:211px}
+  .task{padding:12px 0}
+  .task .track{margin:9px 0 6px}
+  .holdings-panel,.risk-panel{min-height:262px;padding:15px 18px}
+  .holdings-panel td,.holdings-panel th{padding:10px 4px}
+  .risk-panel .risk{margin-top:16px}
+  .risk-panel .note{margin-top:12px}
+  .foot small{letter-spacing:.5px}
+}
 </style></head>
 <body>
 <aside>
@@ -600,13 +624,35 @@ function spark(values,color){
 }
 function cards(s){
   const cur=s?.currency||"未声明";
-  let data=[["模拟总净值 · "+cur,money(s?.equity),"已复验模拟","非实时账户"],
+  let data=[["模拟总净值 · "+cur,money(s?.equity),"已复验","离线模拟"],
    ["持仓市值 · "+cur,money(s?.holdings),percent(s?.exposure),"仓位"],
    ["可用现金 · "+cur,money(s?.available),s&&num(s.equity)>0?percent(num(s.available)/num(s.equity)):"—","现金占比"],
    ["历史最大回撤",percent(s?.drawdown),percent(s?.drawdown_limit),"风控上限"]];
   return '<div class="cards">'+data.map(([a,b,c,d],i)=>'<section><small>'+esc(a)+'</small><div class="value">'+esc(b)+'</div><div class="row"><small><span class="'+(i===0?"up":"")+'">'+esc(c)+'</span>　'+esc(d)+'</small>'+spark((s?.sparks?.[i]||[]).map(num).filter(v=>v!==null),["#44dfbe","#799bff","#b69bff","#ff8494"][i])+'</div></section>').join("")+'</div>';
 }
 const labels={trend:"趋势研究",hold:"目标持有",base:"历史组合",equal_hold_benchmark:"等权持有基准"};
+let probePoints=[],probeIndex=0;
+function probe(event){
+  const svg=event.currentTarget,note=$("cursorNote");
+  if(!probePoints.length||!note)return;
+  if(event.type==="keydown"){
+    if(!["ArrowLeft","ArrowRight"].includes(event.key))return;
+    event.preventDefault();
+    probeIndex=Math.max(0,Math.min(probePoints.length-1,probeIndex+(event.key==="ArrowLeft"?-1:1)));
+  }else if(event.type==="pointermove"){
+    const x=(event.clientX-svg.getBoundingClientRect().left)*650/svg.clientWidth-4;
+    probeIndex=probePoints.reduce((best,p,i)=>Math.abs(p.x-x)<Math.abs(probePoints[best].x-x)?i:best,0);
+  }
+  const p=probePoints[probeIndex];
+  $("cross").setAttribute("transform","translate("+p.x+",0)");
+  $("cross").setAttribute("visibility","visible");
+  note.textContent=p.text;
+  note.hidden=false;
+  note.style.top=(svg.getBoundingClientRect().top-svg.parentElement.getBoundingClientRect().top+8)+"px";
+  note.style.left=Math.max(4,Math.min(svg.parentElement.clientWidth-note.offsetWidth-5,
+    svg.getBoundingClientRect().left-svg.parentElement.getBoundingClientRect().left+(p.x+4)*svg.clientWidth/650+(p.x>300?-note.offsetWidth-12:12)))+"px";
+}
+function hideProbe(){$("cursorNote").hidden=true;$("cross").setAttribute("visibility","hidden")}
 function chartSvg(s){
   if(!s?.series?.length)return empty("尚无已复验收益曲线。运行人工演示，或复验明确本地报告。");
   const all=s.series[0][1];
@@ -620,13 +666,20 @@ function chartSvg(s){
   let lo=Math.min(0,...vals),hi=Math.max(0,...vals),pad=Math.max((hi-lo)*.08,.08);lo-=pad;hi+=pad;
   const pos=(i,v)=>(586*i/Math.max(1,indexes.get(days[days.length-1]))).toFixed(2)+","+(180*(hi-v)/(hi-lo)).toFixed(2);
   const points=series.map(x=>x[1].map(p=>pos(...p)).join(" "));
+  const byDay=series.map(([k,a])=>[labels[k]||k,new Map(a)]);
+  probePoints=days.map(day=>{
+    const i=indexes.get(day);
+    return {x:Number(pos(i,0).split(",")[0]),text:[day,...byDay.map(([label,points])=>
+       label+"   "+(points.has(i)?points.get(i).toFixed(2)+"%":"—"))].join("\n")};
+  });
+  probeIndex=days.length-1;
   const cols=["#44dfbe","#819eff"];
   let html='<div class="legend">'+series.map(([key],i)=>'<b style="color:'+cols[i]+'">'+(i===0?"━━":"┄┄")+'</b>'+esc(labels[key]||key)+"　").join("")+'</div>';
-  html+='<svg class="plot" viewBox="-4 -10 650 222" preserveAspectRatio="none" role="img" aria-label="已复验模拟收益走势"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#36d6b7" stop-opacity=".24"/><stop offset="1" stop-color="#36d6b7" stop-opacity="0"/></linearGradient></defs>';
+  html+='<svg class="plot" tabindex="0" onpointermove="probe(event)" onpointerleave="hideProbe()" onfocus="probe(event)" onblur="hideProbe()" onkeydown="probe(event)" viewBox="-4 -10 650 222" preserveAspectRatio="none" role="img" aria-label="已复验模拟收益走势"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#36d6b7" stop-opacity=".24"/><stop offset="1" stop-color="#36d6b7" stop-opacity="0"/></linearGradient></defs>';
   for(let i=0;i<5;i++){let tickDate=new Date(firstDate+(finalDate.getTime()-firstDate)*i/4).toISOString().slice(5,10),v=hi-(hi-lo)*i/4;html+='<path stroke="#283549" stroke-dasharray="3 4" d="M0 '+i*45+'h586"/><text x="600" y="'+(i*45+4)+'" fill="#91a2ba" font-size="12">'+v.toFixed(1)+'%</text><text x="'+i*146.5+'" text-anchor="'+(i===0?"start":i===4?"end":"middle")+'" y="205" font-size="12" fill="#91a2ba">'+esc(tickDate)+'</text>';}
   if(points[0])html+='<polygon points="0,180 '+points[0]+' 586,180" fill="url(#g)"/>';
   series.forEach(([,p],i)=>{html+='<polyline fill="none" stroke="'+cols[i]+'" stroke-width="'+(i===0?"2.4":"1.7")+'" '+(i===0?'':'stroke-dasharray="5 4"')+' points="'+points[i]+'"/>';if(i===0){const tail=pos(...p[p.length-1]).split(",");html+='<circle cx="'+tail[0]+'" cy="'+tail[1]+'" r="3.5" fill="#44dfbe"/>';}});
-  return html+'</svg>';
+  return html+'<path id="cross" visibility="hidden" stroke="#90a5be" stroke-dasharray="3 4" d="M0 0v180"/></svg><div id="cursorNote" role="status" hidden></div>';
 }
 function chart(s){
   return '<section class="chart-panel"><div class="row"><h2>历史收益走势 · 已复验模拟</h2><div class="tabs">'+[[30,"1 个月"],[90,"3 个月"],[180,"6 个月"],[0,"全部"]].map(([n,k])=>'<button class="'+(period===n?"on":"")+'" onclick="period='+n+';render()">'+k+'</button>').join("")+'</div></div>'+chartSvg(s)+'</section>';
@@ -706,12 +759,25 @@ function inspectCurve(id,value){
   $("curve-reading").textContent=q.at+" · 权益 "+q.equity+" · 原始第 "+(q.index+1)+" 点";
   const x=25+q.x*.95,$m=$("curve-marker");$m.setAttribute("x1",x);$m.setAttribute("x2",x);
 }
+function spotReview(r){
+  const axes={base_profit:"基础收益非正",stress_profit:"压力收益非正",base_excess_equal_weight:"基础收益未跑赢等权",
+    stress_excess_equal_weight:"压力收益未跑赢等权",drawdown_within_cap:"回撤超限",sufficient_fills:"成交不足",within_liquidity:"成交容量不足"};
+  const noWinner=r.status==="abstained";
+  let detail=r.capacity?"上一周期成交量上限 "+percent(r.capacity.max_prior_volume_share)+" · 训练受限 "+r.capacity.blocked_training_candidates+" 组":"旧报告未限制参与率";
+  let summary='<article><small>训练合格 '+esc(r.qualified)+' / '+esc(r.candidates)+'</small><strong class="'+(r.status==="local_axes_pass"?"up":"warn")+'">'+
+      (noWinner?"未选出候选":esc(r.passing)+" / "+r.windows.length+" 窗通过")+'</strong><p>'+esc(detail)+'</p></article>';
+  return '<div class="review-strip">'+summary+r.windows.map((w,i)=>
+    '<article><small>第 '+(i+1)+' 窗 · 双倍成本超额</small><strong class="'+(noWinner||w.failed.length?"warn":"up")+'">'+
+    esc(w.excess??"未评估")+'</strong><p>'+esc(noWinner?"仅显示对照":w.failed.map(key=>axes[key]||key).join(" · ")||"各项通过")+'</p></article>').join("")+
+    '</div><small>'+(r.raw?"已核对原始页面":"仅本地声明")+' · 对照为未限量的理论等权组合 · 仅作研究，不自动采用</small>';
+}
 function actualResult(id){
   const result=toolResults[id];
   if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
   let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  if(v.review)h+=spotReview(v.review);
   if(d['对账结论'])h+='<p class="note">'+esc(d['对账结论'])+'</p>';
   if(d['训练诊断结论'])h+='<p class="note">'+esc(d['训练诊断结论'])+'；本次回执 '+esc(d.new_gate_receipts)+' · 剩余预算 '+esc(d.remaining_budget)+' · 模型调用 '+esc(d.model_calls)+'</p>';
   if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';

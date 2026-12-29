@@ -1574,7 +1574,7 @@ class Workbench:
         path = self.vps_result["path"]
         cb = (
             svc.reopen_vps_spot
-            if self.vps_result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2"}
+            if self.vps_result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2", "evoquant.vps-spot-reference/3"}
             else svc.reopen_vps_audit
         )
         self.start("VPS 结果复验", lambda: cb(path), self.show_vps)
@@ -1585,7 +1585,7 @@ class Workbench:
         self.tabs.select(self.vps_tab)
         r = result["report"]["reference"]
         rows = []
-        if result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2"}:
+        if result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2", "evoquant.vps-spot-reference/3"}:
             winner = r["frozen_winner"]
             good = r["positive_all_stress_windows"]
             self.vps_info.set(
@@ -1609,6 +1609,8 @@ class Workbench:
                     "drawdown_within_cap": "回撤上限",
                     "sufficient_fills": "最低成交数",
                 }
+                if "within_liquidity" in assessment["axes"]:
+                    axis_names["within_liquidity"] = "前日成交量限制"
                 for name, value in assessment["axes"].items():
                     rows.append(
                         (
@@ -2594,7 +2596,7 @@ def main(argv=None):
             wait_for(lambda: "完成" in app.status.get(), app.replay_swap)
             wait_for(lambda: getattr(app, "vps_result", None) is not None, app.run_vps_spot)
             assert app.vps_result["verified"] and len(app.vps_result["report"]["reference"]["holdouts"]) == 2
-            assert app.vps_result["report"]["schema"] == "evoquant.vps-spot-reference/2"
+            assert app.vps_result["report"]["schema"] == "evoquant.vps-spot-reference/3"
             assert app.vps_result["report"]["reference"]["assessment"]["learning_success_verified"] is False
             wait_for(lambda: "完成" in app.status.get(), app.replay_vps)
             wait_for(lambda: app.vps_result["report"]["schema"] == "evoquant.vps-fill-audit/1", app.run_vps_audit)
@@ -2632,7 +2634,7 @@ def main(argv=None):
             assert first_digest in {t["result_sha256"] for t in app.batch_result["tasks"]}
             exported = batch_fixture / "export.json"
             wait_for(exported.is_file, lambda: app.batch_export("spot", exported))
-            assert json.loads(exported.read_bytes())["schema"] == "evoquant.vps-spot-reference/2"
+            assert json.loads(exported.read_bytes())["schema"] == "evoquant.vps-spot-reference/3"
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")

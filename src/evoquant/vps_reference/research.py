@@ -27,6 +27,7 @@ INTERVALS = {
     "1d": 86400,
 }
 WARMUP = 61
+MAX_PRIOR_SHARE = 0.01
 # Fixed research defaults; intentionally independent of mutable live configuration.
 DEFAULT_PARAMS = {
     "per_position_pct": 0.15,
@@ -156,6 +157,7 @@ def replay(
     min_edge=0.0,
     allow_short=True,
     funding_rate_per_bar=None,
+    cap_prior_volume=False,
 ):
     """Use only the last *closed* bar, schedule fixed notional intents for next open.
 
@@ -223,6 +225,8 @@ def replay(
     def mark(prices):
         return cash + sum(v["margin"] + v["dir"] * (prices[s] - v["fill"]) * v["qty"] for s, v in pos.items())
 
+    blocked = {"entry": 0, "exit": 0}
+    peak_participation = 0.0
     for i in range(WARMUP, len(ts)):
         opening = {s: hist[s][i]["o"] for s in symbols}
         closing = {s: hist[s][i]["c"] for s in symbols}
@@ -233,14 +237,21 @@ def replay(
             cash -= f
             by_inst[s]["funding_paid"] += f
             v["funding"] += f
+        used = {}
         for order in pending:
             s = order.symbol
             r = by_inst[s]
             px = opening[s]
+            prior = hist[s][i - 1]["v"]
+            consumed = used.get(s, 0.0)
             if order.direction == 0:
-                v = pos.pop(s, None)
+                v = pos.get(s)
                 if v is None:
                     continue
+                if cap_prior_volume and consumed + v["qty"] > prior * MAX_PRIOR_SHARE:
+                    blocked["exit"] += 1
+                    continue
+                del pos[s]
                 sign = -v["dir"]
                 fill = px * (1 + sign * slip)
                 qty = v["qty"]
@@ -263,6 +274,9 @@ def replay(
                 fee = order.budget * fee_rate
                 if order.budget < 10 or order.budget + fee > cash:
                     continue
+                if cap_prior_volume and consumed + qty > prior * MAX_PRIOR_SHARE:
+                    blocked["entry"] += 1
+                    continue
                 cash -= order.budget + fee
                 pos[s] = {
                     "qty": qty,
@@ -277,6 +291,9 @@ def replay(
                 }
                 last_open[s] = i
                 extra = {}
+            if cap_prior_volume:
+                used[s] = consumed + qty
+                peak_participation = max(peak_participation, used[s] / prior)
             cost = qty * abs(fill - px)
             r["fees"] += fee
             r["slippage"] += cost
@@ -419,6 +436,7 @@ def replay(
         "equity": equity,
         "trades": trades,
         "n_trades": len(trades),
+        **({"liquidity": {"blocked": blocked, "peak_prior_share": peak_participation}} if cap_prior_volume else {}),
         "final_equity": equity[-1]["equity"],
         "open_positions": len(pos),
         "liquidations": 0,
