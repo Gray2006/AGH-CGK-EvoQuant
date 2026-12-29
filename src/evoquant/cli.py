@@ -405,6 +405,7 @@ def main(argv: list[str] | None = None) -> int:
             "verify-portfolio-study",
         }:
             from .portfolio import default_study, portfolio_report, portfolio_study, write_demo
+            from .portfolio_integrity import CONTRACT, LEGACY_CONTRACT, report_contract
             from .strategy_research import REPORT_LIMIT, read_object, write_report
 
             if args.action == "portfolio-demo":
@@ -412,18 +413,26 @@ def main(argv: list[str] | None = None) -> int:
                 result = {"status": "CREATED_ARTIFICIAL_FIXTURE", "manifest": str(manifest)}
             else:
                 is_study = args.action in {"portfolio-study", "verify-portfolio-study"}
+                prior = read_object(args.report, REPORT_LIMIT) if args.action.startswith("verify-") else None
+                contract = report_contract(prior) if prior is not None else CONTRACT
                 report = (
-                    portfolio_study(args.manifest, read_object(args.study) if args.study else default_study())
+                    portfolio_study(
+                        args.manifest, read_object(args.study) if args.study else default_study(), contract=contract
+                    )
                     if is_study
-                    else portfolio_report(args.manifest)
+                    else portfolio_report(args.manifest, contract=contract)
                 )
-                if args.action.startswith("verify-"):
-                    if report != read_object(args.report, REPORT_LIMIT):
+                if prior is not None:
+                    if report != prior:
                         raise ValueError("portfolio report recomputation differs")
-                    result = {"status": "VERIFIED", "schema": report["schema"]}
+                    result = {"status": "VERIFIED", "schema": report["schema"], "research_contract": contract}
+                    if contract == LEGACY_CONTRACT:
+                        result["legacy_notice"] = (
+                            "exact historical replay only; enhanced economic-path gate not applied"
+                        )
                 else:
                     write_report(args.out, report)
-                    result = {"status": "SIMULATED", "schema": report["schema"]}
+                    result = {"status": "SIMULATED", "schema": report["schema"], "research_contract": contract}
         elif args.action in {"factor-mine", "verify-mining"}:
             from dataclasses import replace
 

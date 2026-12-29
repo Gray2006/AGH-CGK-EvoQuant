@@ -73,3 +73,33 @@ def test_new_html_escapes_injected_state():
         sha256(source.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
         == "009ef85b69d25f1dfe853a46b0edc4adaca3d7547ba3ca8a1cbebaa21b36d8e7"
     )
+
+
+def test_legacy_proportional_portfolio_view_still_replays(tmp_path):
+    from evoquant.portfolio import portfolio_report, write_demo
+    from evoquant.portfolio_integrity import LEGACY_CONTRACT
+    from evoquant.report import digest, encoded
+
+    run = tmp_path / ("portfolio-" + "0" * 32)
+    path = write_demo(run)
+    m = json.loads(path.read_bytes())
+    # Same economic path, different raw bytes: old research allowed it.
+    original = run / m["assets"][0]["csv"]
+    replica = run / m["assets"][1]["csv"]
+    raw = original.read_bytes().replace(b"\n", b"\r\n")
+    replica.write_bytes(raw)
+    m["assets"][1]["sha256"] = digest(raw)
+    path.write_bytes(encoded(m))
+    report = portfolio_report(path, contract=LEGACY_CONTRACT)
+    assert "research_contract" not in report
+    (run / "report.json").write_bytes(encoded(report))
+    b = Studio2(tmp_path)
+    assert b.replay(run.name)["ok"]
+    assert b.state()["snapshots"]["PORTFOLIO"]["equity"] == str(
+        D(report["results"]["base"]["curve"][-1]["equity_minor"]) / 100
+    )
+    # New research must reject this same proportional duplicate.
+    import pytest
+
+    with pytest.raises(ValueError, match="duplicate proportional economic"):
+        portfolio_report(path)

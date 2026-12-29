@@ -25,6 +25,7 @@ from .engine import Config
 from .market import mechanism_fixtures
 from .portfolio import DSL_SCHEMA, SCHEMA, load_portfolio
 from .report import digest, encoded
+from .studio2_tools import ACTIONS, LocalTools, visible_result
 
 PAGES = {
     "dashboard": "dashboard_tab",
@@ -143,7 +144,9 @@ def _portfolio_with_prices(output: dict, *, artificial: bool = False) -> StudioR
     snapshot = portfolio_snapshot(output)
     manifest_path = output["path"] / "manifest.json"
     # Exact prices from the same frozen files; never infer from rounded weights.
-    manifest, assets, _, _ = load_portfolio(manifest_path)
+    # Exact historical reports retain their original contract; new runs
+    # already passed the v2 integrity gate before rendering.
+    manifest, assets, _, _ = load_portfolio(manifest_path, legacy="research_contract" not in output["report"])
     if manifest != output["report"]["manifest"]:
         raise ValueError("冻结组合来源不一致")
     marks = {a.symbol: a.snapshot.bars[-1].close for a in assets}
@@ -189,7 +192,7 @@ def _view(record: StudioRecord) -> dict:
 
 
 class Studio2:
-    """Only these five public methods are exposed as the local UI bridge."""
+    """Typed local bridge; normal research stays in one WebView2 window."""
 
     def __init__(self, workspace: Path):
         self._workspace = workspace.expanduser().resolve()
@@ -199,6 +202,8 @@ class Studio2:
         self._state_lock = threading.Lock()
         self._run_lock = threading.Lock()
         self._native_process = None
+        self._window = None
+        self._tools = LocalTools(self._workspace)
 
     def state(self) -> dict:
         with self._state_lock:
@@ -280,9 +285,69 @@ class Studio2:
 
         return self._execute("历史报告复验", run)
 
+    def tool_catalog(self) -> dict:
+        return {"actions": self._tools.specs(), "runs": self._tools.runs(), "updates": self._tools.update_status()}
+
+    def startup_update(self) -> dict:
+        # Only if persistent preview settings were explicitly enabled.
+        if not self._run_lock.acquire(blocking=False):
+            return {"status": "busy"}
+        try:
+            return self._tools.check_update(automatic=True)
+        finally:
+            self._run_lock.release()
+
+    def choose_file(self, action, field) -> dict:
+        # Only an actual OS picker may mint a token. JS cannot submit paths.
+        if self._run_lock.locked():
+            return {"ok": False, "error": "计算进行中，请等待"}
+        try:
+            return self._tools.choose(self._window, action, field)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:400]}
+
+    def run_action(self, action, values) -> dict:
+        if not isinstance(action, str) or action not in ACTIONS:
+            return {"ok": False, "error": "未知操作"}
+        if not self._run_lock.acquire(blocking=False):
+            return {"ok": False, "error": "已有研究执行中，请等待"}
+        task = {"title": ACTIONS[action].title, "status": "运行中", "detail": "本地操作"}
+        try:
+            with self._state_lock:
+                self._tasks.appendleft(task)
+            output = self._tools.execute(action, values)
+            # Update the dashboard only from verified continuous reports.
+            record = None
+            if isinstance(output, dict) and output.get("verified") is True:
+                if isinstance(output.get("results"), dict) and "trend" in output["results"]:
+                    record = _backtest_record(output)
+                elif (
+                    isinstance(output.get("report"), dict)
+                    and output["report"].get("schema") == "evoquant.portfolio-report/1"
+                ):
+                    record = _portfolio_with_prices(output)
+            payload = visible_result(output)
+            with self._state_lock:
+                if record:
+                    self._snapshots[record.snapshot.market] = record
+                task.update(status="完成", detail="本地操作完成；结果状态以实际报告为准")
+            return {
+                "ok": True,
+                "tool": ACTIONS[action].tool,
+                "action": action,
+                "result": payload,
+                "runs": self._tools.runs(),
+            }
+        except Exception as exc:  # noqa: BLE001
+            with self._state_lock:
+                task.update(status="失败", detail="未接受新结果")
+            return {"ok": False, "error": str(exc)[:400]}
+        finally:
+            self._run_lock.release()
+
     def native(self, key: str) -> dict:
-        if not isinstance(key, str) or key not in PAGES:
-            return {"ok": False, "error": "未知高级工具"}
+        if key != "dashboard":
+            return {"ok": False, "error": "正常工具已集成至本窗口；仅保留明确原版回滚入口"}
         with self._state_lock:
             if self._native_process is not None and self._native_process.poll() is None:
                 return {"ok": False, "error": "高级工具窗口已打开，请在该窗口操作或先关闭它。"}
@@ -376,7 +441,7 @@ def _capture_native_webview(window, path: Path):
         stream.Dispose()
 
 
-def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list) -> None:
+def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list, with_cgk=False) -> None:
     """Real native WebView2 test, not a browser-rendered mock."""
 
     def expect_js(script, seconds=45):
@@ -420,13 +485,75 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list)
             if sys.platform != "win32":
                 raise ValueError("实际原生窗口截图仅在 Windows 验收")
             _capture_native_webview(window, screenshot)
+        # Actual unified operations run through JS -> allowlisted bridge, not subprocess.
+        window.evaluate_js('document.querySelectorAll("nav .main-nav")[1].click(); true')
+        expect_js('selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=preview]").click(); true')
+        expect_js("!busy && toolResults.preview && toolResults.preview.ok && toolResults.preview.result.rows.length>0")
+        window.evaluate_js('document.querySelectorAll("nav .main-nav")[3].click(); true')
+        expect_js('selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null')
+        window.evaluate_js(
+            'let x=document.querySelector("input[data-field=lookback]"); x.value="12"; x.dispatchEvent(new Event("input")); true'
+        )
+        window.evaluate_js('showTool("data"); showTool("simulation"); true')
+        expect_js('document.querySelector("input[data-field=lookback]").value==="12"')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=backtest]").click(); true')
+        expect_js(
+            '!busy && selectedTool==="simulation" && toolResults.backtest && toolResults.backtest.ok && toolResults.backtest.result.data.verified===true'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        if screenshot:
+            _capture_native_webview(window, screenshot.with_name(screenshot.stem + "-workspace.png"))
+        # Verify primary modules in the same actual rendered work area.
+        for tool, action in (
+            ("rolling", "rolling"),
+            ("portfolio", "portfolio"),
+            ("vps", "vps-spot"),
+            ("swap", "swap"),
+            ("paper", "paper-create"),
+        ):
+            window.evaluate_js(f'showTool("{tool}"); true')
+            expect_js(
+                f'selectedTool==="{tool}" && document.querySelector(".runbar button[data-action={action}]")!==null'
+            )
+            window.evaluate_js(f'document.querySelector(".runbar button[data-action={action}]").click(); true')
+            expect_js(f'!busy && toolResults["{action}"] && toolResults["{action}"].ok', 120)
+            expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        if with_cgk:
+            window.evaluate_js('showTool("cgk"); true')
+            expect_js('selectedTool==="cgk" && document.querySelector("input[data-field=budget]")!==null')
+            window.evaluate_js(
+                'let x=document.querySelector("input[data-field=budget]"); x.value="2"; x.dispatchEvent(new Event("input")); true'
+            )
+            window.evaluate_js('document.querySelector(".runbar button[data-action=learn]").click(); true')
+            expect_js(
+                "!busy && toolResults.learn && toolResults.learn.ok && "
+                "toolResults.learn.result.data.report.new_training_backtests===2 && "
+                "toolResults.learn.result.data.report.model_calls===0"
+            )
+            window.evaluate_js(
+                'let x=document.querySelector("input[data-field=budget]"); x.value="0"; x.dispatchEvent(new Event("input")); true'
+            )
+            window.evaluate_js('document.querySelector(".runbar button[data-action=learn]").click(); true')
+            expect_js(
+                "!busy && toolResults.learn && toolResults.learn.ok && "
+                "toolResults.learn.result.data.report.new_training_backtests===0 && "
+                "toolResults.learn.result.data.report.model_calls===0"
+            )
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[6].click(); true')
-        expect_js('document.querySelector("#report option[value^=portfolio]") !== null')
-        window.evaluate_js('document.querySelector("#report").value=state.snapshots.PORTFOLIO.run; replay(); true')
-        expect_js('!busy && page===0 && state.tasks[0].title==="历史报告复验" && state.tasks[0].status==="完成"')
+        expect_js('selectedTool==="history" && document.querySelector("select[data-field=run]")!==null')
+        window.evaluate_js(
+            'let selector=document.querySelector("select[data-field=run]"); selector.value=state.snapshots.GENERIC.run; selector.dispatchEvent(new Event("input")); true'
+        )
+        window.evaluate_js('document.querySelector(".runbar button[data-action=replay]").click(); true')
+        expect_js(
+            '!busy && selectedTool==="history" && toolResults.replay && toolResults.replay.ok && toolResults.replay.result.data.verified===true'
+        )
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
-            "history replay, 7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, "
+            + ("actual CGK train/resume/dedup zero model calls, " if with_cgk else "")
+            + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)
@@ -444,6 +571,7 @@ def main(argv=None):
     parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
     parser.add_argument("--export-html", type=Path, help="只读视觉核验快照；计算禁用")
     parser.add_argument("--self-test", action="store_true", help="实际原生窗口与 JS bridge 自测")
+    parser.add_argument("--with-cgk", action="store_true", help="实际 CGK 续接研究自测")
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args(argv)
@@ -476,6 +604,8 @@ def main(argv=None):
         text_select=True,
     )
     # No external URL, network service, debug console, or automatic account connection.
+    bridge._window = window
+    window.events.closing += lambda: not bridge._run_lock.locked()
     if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
     if "ALLOW_DOWNLOADS" in webview.settings:
@@ -483,7 +613,9 @@ def main(argv=None):
     gui = "edgechromium" if sys.platform == "win32" else None
     if args.self_test:
         result = []
-        webview.start(_webview_smoke, (window, args.receipt, args.screenshot, result), gui=gui, debug=False)
+        webview.start(
+            _webview_smoke, (window, args.receipt, args.screenshot, result, args.with_cgk), gui=gui, debug=False
+        )
         return result[0] if result else 1
     webview.start(gui=gui, debug=False)
     return 0

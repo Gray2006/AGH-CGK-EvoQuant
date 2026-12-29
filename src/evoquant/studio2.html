@@ -467,6 +467,32 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
   aside .foot small {font-size:10px;letter-spacing:1px}
 }
 
+
+/* Unified tools: one selected work area, normal actions first, advanced in selector. */
+.subnav button.selected-tool {background:#14332f;color:var(--mint);border-radius:5px}
+.tool-tabs {display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
+.tool-tabs button {border-color:var(--line);background:#121b28;padding:8px 12px}
+.tool-tabs button.on {background:#14332f}
+.tool-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.tool-head select {max-width:330px;margin:0}
+.tool-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px;margin-top:12px}
+.tool-field label {margin:0 0 6px;color:#acbdd2;font-size:13px;font-weight:600;display:block}
+.tool-field input,.tool-field select,.tool-field textarea {margin:0;width:100%;padding:9px 10px;border:1px solid #37465b;background:#0e1622;color:#edf3ff;border-radius:6px;min-width:0;font:inherit}
+.tool-field textarea {min-height:86px;resize:vertical}
+.tool-field .field-file {display:flex;gap:6px;align-items:center;min-height:39px}
+.field-file small {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.field-file button {padding:7px 8px;border-color:#37465b;flex-shrink:0}
+.advanced-form {grid-column:1/-1;border-top:1px solid var(--line);margin-top:5px;padding-top:10px}
+.advanced-form summary,.result-json summary {cursor:pointer;color:var(--mint);font-size:13px}
+.advanced-form .tool-form {margin-top:12px}
+.runbar {margin-top:18px;display:flex;gap:12px;align-items:center}
+.result-json {margin-top:15px}
+.result-json pre {padding:12px;background:#0c141f;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;line-height:1.55;font:12px Consolas,monospace}
+.result-table td,.result-table th {max-width:250px;white-space:normal;overflow-wrap:anywhere;min-width:80px;text-align:left;padding:9px 10px;font-size:12px}
+.result-table {margin-top:12px}
+.tool-result {margin-top:16px}
+.tool-busy {color:#efb568}
+@media (max-width:1000px){.tool-head {display:block}.tool-head select {max-width:none;margin-top:10px}.tool-form{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}}
 </style></head>
 <body>
 <aside>
@@ -475,7 +501,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
   <div class="foot">
     <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
     <button onclick="go(7)">⚙　系统设置</button>
-    <button onclick="openNative('settings')">↻　检查更新</button>
+    <button onclick="go(7)">↻　检查更新</button>
     <button onclick="go(8)">ⓘ　关于 EvoQuant</button>
     <small style="margin:0" id="version">EvoQuant</small><br>
     <span class="up">●　离线模拟</span><br>
@@ -519,6 +545,7 @@ function toggleAllNav(){
   expandedNav=allExpanded()?new Set():new Set(Object.keys(childNav).map(Number));render();
 }
 let market = state.snapshots.PORTFOLIO ? "PORTFOLIO" : "CN_A", page=0, period=90, busy=false, history=[], ready=false;
+let selectedTool=null, catalog={}, runs=[], currentAction={}, drafts={}, fileNames={}, toolResults={}, updateStatus={}, sharedSource={}, autoQuote=false;
 const $ = id=>document.getElementById(id);
 const esc = v=>String(v ?? "—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = v=>v===null||v===undefined||!Number.isFinite(Number(v)) ? null : Number(v);
@@ -532,7 +559,7 @@ function go(i){
   if(childNav[i]){
     if(page===i && expandedNav.has(i)) expandedNav.delete(i); else expandedNav.add(i);
   }
-  page=i;render();if(i===6)refreshReports();
+  page=i;selectedTool=i===7?"settings":childNav[i]?.[0]?.[0]||null;render();if(i===6)refreshReports();
 }
 function switchScope(k){if(!scopes.find(x=>x[0]===k))return;market=k;render();}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';}
@@ -544,7 +571,7 @@ function nav(){
         (children.length?'<span class="nav-meta">'+children.length+' '+(opened?"⌄":"›")+'</span>':'')+"</button>";
       if(children.length && opened){
         result+='<div id="subnav-'+i+'" class="subnav">'+children.map(([key,label])=>
-          '<button data-subtool="'+key+'" '+(ready&&!busy?"":"disabled")+' onclick="openNative(this.dataset.subtool)">'+esc(label)+'</button>').join("")+'</div>';
+          '<button data-subtool="'+key+'" class="'+(selectedTool===key?'selected-tool':'')+'" onclick="showTool(this.dataset.subtool)">'+esc(label)+'</button>').join("")+'</div>';
       }
       return result;
    }).join("")).join("");
@@ -613,53 +640,140 @@ function risk(s){
   }).join("");
   return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>',"risk-panel",5);
 }
-const toolsByPage={
-  1:[["data","行情与规则","本地历史行情导入、规则检查。"],["live","只读行情","保留原行情工具；预览默认离线。"],["transfer","跨市场迁移","已验证的多市场研究接口。"]],
-  2:[["paper","模拟账户","本地纸面账户与真实回放；无实盘。"],["history-paper","历史模拟","历史模拟账本及核对。"],["portfolio","组合研究","同币种组合研究，非实时账户。"]],
-  3:[["simulation","策略回测","原有策略模拟与独立复验。"],["strategy","策略工坊","策略表达式与因子研究。"],["portfolio","组合研究","组合配置及风险约束。"],["rolling","样本外验证","时序留出研究。"],["transfer","跨市场迁移","声明式市场迁移。"],["swap","合约研究","离线合约模拟和复验。"]],
-  4:[["cgk","CGK 学习","保留原有 CGK 进化工具；本页不自动运行模型。"],["batch","VPS 批量研究","冻结本地输入、逐任务结果与断点恢复。"]],
-  5:[["portfolio","组合风险工具","同一模拟报告的仓位、集中度、回撤。"],["swap","合约风险","声明规则、成本及压力约束。"],["vps","VPS 复盘","多维验证及风险门禁。"]],
-  6:[["history","原生历史与审计","完整原版历史工具。"],["vps","VPS 成交归因","原始离线记录的核验归因。"],["batch","VPS 批量研究","本地任务及导出。"]],
-  7:[["settings","原版设置与更新","独立高级工具窗口，预览以离线方式启动。"],["dashboard","原版工作台 · 回滚入口","启动未修改的 v0.8.0 原版。"]]
-};
+const toolNames=Object.fromEntries(Object.values(childNav).flat().map(x=>[x[0],x[1]]));toolNames.settings="系统设置与更新";
 function toolbar(s){
   const source=s?'来源 '+esc(s.source)+' · '+esc(s.date)+' · '+esc(s.currency)+' · 已复验模拟':'尚无已复验报告 · 不展示虚构账户余额';
   return '<div class="row" style="margin-bottom:12px"><small>'+source+'</small><div class="row">'+action("人工演示","demo()",true)+action("复验历史记录","go(6)")+'</div></div>';
 }
-function toolCards(i){
-  return '<section><h2>'+esc(names[i])+' · 高级原生工具</h2><p class="note">本预览不覆盖旧版软件。以下入口打开独立的原生工具窗口，保留其全部功能；计算完成后返回本页复验对应本地报告。</p><div class="tool-grid">'+(toolsByPage[i]||[]).map(([k,t,d])=>'<button '+(ready&&!busy?"":"disabled")+' data-tool="'+k+'" onclick="openNative(this.dataset.tool)"><b>'+esc(t)+'　↗</b><small>'+esc(d)+'</small></button>').join("")+'</div></section>';
+function showTool(key){
+  if(!(key in toolNames))return;
+  const group=Object.keys(childNav).find(i=>childNav[i].some(pair=>pair[0]===key));
+  page=Number(group);selectedTool=key;expandedNav.add(page);render();
 }
-function historyView(){
-  return '<section style="margin-bottom:16px"><h2>明确历史报告 · 本地复验</h2><p class="note">列表仅显示工作目录中的回测和组合报告，每次都重新运行独立校验；失败时不接受结果。分窗报告可在原生工具查看。</p><div class="report-select"><select id="report" aria-label="选择历史报告">'+(history.length?history.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join(""):'<option value="">尚无报告</option>')+'</select>'+action("重新校验","replay()",true)+action("刷新","refreshReports()")+'</div></section>';
+function groupTabs(){
+  return '<div class="tool-tabs">'+(childNav[page]||[]).map(([k,t])=>'<button class="'+(k===selectedTool?'on':'')+'" data-key="'+k+'" onclick="showTool(this.dataset.key)">'+esc(t)+'</button>').join("")+'</div>';
+}
+function opts(f){
+  return f.kind==="run"?runs.filter(r=>!f.options.length||f.options.some(prefix=>r.startsWith(prefix))):f.options;
+}
+function formDraft(id){
+  if(!drafts[id]){drafts[id]=Object.fromEntries(catalog[id].fields.map(f=>[f.key,f.default]));if(id==="update-config")drafts[id].automatic=updateStatus.automatic?"开启":"关闭";}
+  return drafts[id];
+}
+function writeDraft(id,key,value){formDraft(id)[key]=value;}
+function inputHtml(id,f){
+  const v=formDraft(id)[f.key]??"",prefix='data-action="'+id+'" data-field="'+f.key+'"';
+  const update='oninput="writeDraft(this.dataset.action,this.dataset.field,this.value)"';
+  let inner="";
+  if(f.kind==="file"||f.kind==="folder"){
+    inner='<div class="field-file"><small>'+esc(fileNames[id+"|"+f.key]||"未选择")+'</small><button '+prefix+' onclick="pickFile(this.dataset.action,this.dataset.field)" '+(ready&&!busy?'':'disabled')+'>选择…</button>'+(!v&&sharedSource[f.key]?'<button '+prefix+' onclick="reuseSource(this.dataset.action,this.dataset.field)">沿用</button>':'')+(v?'<button '+prefix+' onclick="clearFile(this.dataset.action,this.dataset.field)">清除</button>':'')+'</div>';
+  }else if(f.kind==="choice"||f.kind==="run"){
+    inner='<select '+prefix+' '+update+'><option value="">请选择</option>'+opts(f).map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join("")+'</select>';
+  }else if(f.kind==="textarea"){
+    inner='<textarea '+prefix+' '+update+' rows="4">'+esc(v)+'</textarea>';
+  }else{
+    inner='<input type="text" '+prefix+' '+update+' value="'+esc(v)+'" '+(f.kind==="int"?'inputmode="numeric"':f.kind==="decimal"?'inputmode="decimal"':'')+'>';
+  }
+  return '<div class="tool-field"><label>'+esc(f.label)+(f.required?" *":"")+'</label>'+inner+'</div>';
+}
+const advancedKeys=new Set(["initial_cash","fee_fixed","fee_bps","slippage_bps","max_allocation","max_drawdown","max_volume_fraction","rebalance_every","max_asset_weight","training"]);
+function selectAction(id){if(catalog[id]){currentAction[selectedTool]=id;render();}}
+function safeCell(x){return esc(x&&typeof x==="object"?JSON.stringify(x):x);}
+function actualResult(id){
+  const result=toolResults[id];
+  if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
+  if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
+  const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
+  let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';
+  if(rows.length){
+    const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+    h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+  }
+  h+='<details class="result-json" '+(rows.length?'':'open')+'><summary>实际结果与验证证据</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
+  return h;
+}
+function toolPage(){
+  const actions=Object.entries(catalog).filter(([id,a])=>a.tool===selectedTool);
+  if(!actions.length)return '<section><h2>'+esc(toolNames[selectedTool]||"工作区")+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
+  let id=currentAction[selectedTool]||actions[0][0];if(!catalog[id])id=actions[0][0];currentAction[selectedTool]=id;
+  const a=catalog[id], normal=a.fields.filter(f=>!advancedKeys.has(f.key)), advanced=a.fields.filter(f=>advancedKeys.has(f.key));
+  let b='<section><div class="tool-head"><div><h2>'+esc(toolNames[selectedTool])+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="操作类型" onchange="selectAction(this.value)">';
+  for(const [label,isAdvanced] of [["常用操作",false],["高级研究 / 导出",true]]){
+    const entries=actions.filter(([,a])=>Boolean(a.advanced)===isAdvanced);
+    if(entries.length)b+='<optgroup label="'+label+'">'+entries.map(([key,item])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+esc(item.title)+'</option>').join("")+'</optgroup>';
+  }
+  b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
+  if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
+  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
+  return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
+}
+async function pickFile(id,key){
+  if(!ready||busy)return;
+  try{const r=await window.pywebview.api.choose_file(id,key);if(r.ok){writeDraft(id,key,r.token);fileNames[id+"|"+key]=r.name;if(key==="csv"||key==="profile")sharedSource[key]=r;render();}else if(!r.cancelled)message(r.error||"文件未选择");}
+  catch(e){message("本地文件选择器未响应")}
+}
+function reuseSource(id,key){const r=sharedSource[key];if(!r)return;writeDraft(id,key,r.token);fileNames[id+"|"+key]=r.name;render();}
+function clearFile(id,key){writeDraft(id,key,"");delete fileNames[id+"|"+key];render();}
+async function loadCatalog(){
+  if(!ready)return;
+  try{const x=await window.pywebview.api.tool_catalog();catalog=x.actions;runs=x.runs;updateStatus=x.updates||{};}catch(e){message("无法加载本地操作目录")}
+}
+function setQuoteAuto(enabled){
+  if(enabled&&!confirm("启用当前行情页面的公开 OKX 定时只读刷新？不连接账户、不交易、不用于学习；离开该页面即不请求。"))enabled=false;
+  autoQuote=enabled;render();
+}
+function quoteTick(){
+  if(!autoQuote||busy||selectedTool!=="live"||currentAction.live!=="quote-poll"||document.visibilityState!=="visible")return;
+  const d=formDraft("quote-poll");
+  if(!/^[A-Z0-9]{1,16}-[A-Z0-9]{1,16}$/.test(d.instrument||""))return;
+  runTool("quote-poll",true);
+}
+async function runTool(id,automated=false){
+  if(!ready||busy||!catalog[id])return;
+  const submitted={...formDraft(id)};
+  if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
+  busy=true;render();
+  try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;
+    if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}
+      else if(!automated)message("本地操作完成")}
+    else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
+  }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
+  finally{busy=false;await loadCatalog();await refresh(true);}
 }
 function render(){
   const s=S();
-  $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
+  $("nav").innerHTML=nav();$("title").textContent=selectedTool?toolNames[selectedTool]:names[page];$("version").textContent="EvoQuant v"+state.version;
   document.body.classList.toggle("nav-all",allExpanded());
   $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
   $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
   $("asof").textContent=s?.date||"尚无报告";
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
-  let body=toolbar(s);
-  if(page===0)body+=cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
-  else if(page===8)body+='<section><h2>独立 HTML Studio 2 · 预览</h2><p class="note">沿用确认的原设计。原 docs/studio.html 和 v0.8.0 原生工作台全部保留。真实数据仅来自本机已复验模拟，无账户连接、下单、模型调用、后台学习或投资建议。高级工具暂为独立窗口；这不是全量界面迁移。</p>'+action("打开原版","openNative('dashboard')")+'</section>';
-  else {if(page===2)body+='<div class="grid">'+holdings(s)+risk(s)+'</div>';if(page===4)body+=tasks();if(page===5)body+=risk(s);if(page===6)body+=historyView();body+=toolCards(page);}
+  let body="";
+  if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
+  else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===8)body='<section><h2>'+esc(names[page])+' · 独立预览</h2><p class="note">除明确公开行情/版本查询外均本地离线；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(selectedTool)body=groupTabs()+toolPage();
   $("view").innerHTML=body;
 }
-async function refresh(){if(!ready)return;try{state=await window.pywebview.api.state();render()}catch(e){message("本地数据桥未响应")}}
-async function refreshReports(){if(!ready)return;try{history=await window.pywebview.api.reports();if(page===6)render()}catch(e){message("历史列表未读取")}}
+async function refresh(force=false){if(!ready)return;try{state=await window.pywebview.api.state();if(force||!selectedTool)render()}catch(e){message("本地数据桥未响应")}}
+async function refreshReports(){if(!ready)return;await loadCatalog();if(page===6)render()}
 async function job(method,arg){
   if(!ready||busy)return;busy=true;render();
-  try{const p=window.pywebview.api[method](arg);let tick=setInterval(refresh,350);let result;
+  try{const p=window.pywebview.api[method](arg);let tick=setInterval(()=>refresh(false),350);let result;
     try{result=await p}finally{clearInterval(tick)}
-    if(result.ok){if(result.scope){market=result.scope;page=0;}message(result.message||"本地报告已复验")}else message(result.error||"任务失败");
-  }catch(e){message("本地引擎执行失败")}finally{busy=false;await refresh();}
+    if(result.ok){if(result.scope){market=result.scope;page=0;selectedTool=null;}message(result.message||"本地报告已复验")}else message(result.error||"任务失败");
+  }catch(e){message("本地引擎执行失败")}finally{busy=false;await loadCatalog();await refresh(true);}
 }
 function demo(){job("demo",market)}
-function replay(){const key=$("report")?.value;if(key)job("replay",key)}
-function openNative(k){job("native",k)}
+function rollback(){if(confirm("原版回滚会打开独立原生窗口。继续？"))job("native","dashboard")}
 for(const event of ["drop","dragover"]) document.addEventListener(event,e=>e.preventDefault());
-window.addEventListener("pywebviewready",async()=>{ready=true;await refresh();if(state.snapshots.PORTFOLIO){market="PORTFOLIO";render()}});
+window.addEventListener("pywebviewready",async()=>{ready=true;await loadCatalog();await refresh(true);if(state.snapshots.PORTFOLIO){market="PORTFOLIO";render()}
+  if(updateStatus.automatic){try{const r=await window.pywebview.api.startup_update();if(r.status==="available")message("发现新的正式发行版 "+r.latest+" · 请在设置查看");}catch(e){message("公开版本检查未完成")}}
+});
+setInterval(quoteTick,5000);
 render();
 if(initialState)$("version").textContent+=" · 核验快照";
 </script></body></html>

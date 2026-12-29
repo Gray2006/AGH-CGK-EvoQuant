@@ -30,7 +30,7 @@ jobs:
       - name: Run actual frozen WebView2 and engine bridge
         run: |
           New-Item -ItemType Directory -Force receipts | Out-Null
-          $p = Start-Process -FilePath "dist/EvoQuantStudio2/EvoQuantStudio2.exe" -ArgumentList @("--self-test","--workspace","runs/frozen-studio","--receipt","receipts/studio2-frozen.txt") -Wait -PassThru
+          $p = Start-Process -FilePath "dist/EvoQuantStudio2/EvoQuantStudio2.exe" -ArgumentList @("--self-test","--with-cgk","--workspace","runs/frozen-studio","--receipt","receipts/studio2-frozen.txt") -Wait -PassThru
           if (Test-Path receipts/studio2-frozen.txt) { Get-Content receipts/studio2-frozen.txt }
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/studio2-frozen.txt)) { throw "Frozen Studio 2 smoke failed: $($p.ExitCode)" }
       - name: Build preview-only archive and integrity receipt; no release

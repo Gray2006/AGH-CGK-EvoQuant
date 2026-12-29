@@ -21,6 +21,7 @@ from .factor_mining import default_mining_catalog, mine, verify_mining
 from .independent_validation import _contained
 from .portfolio import MAX_ASSETS, _identifier, load_portfolio, portfolio_report, write_demo
 from .portfolio import SCHEMA as PORTFOLIO_SCHEMA
+from .portfolio_integrity import CONTRACT, LEGACY_CONTRACT, EconomicPaths, report_contract
 from .report import digest, encoded
 from .strategy_dsl import SCHEMA as DSL_SCHEMA
 from .strategy_research import REPORT_LIMIT, read_object, write_report
@@ -102,7 +103,7 @@ def _selected(report, k):
     return chosen
 
 
-def _derive(bundle: Path):
+def _derive(bundle: Path, *, contract=CONTRACT):
     plan_path = bundle / "plan.json"
     plan = _plan(plan_path)
     root = plan_path.resolve().parent
@@ -114,7 +115,9 @@ def _derive(bundle: Path):
     size = 0
     seen_training = set()
     seen_evaluation = set()
-    # Prepare and verify ALL fixed training evidence; never evaluate portfolio returns.
+    past_paths = EconomicPaths()
+    prepared = []
+    # Preflight every snapshot before running even a training replay; no portfolio outcomes.
     for entry in sorted(plan["assets"], key=lambda e: e["symbol"]):
         paths = {}
         for key, sha, _, limit in FILES:
@@ -131,8 +134,18 @@ def _derive(bundle: Path):
             raise ValueError("duplicate training or evaluation path across assets")
         seen_training.add(training.sha256)
         seen_evaluation.add(evaluation.sha256)
+        if contract == CONTRACT:
+            past_paths.add(entry["symbol"] + ":training", training)
+            past_paths.add(entry["symbol"] + ":evaluation", evaluation)
         if len(training.bars) > 2000 or len(evaluation.bars) > 2000:
             raise ValueError("composition session bound exceeded")
+        prepared.append((entry, paths, training, evaluation))
+        all_training_dates.append(training.bars[-1].day)
+        eval_dates.append(evaluation.bars[0].day)
+    cutoff = max(all_training_dates)
+    if any(d <= cutoff for d in eval_dates):
+        raise ValueError("every evaluation asset must start strictly after ALL training cutoffs")
+    for entry, paths, training, evaluation in prepared:
         report = read_object(paths["mining_report"], REPORT_LIMIT)
         if report.get("source") != "user_csv" or report.get("config") != plan["config"]:
             raise ValueError("same-currency generic mining report must use exact frozen portfolio config")
@@ -171,11 +184,6 @@ def _derive(bundle: Path):
                 "strategies": sleeves,
             }
         )
-        all_training_dates.append(training.bars[-1].day)
-        eval_dates.append(evaluation.bars[0].day)
-    cutoff = max(all_training_dates)
-    if any(d <= cutoff for d in eval_dates):
-        raise ValueError("every evaluation asset must start strictly after ALL training cutoffs")
     portfolio = {
         "schema": PORTFOLIO_SCHEMA,
         "currency": plan["currency"],
@@ -187,6 +195,14 @@ def _derive(bundle: Path):
         "assets": portfolio_assets,
     }
     commitment = {
+        **(
+            {}
+            if contract == LEGACY_CONTRACT
+            else {
+                "research_contract": CONTRACT,
+                "data_integrity": past_paths.declaration(),
+            }
+        ),
         "schema": COMMIT_SCHEMA,
         "engine_version": ENGINE_CONTRACT_VERSION,
         "plan_sha256": digest(encoded(plan)),
@@ -269,21 +285,29 @@ def _check_bundle(bundle: Path):
         or not (bundle / "commitment.sqlite").is_file()
     ):
         raise ValueError("expected local composition bundle")
-    portfolio, commitment = _derive(bundle)
+    frozen = read_object(bundle / "commitment.json")
+    contract = report_contract(frozen["commitment"])
+    portfolio, commitment = _derive(bundle, contract=contract)
     if read_object(bundle / "portfolio.json") != portfolio:
         raise ValueError("frozen portfolio differs from training-derived selection")
-    load_portfolio(bundle / "portfolio.json")
+    load_portfolio(bundle / "portfolio.json", legacy=contract == LEGACY_CONTRACT)
     key = digest(encoded(commitment))
-    if read_object(bundle / "commitment.json") != {"commitment_sha256": key, "commitment": commitment}:
+    if frozen != {"commitment_sha256": key, "commitment": commitment}:
         raise ValueError("frozen commitment file differs")
     return commitment, key
 
 
 def _first_report(bundle: Path, key: str, commitment: dict):
-    evaluated = portfolio_report(bundle / "portfolio.json")
+    contract = report_contract(commitment)
+    evaluated = (
+        portfolio_report(bundle / "portfolio.json", contract=LEGACY_CONTRACT)
+        if contract == LEGACY_CONTRACT
+        else portfolio_report(bundle / "portfolio.json")
+    )
     if evaluated.get("manifest_sha256") != commitment["portfolio_manifest_sha256"]:
         raise ValueError("evaluation manifest changed after commitment verification")
     return {
+        **({} if contract == LEGACY_CONTRACT else {"research_contract": CONTRACT}),
         "schema": RESULT_SCHEMA,
         "commitment_sha256": key,
         "commitment": commitment,
