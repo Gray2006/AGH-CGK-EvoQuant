@@ -414,6 +414,17 @@ button:disabled {opacity:.5;cursor:default}
 .task .track.indeterminate div {width:100%;height:100%;background:repeating-linear-gradient(45deg,#24473d,#24473d 8px,#44dfbe 8px,#44dfbe 13px)!important}
 .report-select {margin:8px 0;padding:16px; max-width:100%; overflow-wrap:anywhere; display:flex;gap:12px;flex-wrap:wrap}
 .report-select select {flex:1;margin:0;min-width:200px}
+nav {min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#293546 transparent}
+nav .main-nav {justify-content:flex-start}
+nav .main-nav .nav-meta {margin-left:auto;font-size:10px;color:var(--muted);white-space:nowrap;letter-spacing:0}
+nav .main-nav.on .nav-meta {color:var(--mint)}
+nav .subnav {margin:-2px 6px 6px 24px;padding-left:9px;border-left:1px solid var(--line)}
+nav .subnav button {margin:1px 0;padding:7px 5px;text-align:left;font-size:12px;line-height:1.35;color:#9eafc5;justify-content:flex-start}
+nav .subnav button::before {content:"";width:4px;height:4px;border-radius:50%;background:#668098;flex:none}
+nav .subnav button:hover {color:var(--mint);background:#14332f}
+nav .subnav button:disabled {opacity:.85}
+.foot #nav-toggle {color:var(--mint);font-size:12px;padding:8px 0;justify-content:flex-start;margin:0}
+
 @media (max-width:1150px) {
   aside small {margin-top:24px}
   aside button {padding:11px 8px}
@@ -441,6 +452,7 @@ button:disabled {opacity:.5;cursor:default}
   <div class="brand"><img src="data:image/png;base64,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" width="32" height="32" alt=""> EvoQuant</div>
   <nav id="nav" aria-label="工作区"></nav>
   <div class="foot">
+    <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
     <button onclick="go(7)">⚙　系统设置</button>
     <button onclick="openNative('settings')">↻　检查更新</button>
     <button onclick="go(8)">ⓘ　关于 EvoQuant</button>
@@ -473,6 +485,18 @@ const icons = [
       ];
 const scopes = [["CN_A","A 股"],["US_EQUITY","美股"],["HK_EQUITY","港股"],["CRYPTO_SPOT","加密现货"],["GENERIC","通用"],["PORTFOLIO","组合"]];
 let state = initialState || {version:"0.8.0",snapshots:{},tasks:[]};
+const childNav = {
+  1:[["data","行情与规则"],["live","只读实时行情"]],
+  2:[["paper","模拟账户"],["history-paper","历史模拟"]],
+  3:[["simulation","策略回测"],["strategy","策略工坊"],["portfolio","组合研究"],["rolling","样本外验证"],["transfer","跨市场迁移"],["swap","合约研究"]],
+  4:[["cgk","CGK 学习"],["batch","VPS 批量研究"]],
+  6:[["history","历史与审计"],["vps","VPS 复盘与归因"]],
+};
+let expandedNav=new Set();
+function allExpanded(){return Object.keys(childNav).every(i=>expandedNav.has(Number(i)))}
+function toggleAllNav(){
+  expandedNav=allExpanded()?new Set():new Set(Object.keys(childNav).map(Number));render();
+}
 let market = state.snapshots.PORTFOLIO ? "PORTFOLIO" : "CN_A", page=0, period=90, busy=false, history=[], ready=false;
 const $ = id=>document.getElementById(id);
 const esc = v=>String(v ?? "—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -483,12 +507,26 @@ const scopeName = k=>scopes.find(x=>x[0]===k)?.[1] || "未声明";
 const S=()=>state.snapshots[market];
 let timer=null;
 function message(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,6000);}
-function go(i){page=i;render();if(i===6)refreshReports();}
+function go(i){
+  if(childNav[i]){
+    if(page===i && expandedNav.has(i)) expandedNav.delete(i); else expandedNav.add(i);
+  }
+  page=i;render();if(i===6)refreshReports();
+}
 function switchScope(k){if(!scopes.find(x=>x[0]===k))return;market=k;render();}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';}
 function nav(){
   return [[0,1,2],[3,4],[5,6]].map((g,j)=>"<small>"+["概览","研究","治理"][j]+"</small>"+
-   g.map(i=>'<button class="'+(page===i?"on":"")+'" onclick="go('+i+')">'+svgIcon(i)+names[i]+"</button>").join("")).join("");
+   g.map(i=>{
+      const children=childNav[i]||[],opened=expandedNav.has(i);
+      let result='<button class="main-nav '+(page===i?"on":"")+'" '+(children.length?'aria-expanded="'+opened+'" aria-controls="subnav-'+i+'"':'')+' onclick="go('+i+')">'+svgIcon(i)+'<span>'+names[i]+'</span>'+
+        (children.length?'<span class="nav-meta">'+children.length+' '+(opened?"⌄":"›")+'</span>':'')+"</button>";
+      if(children.length && opened){
+        result+='<div id="subnav-'+i+'" class="subnav">'+children.map(([key,label])=>
+          '<button data-subtool="'+key+'" '+(ready&&!busy?"":"disabled")+' onclick="openNative(this.dataset.subtool)">'+esc(label)+'</button>').join("")+'</div>';
+      }
+      return result;
+   }).join("")).join("");
 }
 function box(title,inner,klass="",target=null){
   return '<section class="'+klass+'"><div class="row"><h2>'+esc(title)+'</h2>'+
@@ -576,6 +614,8 @@ function historyView(){
 function render(){
   const s=S();
   $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
+  $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
+  $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
   $("asof").textContent=s?.date||"尚无报告";
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
   let body=toolbar(s);

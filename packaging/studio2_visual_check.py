@@ -36,7 +36,7 @@ with sync_playwright() as p:
         page.goto(render_file.resolve().as_uri())
         page.locator(".cards section").first.wait_for()
         assert page.locator(".cards section").count() == 4
-        assert page.locator("nav button").count() == 7
+        assert page.locator("nav .main-nav").count() == 7
         assert page.locator("svg.plot").count() == 1
         assert page.get_by_text("DEMO-A", exact=False).count() >= 1
         assert page.locator(".value").first.inner_text().replace(",", "") == f"{float(report['equity']):.2f}"
@@ -58,6 +58,12 @@ with sync_playwright() as p:
                 "equity": report["equity"],
             }
         )
+        page.locator("#nav-toggle").click()
+        assert page.locator("nav [data-subtool]").count() == 14
+        assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 14
+        if width == 1440:
+            page.locator("nav").evaluate("(el)=>el.scrollTop=0")
+            page.screenshot(path=str(args.out / "studio2-expanded-sidebar.png"), full_page=False)
         page.close()
     browser.close()
 assert not errors, errors

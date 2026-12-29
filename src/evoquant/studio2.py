@@ -405,9 +405,13 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list)
         )
         expect_js('document.querySelector(".value").textContent === money(state.snapshots.PORTFOLIO.equity)')
         expect_js(
-            'document.querySelectorAll("nav button").length===7 && document.querySelectorAll("svg.plot").length===1'
+            'document.querySelectorAll("nav .main-nav").length===7 && document.querySelectorAll("svg.plot").length===1'
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
+        expect_js('document.querySelectorAll("nav [data-subtool]").length===14')
+        window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
+        expect_js('document.querySelectorAll("nav [data-subtool]").length===0')
         window.evaluate_js('document.querySelector("[data-scope=CN_A]").click(); true')
         expect_js('!S() && document.querySelector(".value").textContent==="—"')
         window.evaluate_js('document.querySelector("[data-scope=PORTFOLIO]").click(); true')
@@ -416,13 +420,13 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list)
             if sys.platform != "win32":
                 raise ValueError("实际原生窗口截图仅在 Windows 验收")
             _capture_native_webview(window, screenshot)
-        window.evaluate_js('document.querySelectorAll("nav button")[6].click(); true')
+        window.evaluate_js('document.querySelectorAll("nav .main-nav")[6].click(); true')
         expect_js('document.querySelector("#report option[value^=portfolio]") !== null')
         window.evaluate_js('document.querySelector("#report").value=state.snapshots.PORTFOLIO.run; replay(); true')
         expect_js('!busy && page===0 && state.tasks[0].title==="历史报告复验" && state.tasks[0].status==="完成"')
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
-            "history replay, 7 icons, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            "history replay, 7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)
