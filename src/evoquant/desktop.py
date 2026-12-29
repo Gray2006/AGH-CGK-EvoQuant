@@ -609,13 +609,19 @@ class Workbench:
             ("transfer-*", "跨市场"),
             ("strategy-*", "表达式研究"),
             ("external-*", "外部统计验证"),
+            ("explore-*", "CGK 主动探索"),
+            ("sealed-review-*", "冻结候选外部验证"),
         ):
             rows.extend(
                 (p.name, kind)
                 for p in self.workspace.glob(pattern)
                 if p.is_dir()
                 and not p.is_symlink()
-                and (not pattern.startswith(("strategy-", "external-")) or (p / "report.json").is_file())
+                and (
+                    not pattern.startswith(("strategy-", "external-", "sealed-review-"))
+                    or (p / "report.json").is_file()
+                )
+                and (not pattern.startswith("explore-") or (p / "training.sqlite").is_file())
             )
         self.fill(self.history_table, sorted(rows))
 
@@ -628,6 +634,10 @@ class Workbench:
         path = self.workspace / name
         if name.startswith("rolling-"):
             self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("sealed-review-"):
+            self.start("封存候选复验", lambda: svc.reopen_exploration_review(path), self.show_exploration_review)
+        elif name.startswith("explore-"):
+            self.start("CGK探索回执复验", lambda: svc.reopen_exploration(path), self.show_exploration)
         elif name.startswith("external-"):
             self.start("外部统计验证重放", lambda: svc.reopen_external(path), self.show_external)
         elif name.startswith("strategy-"):
@@ -1041,6 +1051,12 @@ class Workbench:
         self.button(learning_row, "CGK 学习本次训练（可选）", self.learn_factor_family, side="left")
         ttk.Label(learning_row, text="每次最多 32 条新训练回执，从不学习本折留出结果。").pack(side="left", padx=8)
         self.button(learning_row, "独立样本统计验证…", self.choose_external, side="left", padx=8)
+        explore_row = ttk.Frame(p)
+        explore_row.pack(fill="x", pady=3)
+        self.button(explore_row, "CGK 主动探索 4 次", self.run_exploration, side="left")
+        self.button(explore_row, "复验并冻结训练候选", lambda: self.run_exploration(seal=True), side="left", padx=8)
+        self.button(explore_row, "冻结候选外部复验…", self.choose_exploration_review, side="left", padx=8)
+        ttk.Label(explore_row, text="01 页行情全为训练。").pack(side="left", padx=8)
         ttk.Label(p, textvariable=self.dsl_info, wraplength=950).pack(anchor="w", pady=8)
         self.dsl_table = self.table(
             p,
@@ -1086,6 +1102,77 @@ class Workbench:
             ),
             self.show_strategy,
         )
+
+    def run_exploration(self, *, seal=False):
+        try:
+            csv, profile = self.source()
+            config = Config(**{key: var.get() for key, var in self.params.items()})
+            catalog = self.dsl_catalog.get()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "CGK主动探索训练",
+            lambda: svc.explore_family(
+                self.workspace, csv, profile, catalog, config, budget=0 if seal else 4, seal=seal
+            ),
+            self.show_exploration,
+        )
+
+    def show_exploration(self, result):
+        self.explore_result = result
+        self.dsl_result = None
+        self.refresh_history()
+        self.tabs.select(self.strategy_tab)
+        r = result["report"]
+        self.dsl_info.set(
+            f"CGK训练探索 · 本次新增 {r['new_probes']} / 剩余 {r['remaining_candidates']} 候选 · {'已冻结' if r['sealed'] else '训练候选未冻结'} · 不访问留出。\n{result['path']}"
+        )
+        for key, label in (
+            ("name", "策略族"),
+            ("strategy", "候选 / CGK原因"),
+            ("return", "双成本收益"),
+            ("drawdown", "基准回撤"),
+            ("fills", "双成本成交"),
+            ("risk", "训练门禁"),
+        ):
+            self.dsl_table.heading(key, text=label)
+        rows = [
+            (
+                x["family"],
+                f"{x['index']} / {x['reason']}",
+                pct(x["double_cost"]["net_return"]),
+                pct(x["base"]["max_drawdown"]),
+                x["double_cost"]["fills"],
+                "通过" if x["eligible"] else "拒绝",
+            )
+            for x in r["probes"]
+        ]
+        self.fill(self.dsl_table, rows)
+
+    def choose_exploration_review(self):
+        r = getattr(self, "explore_result", None)
+        if not r or not r["report"]["sealed"] or not r["report"]["sealed"]["review_hypothesis"]:
+            self.status.set("先冻结合格候选，再选择匹配封存文件的外部清单")
+            return
+        manifest = filedialog.askopenfilename(
+            title="选择与 sealed-hypothesis.json 一致的外部清单", filetypes=[("JSON", "*.json")]
+        )
+        if manifest:
+            self.run_exploration_review(Path(manifest))
+
+    def run_exploration_review(self, manifest):
+        training = self.explore_result["path"]
+        self.start(
+            "冻结候选独立复验",
+            lambda: svc.exploration_review(self.workspace, training, manifest),
+            self.show_exploration_review,
+        )
+
+    def show_exploration_review(self, result):
+        self.explore_review_result = result
+        self.show_external({**result, "report": result["report"]["validation"]})
+        self.dsl_info.set("已冻结候选，外部验证未输入CGK · " + self.dsl_info.get())
 
     def choose_external(self):
         manifest = filedialog.askopenfilename(title="选择已冻结的外部验证 JSON 目录", filetypes=[("JSON", "*.json")])
@@ -1467,6 +1554,51 @@ def main(argv=None):
                 wait_for(
                     lambda: app.dsl_learning_result["report"]["new_training_receipts"] == 0, app.learn_factor_family
                 )
+            if args.with_cgk:
+                from datetime import date, timedelta
+                from decimal import Decimal
+
+                from .data import FIELDS
+                from .independent_validation import write_demo
+                from .report import encoded
+                from .strategy_research import read_object
+
+                # Actual GUI callbacks on a clearly artificial known monotone training path.
+                old_params = {k: v.get() for k, v in app.params.items()}
+                for key in ("fee_fixed", "fee_bps", "slippage_bps"):
+                    app.params[key].set("0")
+                training = app.workspace / "exploration-training-fixture.csv"
+                rows = [",".join(FIELDS)]
+                for i in range(240):
+                    day = date(2019, 12, 31) - timedelta(days=239 - i)
+                    price = Decimal(100) + Decimal(i) / 100
+                    rows.append(f"{day},{price},{price + Decimal('0.01')},100000,1")
+                training.write_text("\n".join(rows) + "\n", encoding="utf-8")
+                app.csv.set(str(training))
+                wait_for(lambda: getattr(app, "explore_result", None) is not None, app.run_exploration)
+                assert app.explore_result["report"]["new_probes"] == 4
+                wait_for(lambda: app.explore_result["report"]["remaining_candidates"] == 1, app.run_exploration)
+                wait_for(lambda: app.explore_result["report"]["remaining_candidates"] == 0, app.run_exploration)
+                wait_for(
+                    lambda: app.explore_result["report"]["sealed"] is not None, lambda: app.run_exploration(seal=True)
+                )
+                sealed = app.explore_result["report"]["sealed"]
+                assert app.explore_result["verified"] and sealed["review_hypothesis"] is not None
+                review_manifest = write_demo(app.workspace / "sealed-review-input-fixture")
+                spec = read_object(review_manifest)
+                spec["hypotheses"] = [sealed["review_hypothesis"]]
+                spec["training_cutoff"] = sealed["training_cutoff"]
+                spec["config"] = app.explore_result["report"]["manifest"]["config"]
+                review_manifest.write_bytes(encoded(spec))
+                wait_for(
+                    lambda: getattr(app, "explore_review_result", None) is not None,
+                    lambda: app.run_exploration_review(review_manifest),
+                )
+                assert app.explore_review_result["verified"]
+                assert app.explore_review_result["report"]["validation"]["statistical_status"] == "descriptive_only"
+                app.csv.set("")
+                for key, value in old_params.items():
+                    app.params[key].set(value)
             from .independent_validation import write_demo
 
             external_manifest = write_demo(app.workspace / "external-input-fixture")
@@ -1593,7 +1725,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review\n",
                     encoding="utf-8",
                 )
             return 0

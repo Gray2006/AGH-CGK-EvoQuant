@@ -373,7 +373,7 @@ def learn_family(workspace: Path, path: Path, budget: int = 32) -> dict:
     return {"path": db, "report": receipt, "verified": True}
 
 
-def external_experiment(workspace: Path, manifest_path: Path) -> dict:
+def _freeze_external(workspace: Path, manifest_path: Path, *, kind: str = "external") -> Path:
     from .independent_validation import MANIFEST_SCHEMA, MAX_INPUT_BYTES, MAX_UNITS, _contained, _identifier
     from .strategy_research import read_object
 
@@ -381,7 +381,7 @@ def external_experiment(workspace: Path, manifest_path: Path) -> dict:
     episodes = manifest.get("episodes")
     if manifest.get("schema") != MANIFEST_SCHEMA or type(episodes) is not list or not 2 <= len(episodes) <= MAX_UNITS:
         raise ValueError("外部验证目录必须声明 2..64 个本地样本")
-    out = new_run(workspace, "external")
+    out = new_run(workspace, kind)
     out.mkdir()
     (out / "episodes").mkdir()
     (out / "original-manifest.json").write_bytes(encoded(manifest))
@@ -410,6 +410,11 @@ def external_experiment(workspace: Path, manifest_path: Path) -> dict:
                 target.write(source.read(limit + 1))
             entry[field] = local
     (out / "manifest.json").write_bytes(encoded(manifest))
+    return out
+
+
+def external_experiment(workspace: Path, manifest_path: Path) -> dict:
+    out = _freeze_external(workspace, manifest_path)
     invoke("external-validate", "--manifest", out / "manifest.json", "--out", out / "report.json")
     return reopen_external(out)
 
@@ -421,3 +426,178 @@ def reopen_external(path: Path) -> dict:
         raise ValueError("请选择外部验证运行目录")
     invoke("verify-external", path / "report.json", "--manifest", path / "manifest.json")
     return {"path": path, "report": read_object(path / "report.json", REPORT_LIMIT), "verified": True}
+
+
+def explore_family(
+    workspace: Path,
+    csv: Path | None,
+    profile: Path | None,
+    catalog_json: str,
+    config: Config,
+    *,
+    budget: int = 4,
+    seal: bool = False,
+) -> dict:
+    from dataclasses import replace
+
+    from .factor_exploration import explore, prepare
+    from .report import digest
+    from .strategy_research import read_object
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套训练行情 CSV")
+    if len(catalog_json) > 16384:
+        raise ValueError("训练目录超过大小限制")
+
+    def unique(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("重复训练目录字段")
+            obj[k] = v
+        return obj
+
+    try:
+        catalog = json.loads(catalog_json, object_pairs_hook=unique)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("无效训练目录 JSON") from exc
+    market = load_market(csv, load_profile(profile)) if profile else None
+    snapshot = market.snapshot if market else load(csv) if csv else synthetic()
+    source = "market_profile" if market else "user_csv" if csv else "synthetic"
+    if market:
+        config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+    manifest, _, _ = prepare(snapshot, catalog, config, source, market)
+    path = workspace / ("explore-" + digest(encoded(manifest)))
+    path.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ValueError("训练工作区不能是符号链接")
+
+    def freeze(name, raw):
+        target = path / name
+        if target.is_symlink():
+            raise ValueError("训练文件不能是符号链接")
+        if target.exists():
+            if target.read_bytes() != raw:
+                raise ValueError("已冻结训练输入与当前不一致")
+        else:
+            with target.open("xb") as file:
+                file.write(raw)
+
+    freeze("manifest.json", encoded(manifest))
+    freeze("catalog.json", encoded(manifest["catalog"]))
+    if csv:
+        freeze("training.csv", snapshot.raw)
+    if market:
+        freeze("profile.json", encoded(market.profile.__dict__))
+    # Reopen the frozen inputs to ensure the actual entry point never consults future data.
+    catalog = read_object(path / "catalog.json")
+    market = load_market(path / "training.csv", load_profile(path / "profile.json")) if market else None
+    snapshot = market.snapshot if market else load(path / "training.csv") if csv else synthetic()
+    result = explore(
+        snapshot, catalog, path / "training.sqlite", config, source=source, market=market, budget=budget, seal=seal
+    )
+    if result["sealed"]:
+        freeze("sealed-hypothesis.json", encoded(result["sealed"]))
+    return {"path": path, "report": result, "verified": result["independent_audit_backtests"] > 0}
+
+
+def reopen_exploration(path: Path) -> dict:
+    from .factor_exploration import explore
+    from .strategy_research import read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择冻结的训练工作区")
+    if any((path / name).is_symlink() for name in ("training.csv", "profile.json")):
+        raise ValueError("训练输入不能是符号链接")
+    m = read_object(path / "manifest.json")
+    cat = read_object(path / "catalog.json")
+    source = m["source"]
+    market = (
+        load_market(path / "training.csv", load_profile(path / "profile.json")) if source == "market_profile" else None
+    )
+    snapshot = market.snapshot if market else load(path / "training.csv") if source == "user_csv" else synthetic()
+    report = explore(
+        snapshot,
+        cat,
+        path / "training.sqlite",
+        Config(**m["config"]),
+        source=source,
+        market=market,
+        budget=0,
+        audit=True,
+    )
+    if report["manifest"] != m:
+        raise ValueError("训练工作区清单与回执不一致")
+    if report["sealed"] is not None and read_object(path / "sealed-hypothesis.json") != report["sealed"]:
+        raise ValueError("封存候选文件与回执不一致")
+    return {"path": path, "report": report, "verified": True}
+
+
+def _sealed_review_report(training: Path, manifest_path: Path) -> dict:
+    from .factor_exploration import review
+    from .strategy_research import read_object
+
+    if (
+        training.is_symlink()
+        or not training.is_dir()
+        or any((training / name).is_symlink() for name in ("training.csv", "profile.json"))
+    ):
+        raise ValueError("训练目录或输入不能是符号链接")
+    m = read_object(training / "manifest.json")
+    source = m["source"]
+    market = (
+        load_market(training / "training.csv", load_profile(training / "profile.json"))
+        if source == "market_profile"
+        else None
+    )
+    snapshot = market.snapshot if market else load(training / "training.csv") if source == "user_csv" else synthetic()
+    result = review(
+        snapshot,
+        read_object(training / "catalog.json"),
+        training / "training.sqlite",
+        manifest_path,
+        Config(**m["config"]),
+        source=source,
+        market=market,
+    )
+    if result["sealed_training"] != read_object(training / "sealed-hypothesis.json"):
+        raise ValueError("训练封存文件与独立复验不一致")
+    return result
+
+
+def exploration_review(workspace: Path, training: Path, external_manifest: Path) -> dict:
+    from .strategy_research import read_object, write_report
+
+    if training.parent.resolve() != workspace.resolve() or training.is_symlink():
+        raise ValueError("请选择同一工作区内的冻结训练记录")
+    sealed = read_object(training / "sealed-hypothesis.json")
+    if not sealed or not sealed["review_hypothesis"]:
+        raise ValueError("没有可复验的冻结候选")
+    # Reject mismatched hypothesis/cutoff before copying the external file set.
+    m = read_object(external_manifest)
+    if m.get("hypotheses") != [sealed["review_hypothesis"]] or m.get("training_cutoff") != sealed["training_cutoff"]:
+        raise ValueError("外部目录必须与冻结候选和训练截止日一致")
+    out = _freeze_external(workspace, external_manifest, kind="sealed-review")
+    (out / "training-ref.json").write_bytes(
+        encoded({"directory": training.name, "training_receipt_sha256": sealed["training_receipt_sha256"]})
+    )
+    write_report(out / "report.json", _sealed_review_report(training, out / "manifest.json"))
+    return reopen_exploration_review(out)
+
+
+def reopen_exploration_review(path: Path) -> dict:
+    import re
+
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择封存候选的外部复验目录")
+    ref = read_object(path / "training-ref.json")
+    name = ref.get("directory")
+    if type(name) is not str or not re.fullmatch(r"explore-[a-f0-9]{64}", name):
+        raise ValueError("无效训练工作区路径")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    actual = _sealed_review_report(path.parent / name, path / "manifest.json")
+    if actual != report or ref.get("training_receipt_sha256") != actual["sealed_training"]["training_receipt_sha256"]:
+        raise ValueError("冻结候选复验报告不一致")
+    return {"path": path, "report": report, "verified": True}

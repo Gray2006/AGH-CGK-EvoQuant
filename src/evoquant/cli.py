@@ -188,10 +188,69 @@ def main(argv: list[str] | None = None) -> int:
     external_verify.add_argument("--manifest", type=Path, required=True)
     external_demo = actions.add_parser("external-demo", help="create artificial descriptive validation example")
     external_demo.add_argument("--out", type=Path, required=True)
+    for action in ("factor-explore", "factor-review", "verify-factor-review"):
+        exp = actions.add_parser(action, help="CGK training-only active experiment and independent fixed review")
+        exp.add_argument("--catalog", type=Path, required=True)
+        exp.add_argument("--db", type=Path, required=True)
+        exp.add_argument("--csv", type=Path)
+        exp.add_argument("--profile", type=Path)
+        for field in Config.__dataclass_fields__:
+            exp.add_argument("--" + field.replace("_", "-"), default=getattr(Config(), field))
+        if action == "factor-explore":
+            exp.add_argument("--budget", type=int, default=4)
+            exp.add_argument("--seal", action="store_true")
+            exp.add_argument("--audit", action="store_true")
+        else:
+            exp.add_argument("--manifest", type=Path, required=True)
+            exp.add_argument("--out" if action == "factor-review" else "--report", type=Path, required=True)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"external-validate", "verify-external", "external-demo"}:
+        if args.action in {"factor-explore", "factor-review", "verify-factor-review"}:
+            from dataclasses import replace
+
+            from .factor_exploration import explore, review
+            from .market import load_market, load_profile
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            if args.profile and not args.csv:
+                raise ValueError("market profile needs matching local training CSV")
+            market_data = load_market(args.csv, load_profile(args.profile)) if args.profile else None
+            snapshot = market_data.snapshot if market_data else load(args.csv) if args.csv else synthetic()
+            source = "market_profile" if market_data else "user_csv" if args.csv else "synthetic"
+            paths = [args.catalog, args.csv, args.profile]
+            if args.action != "factor-explore":
+                paths.extend([args.manifest, args.out if args.action == "factor-review" else args.report])
+            if args.db.resolve() in {p.resolve() for p in paths if p is not None}:
+                raise ValueError("journal must not overwrite training or external inputs")
+            config = Config(**{name: getattr(args, name) for name in Config.__dataclass_fields__})
+            if market_data:
+                if args.fee_fixed != Config().fee_fixed or args.fee_bps != Config().fee_bps:
+                    raise ValueError("market fees come from the declared profile")
+                config = replace(config, fee_fixed=market_data.profile.fixed_fee, fee_bps="0")
+            catalog = read_object(args.catalog)
+            if args.action == "factor-explore":
+                result = explore(
+                    snapshot,
+                    catalog,
+                    args.db,
+                    config,
+                    source=source,
+                    market=market_data,
+                    budget=args.budget,
+                    seal=args.seal,
+                    audit=args.audit,
+                )
+            else:
+                report = review(snapshot, catalog, args.db, args.manifest, config, source=source, market=market_data)
+                if args.action == "factor-review":
+                    write_report(args.out, report)
+                    result = {"status": "SIMULATED", "schema": report["schema"]}
+                else:
+                    if report != read_object(args.report, REPORT_LIMIT):
+                        raise ValueError("sealed external review recomputation differs")
+                    result = {"status": "VERIFIED", "schema": report["schema"]}
+        elif args.action in {"external-validate", "verify-external", "external-demo"}:
             from .independent_validation import validation_report, verify_validation, write_demo
             from .strategy_research import REPORT_LIMIT, read_object, write_report
 

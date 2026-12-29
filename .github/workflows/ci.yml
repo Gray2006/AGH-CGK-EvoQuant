@@ -112,7 +112,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content receipts/source.txt; exit $LASTEXITCODE }
           Get-Content receipts/source.txt
       - name: Build native Windows folder
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments packaging/desktop_entry.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments --hidden-import agh_cgk.exploration packaging/desktop_entry.py
       - name: Exercise the frozen executable
         run: |
           $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--self-test","--with-cgk","--workspace","runs/gui-frozen","--receipt","receipts/frozen.txt") -Wait -PassThru
@@ -123,6 +123,24 @@ jobs:
           $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--check-update-only","--receipt","receipts/update-live.txt") -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/update-live.txt)) { throw "Frozen update probe failed" }
           Get-Content receipts/update-live.txt
+      - name: Verify the original published v0.2.1 updater
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release v0.4.0]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force legacy-release | Out-Null
+          gh release download v0.2.1 --repo "$env:GITHUB_REPOSITORY" --pattern "EvoQuant-0.2.1-windows-x64.zip" --pattern "SHA256SUMS.txt" --dir legacy-release
+          if ($LASTEXITCODE -ne 0) { throw "Original release download failed" }
+          $archive = "legacy-release/EvoQuant-0.2.1-windows-x64.zip"
+          $line = Get-Content legacy-release/SHA256SUMS.txt | Where-Object { $_ -match "EvoQuant-0.2.1-windows-x64.zip$" }
+          $expected = ($line -split "\s+")[0].ToLowerInvariant()
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Original archive digest mismatch" }
+          Expand-Archive -Path $archive -DestinationPath legacy-release/unpacked
+          $p = Start-Process -FilePath "legacy-release/unpacked/EvoQuant/EvoQuant.exe" -ArgumentList @("--check-update-only","--receipt","receipts/original-v021-update.txt") -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path receipts/original-v021-update.txt)) { throw "Original updater could not run" }
+          $receipt = Get-Content receipts/original-v021-update.txt -Raw
+          Write-Host $receipt
+          if ($receipt -notmatch "Public release probe: available v[0-9]+\.[0-9]+\.[0-9]+ desktop_asset=True") { throw "Original updater did not detect a newer public desktop release" }
       - name: Archive portable desktop and hash
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/
@@ -147,9 +165,9 @@ jobs:
           path: receipts/*.txt
           if-no-files-found: ignore
 
-  release-v030:
+  release-v040:
     # One explicitly authorized release; never runs on ordinary commits, tags, or PRs.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.3.0]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.4.0]')
     needs: [offline, cgk, package, desktop-windows]
     runs-on: ubuntu-latest
     permissions:
@@ -171,42 +189,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.3.0"
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.4.0"
           mkdir -p release/verified
-          cp release/python/agh_cgk_evoquant-0.3.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.3.0.tar.gz release/verified/
-          cp release/windows/dist/EvoQuant-0.3.0-windows-x64.zip release/verified/
+          cp release/python/agh_cgk_evoquant-0.4.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.4.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.4.0-windows-x64.zip release/verified/
           (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
           python - <<'PYTHON'
           from zipfile import ZipFile
           from pathlib import Path
-          with ZipFile("release/verified/EvoQuant-0.3.0-windows-x64.zip") as archive:
+          with ZipFile("release/verified/EvoQuant-0.4.0-windows-x64.zip") as archive:
               assert archive.testzip() is None
               assert "检查更新" in archive.read("EvoQuant/Studio.html").decode("utf-8")
               assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
               for name in ("source.txt", "frozen.txt"):
                   assert b"GUI PASS:" in archive.read("EvoQuant/" + name)
                   assert b"/updates/interactive-chart" in archive.read("EvoQuant/" + name)
-                  assert b"/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay" in archive.read("EvoQuant/" + name)
+                  assert b"/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review" in archive.read("EvoQuant/" + name)
               assert b"Public release probe:" in archive.read("EvoQuant/update-live.txt")
+              assert b"Public release probe: available" in archive.read("EvoQuant/original-v021-update.txt")
           assert len(list(Path("release/verified").iterdir())) == 3
           PYTHON
           (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
-          cp docs/releases/v0.3.0.md release/notes.md
+          cp docs/releases/v0.4.0.md release/notes.md
           printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
-      - name: Publish only the validated exact v0.3.0 commit
+      - name: Publish only the validated exact v0.4.0 commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -z "$(git ls-remote --tags origin refs/tags/v0.3.0)"
-          if gh release view v0.3.0 >/dev/null 2>&1; then
+          test -z "$(git ls-remote --tags origin refs/tags/v0.4.0)"
+          if gh release view v0.4.0 >/dev/null 2>&1; then
             echo "Existing release; refusing to overwrite"; exit 1
           fi
-          gh release create v0.3.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.3.0" --notes-file release/notes.md
+          gh release create v0.4.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.4.0" --notes-file release/notes.md
           mkdir release/redownload
-          gh release download v0.3.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          gh release download v0.4.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
           (cd release/redownload && sha256sum -c SHA256SUMS.txt)
           cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
-          gh release edit v0.3.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view v0.3.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh release edit v0.4.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.4.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets

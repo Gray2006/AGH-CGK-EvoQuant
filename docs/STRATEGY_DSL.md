@@ -73,7 +73,7 @@ python -m evoquant verify-strategy runs/plateau.json
 
 测试数据不参与选参。对每折固定策略和趋势 20 对照按同一日期配对每日模拟净权益简单收益，现金和预热日也保留。基准与双倍成本分列，每折独立按 10 日不重叠区块描述，区块不会跨越折、隔离期或现金重置。至少 4 折及 12 个完整区块才展示区块均值、范围和正收益块数量；不足则明确标为证据不足。即使达标也不代表统计独立性、显著性、置信区间或多重比较控制，不批准真实交易。旧版普通研究报告不改变，新的稳健性报告同样整份复算。
 
-## 多因子策略族与训练回执（下一版开发候选）
+## 多因子策略族与训练回执（v0.4.0）
 
 桌面「10 策略工坊」的「多因子策略族」或命令行：
 
@@ -94,7 +94,7 @@ python -m evoquant factor-learn runs/family.json --db runs/factor-training.sqlit
 
 训练身份单独绑定该折历史前缀、已声明市场限制、目录及配置，不包含当前留出数据摘要。宿主完整复验后，CGK 只接收训练身份、候选摘要和布尔训练门禁，不输入行情、当前留出盈亏、生成代码或订单；每次最多指定预算条新实验回执、跨进程续接、重复不计票、有冲突拒绝。扩展训练可包含更早已经结束的历史窗口，但不用于回头修改先前的选择。零预算审计现有账本不添加新实验。桌面可从已复验策略族报告显式点击「CGK 学习本次训练（可选）」，每次最多 32 条。此阶段是受控训练证据学习，不代表自主发现盈利策略；不改变选参或部署。
 
-## 外部样本统计验证（下一版开发候选）
+## 外部样本统计验证（v0.4.0）
 
 需要预先固定候选表达式及独立样本目录，不能把滚动折、逐日收益或同一市场的相关数据当作独立试验。先用人工样本了解流程：
 
@@ -109,3 +109,25 @@ python -m evoquant verify-external runs/external-report.json --manifest runs/ext
 默认 `mode: descriptive` 仅描述。即使设定 `declared_independent`，不足12个样本、日期范围重叠、独立依据过短或某假设不足12个非平局单位时也不给该假设统计推断。双倍成本下每个外部样本的相对区间净收益正负构成一个配对符号，单侧精确二项尾概率；平局不计入有效单位，无成交和风控停止不能从评估样本剔除。对所有提前声明的假设执行 Holm 校正（无结果假设也占分母），固定 0.05 家族错误率条件阈值。分别保留无成交、风险停机与胜负，概率用精确分数表示。基准成本不作为额外显著性检验。算法依据：[NIST Sign Test](https://itl.nist.gov/div898/software/dataplot/refman1/auxillar/signtest.htm) 与 [Holm (1979)](https://doi.org/10.2307/4615733)。
 
 **独立性及事前注册不是软件可认证的事实。** 非重叠日期和文件哈希只能提供部分隔离证据；条件 p 值必须依赖调用者确实具有外部独立抽样依据。人工夹具仅演示统计机制，不是金融收益或模型质量证据；没有充分独立样本就保持描述性结果，不批准部署。
+
+## CGK 主动探索、冻结候选与独立复验
+
+这一步与「多因子策略族」全量评估不同：CGK 1.2.0 的实际 `next_point` 利用已测训练门禁主动选择下一未测参数点（端点、边界或覆盖）。宿主预先声明目录，每族只允许一个变化的有序参数轴，合计至多16个不同候选；每次最多16次新探测，每次探测运行原成本和双倍成本两次确定性回测。示例目录三族15候选。目录内是白名单参数搜索，不生成或执行任意代码，也不宣称新理论或盈利策略发现。
+
+```bash
+python -m evoquant factor-explore --catalog examples/exploration-catalog.json --db runs/explore.sqlite --budget 4
+python -m evoquant factor-explore --catalog examples/exploration-catalog.json --db runs/explore.sqlite --budget 4
+python -m evoquant factor-explore --catalog examples/exploration-catalog.json --db runs/explore.sqlite --budget 0 --audit
+python -m evoquant factor-explore --catalog examples/exploration-catalog.json --db runs/explore.sqlite --budget 0 --seal
+```
+
+传入的 CSV **全部是训练数据**；独立留出不能放进训练文件。SQLite 每个探测独立事务，记录 CGK 选择原因、实际候选、两种成本结果及顺序哈希回执。中断后按训练身份恢复，普通续跑不重算历史探测，显式审计或冻结时全量独立重算。只在已测中心和相邻两点通过训练门禁且收益差≤5个百分点时形成候选，未测邻点不能推断；部分搜索冻结不会伪装成完整搜索。没有合格平台则封存空候选。冻结后禁止追加试验；若需新训练任务，使用新目录/SQLite 并保持独立研究记录。
+
+冻结结果含 `review_hypothesis`、训练截止日与回执摘要。使用完全相同的候选及截止日构成外部验证清单（风险配置保持一致；声明市场各自费用由规则提供）。独立复验使用不同的外部文件，各样本起始日严格晚于训练截止日；验证报告不会回写 CGK 或修改冻结选择。
+
+```bash
+python -m evoquant factor-review --catalog examples/exploration-catalog.json --db runs/explore.sqlite --manifest runs/external/manifest.json --out runs/frozen-review.json
+python -m evoquant verify-factor-review --catalog examples/exploration-catalog.json --db runs/explore.sqlite --manifest runs/external/manifest.json --report runs/frozen-review.json
+```
+
+在 Win 桌面「10 策略工坊」使用当前行情和多因子目录：点「CGK 主动探索 4 次」续接，确认后点「复验并冻结训练候选」，生成 `sealed-hypothesis.json`；有候选时点「冻结候选外部复验」选择匹配清单。训练输入与外部验证输入分别冻结，历史目录可独立复验。CGK 只接触训练门禁，不看到外部收益，也不自动下单或部署。没有真实独立金融样本的情况下，统计结果保持描述性。
