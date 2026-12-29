@@ -1,0 +1,82 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m ruff check .
+      - run: python -m pytest -q
+      - run: python -m evoquant demo --offline --out runs/demo
+      - run: python -m evoquant replay runs/demo/manifest.json
+      - run: python -m evoquant walkforward --out runs/rolling.json
+      - run: python -m evoquant verify-walkforward runs/rolling.json
+      - run: python -m evoquant market-demo --out runs/markets --sessions 240
+      - run: python -m evoquant verify-market runs/markets/CN_A/report.json --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv
+      - run: python -m evoquant market-walkforward --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv --out runs/market-rolling.json --initial-cash 1000000
+      - run: python -m evoquant verify-market-walkforward runs/market-rolling.json --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv
+  cgk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,cgk]"
+      - run: python -m pip check
+      - run: python -m pytest -q
+      - run: python -m evoquant research --db runs/research.sqlite --budget 2
+      - run: python -m evoquant research --db runs/research.sqlite --budget 2
+      - run: python -m evoquant research --db runs/research.sqlite --budget 0
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Install wheel and source distribution in separate environments
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/evoquant-release-wheel
+          /tmp/evoquant-release-wheel/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/evoquant-release-wheel/bin/python -m pip check
+          python -m venv /tmp/evoquant-release-source
+          /tmp/evoquant-release-source/bin/python -m pip install --no-deps dist/*.tar.gz
+          /tmp/evoquant-release-source/bin/python -m pip check
+          cd /tmp
+          for venv in /tmp/evoquant-release-wheel /tmp/evoquant-release-source; do
+            "$venv/bin/python" -m evoquant --version
+            "$venv/bin/python" -m evoquant demo --offline --out "$venv/run"
+            "$venv/bin/python" -m evoquant replay "$venv/run/manifest.json"
+            "$venv/bin/python" -m evoquant market-demo --out "$venv/markets" --sessions 240
+            "$venv/bin/python" -m evoquant verify-market "$venv/markets/HK_EQUITY/report.json" --profile "$venv/markets/HK_EQUITY/profile.json" --csv "$venv/markets/HK_EQUITY/market.csv"
+          done

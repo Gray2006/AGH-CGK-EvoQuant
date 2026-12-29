@@ -1,2 +1,164 @@
+<div align="center">
+
 # AGH-CGK-EvoQuant
-基于 AGH-CGK 的量化研究与模拟交易平台，聚焦可复现回测、策略对照与失效监测。
+
+**让量化研究从一次回测，走向可复现、可验证的持续策略学习。**
+
+A model-optional quantitative research and paper-simulation toolkit.
+
+[![Latest release](https://img.shields.io/github/v/release/Gray2006/AGH-CGK-EvoQuant)](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+[![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
+
+[认知核心 CGK](https://github.com/Gray2006/AGH-CGK) · [项目策划](docs/PROJECT_PLAN.md) · [验证与限制](docs/VALIDATION.md)
+
+</div>
+
+EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学习分离。
+不需要智能体、API 密钥或大模型即可运行离线研究。CGK 是可选的本地策略研究组件。
+
+> 当前版本是离线研究与模拟基础版，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
+
+## 核心能力
+
+- **行情快照**：读取本地日线 CSV，严格检查日期、价格（至少 0.01）、数量和停牌标记，固定输入 SHA-256。原文件只读。
+- **事件回测**：收盘信号最早在下一交易记录的开盘执行，计算整数持仓、现金、固定/比例费用与滑点。
+- **约束与比较**：仅做多、无杠杆，限制买入后的风险敞口和上一日成交量占比；回撤停止后不再开仓，按可成交条件尝试退出。对照现金、目标仓位持有、趋势策略，加倍滑点压力情景。
+- **研究复现**：生成净值图、收益/回撤、费用、逐笔成交及订单拒绝、数据快照和运行清单；可离线重新计算并核对。
+- **CGK 实验**（可选）：固定时序训练/保留区，记录版本化事实和多参数实验，支持中断后恢复、去重计票与候选筛选；筛选不等于批准上线。
+
+## 快速开始
+
+Python 3.11+；安装核心后无需联网或额外运行依赖。正式版本请从 [Releases](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases) 获取。
+
+```bash
+python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.1.0"
+python -m evoquant --version
+python -m evoquant demo --offline --out runs/demo
+python -m evoquant replay runs/demo/manifest.json
+```
+
+如需运行开发测试、完整文档与示例，使用源码：
+
+```bash
+git clone https://github.com/Gray2006/AGH-CGK-EvoQuant.git
+cd AGH-CGK-EvoQuant
+python -m pip install -e .
+python -m evoquant demo --offline --out runs/demo
+python -m evoquant replay runs/demo/manifest.json
+```
+
+打开 `runs/demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录，避免覆盖已保存的实验。
+
+导入自有数据：
+
+```csv
+date,open,close,volume,tradable
+2020-01-02,10.00,10.20,100000,1
+2020-01-03,10.20,10.20,0,0
+2020-01-06,10.10,10.30,100000,1
+```
+
+```bash
+python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
+```
+
+一份文件仅包含同一标的、单币种、升序日线。日期是用户提供的交易记录，程序不补造交易日；
+`tradable` 为开盘已知可交易状态，停牌记录需零量并沿用前收盘价。
+未支持拆股、分红、复权、涨跌停、税费规则及真实流动性，**不要使用包含未处理公司行为的数据推断实盘表现**。
+
+## 接入 CGK
+
+```bash
+python -m pip install -e ".[cgk]"
+python -m evoquant research --db runs/research.sqlite --budget 2
+python -m evoquant research --db runs/research.sqlite --budget 2
+python -m evoquant research --db runs/research.sqlite --budget 0
+```
+
+使用固定 CGK 1.2.0 源码版本的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
+前两次分别预算两项训练回测，最终查询不重复计算。训练区按净收益和风险筛选候选；
+后 40% 保留区在候选冻结后才计算。保留区从现金重新开始并独立预热，不跨区持仓。
+布尔判分只用于 CGK 记录与对照，完整连续指标保留在宿主日志。
+这是基础研究实验，不是统计显著性验证或 CGK 自动生成金融策略。
+
+### 验证与失效监测
+
+候选通过首次保留区后，还可用全新的八个不重叠时序窗口做两轮 CGK 配对验收，
+再在后续窗口监测退化。数据、窗口边界、策略版本与判分门槛在开始前固定，
+记录每个窗口的真实模拟指标，并支持从训练选择、首次保留区到后续窗口的完整重新计算。
+
+```bash
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 2
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+```
+
+该人工回归夹具**故意构建先通过、后退化的场景**，验证实际 CGK 投票、暂停及回滚机制，
+不用于评估策略盈利能力。真实数据可改用 `--study-csv`、`--review-csv`、`--monitor-csv`；
+三份数据严格按照时间顺序分离。系统拒绝替换冻结后的输入或重复窗口，旧策略仅作为待复验的参考。
+
+
+### 滚动样本外与成本压力
+
+默认核心也支持无 CGK 的扩展训练窗口：只在各折训练区选择策略，
+隔开至少一个交易记录，测试范围互不重叠。每折从现金重新开始，
+比较固定趋势、候选、现金、目标仓位持有，并在同一窗口将手续费和滑点加倍重新模拟。
+
+```bash
+python -m evoquant walkforward --out runs/rolling.json
+python -m evoquant verify-walkforward runs/rolling.json
+```
+
+可指定 `--csv` 自有日线，用 `--min-train`、`--test-size`、`--gap` 固定计划。
+Python 接口允许授权的本地工具提供拆分边界，EVO 独立检查时序、隔离期和重复窗口。
+导出的对照收益序列可交给独立本地统计验证器；不自动导入第三方策略、不连接交易账户。
+窗口统计是描述性研究，不构成真实市场或显著性验证。
+
+### 多市场统一契约
+
+市场、标的、币种、规则版本、有效期和输入数据摘要绑定成独立身份，未声明的执行规则直接拒绝。
+同一回测引擎现可按不同资产数量步长（含小数）、价格步长、双边不同费率、最低名义成交值、
+每时段可买/可卖、价格带和卖出资金可用延迟执行离线模拟；同一滚动研究接口也遵循这些约束。
+
+```bash
+python -m evoquant market-demo --out runs/markets --sessions 240
+python -m evoquant market-walkforward --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv --out runs/market-study.json --initial-cash 1000000
+python -m evoquant verify-market-walkforward runs/market-study.json --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv
+```
+
+生成的四个市场夹具全部为**人工规则差异测试**，不是已核实的交易所费率、交易日历或真实行情。
+实际使用需提供有权使用的本地 CSV 和明确版本化的规则配置；未支持公司行为、期货、杠杆、日内或真实交易。
+[数据契约与适用范围](docs/VALIDATION.md#多市场数据与规则契约)
+
+## 架构
+
+```mermaid
+flowchart LR
+  A[本地行情快照] --> B[确定性事件回测]
+  B --> C[现金与持仓账本]
+  C --> D[风险约束与模拟结果]
+  D --> E[净值报告和可重放清单]
+  D --> F[可选 CGK 实验记忆]
+  F --> G[有限候选与独立验证]
+  G --> B
+```
+
+风险与成交逻辑由确定性代码控制，CGK 无券商凭据和交易权限。
+当前仅本地研究与模拟，未提供任何下单接口。
+
+## 文档与测试
+
+- [研发策划](docs/PROJECT_PLAN.md)
+- [版本与历史变更](CHANGELOG.md) · [基础版验收与限制](docs/releases/v0.1.0.md)
+- [验证方式、数据契约与适用范围](docs/VALIDATION.md)
+- [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python -m ruff check .
+```
+
+项目的开源许可证尚待确定；公开仓库目前不代表已授予第三方使用许可。
