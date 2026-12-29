@@ -103,6 +103,22 @@ Python 接口允许授权的本地工具提供拆分边界，EVO 独立检查时
 导出的对照收益序列可交给独立本地统计验证器；不自动导入第三方策略、不连接交易账户。
 窗口统计是描述性研究，不构成真实市场或显著性验证。
 
+### 多市场统一契约
+
+市场、标的、币种、规则版本、有效期和输入数据摘要绑定成独立身份，未声明的执行规则直接拒绝。
+同一回测引擎现可按不同资产数量步长（含小数）、价格步长、双边不同费率、最低名义成交值、
+每时段可买/可卖、价格带和卖出资金可用延迟执行离线模拟；同一滚动研究接口也遵循这些约束。
+
+```bash
+python -m evoquant market-demo --out runs/markets --sessions 240
+python -m evoquant market-walkforward --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv --out runs/market-study.json --initial-cash 1000000
+python -m evoquant verify-market-walkforward runs/market-study.json --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv
+```
+
+生成的四个市场夹具全部为**人工规则差异测试**，不是已核实的交易所费率、交易日历或真实行情。
+实际使用需提供有权使用的本地 CSV 和明确版本化的规则配置；未支持公司行为、期货、杠杆、日内或真实交易。
+[数据契约与适用范围](docs/VALIDATION.md#多市场数据与规则契约)
+
 ## 架构
 
 ```mermaid
@@ -122,6 +138,7 @@ flowchart LR
 ## 文档与测试
 
 - [研发策划](docs/PROJECT_PLAN.md)
+- [版本与历史变更](CHANGELOG.md)
 - [验证方式、数据契约与适用范围](docs/VALIDATION.md)
 - [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
 

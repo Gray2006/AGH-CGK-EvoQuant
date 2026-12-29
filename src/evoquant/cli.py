@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from .data import load, synthetic
-from .engine import Config
+from .engine import Config, Strategy
 from .report import replay, write_run
 
 
@@ -54,10 +54,132 @@ def main(argv: list[str] | None = None) -> int:
     rollcheck = actions.add_parser("verify-walkforward", help="recompute an existing frozen rolling report")
     rollcheck.add_argument("report", type=Path)
     rollcheck.add_argument("--csv", type=Path)
+    marketdemo = actions.add_parser("market-demo", help="four illustrative market rule simulations")
+    marketdemo.add_argument("--out", type=Path, required=True)
+    marketdemo.add_argument("--sessions", type=int, default=60)
+    market = actions.add_parser("market-backtest", help="offline declared-profile market simulation")
+    market.add_argument("--profile", type=Path, required=True)
+    market.add_argument("--csv", type=Path, required=True)
+    market.add_argument("--out", type=Path, required=True)
+    market.add_argument("--lookback", type=int, default=20)
+    market.add_argument("--strategy", choices=("cash", "hold", "trend"), default="trend")
+    market.add_argument("--initial-cash", default="10000")
+    market.add_argument("--slippage-bps", default="10")
+    market.add_argument("--max-allocation", default="0.90")
+    market.add_argument("--max-drawdown", default="0.20")
+    market.add_argument("--max-volume-fraction", default="0.01")
+    marketcheck = actions.add_parser("verify-market", help="recompute an exact market simulation report")
+    marketcheck.add_argument("report", type=Path)
+    marketcheck.add_argument("--profile", type=Path, required=True)
+    marketcheck.add_argument("--csv", type=Path, required=True)
+    mr = actions.add_parser("market-walkforward", help="market-bound rolling study")
+    mr.add_argument("--profile", type=Path, required=True)
+    mr.add_argument("--csv", type=Path, required=True)
+    mr.add_argument("--out", type=Path, required=True)
+    mr.add_argument("--min-train", type=int, default=100)
+    mr.add_argument("--test-size", type=int, default=60)
+    mr.add_argument("--gap", type=int, default=1)
+    mr.add_argument("--initial-cash", default="10000")
+    mv = actions.add_parser("verify-market-walkforward")
+    mv.add_argument("report", type=Path)
+    mv.add_argument("--profile", type=Path, required=True)
+    mv.add_argument("--csv", type=Path, required=True)
     try:
         args = p.parse_args(argv)
         if args.action == "replay":
             result = replay(args.manifest)
+        elif args.action in {"market-demo", "market-backtest", "verify-market"}:
+            from dataclasses import asdict, replace
+
+            from .market import (
+                load_market,
+                load_profile,
+                market_report,
+                mechanism_fixtures,
+                parse_market,
+                verify_market,
+            )
+            from .report import encoded
+
+            if args.action == "market-demo":
+                args.out.mkdir(parents=True, exist_ok=False)
+                summaries = {}
+                for name, (profile, raw) in mechanism_fixtures(args.sessions).items():
+                    data = parse_market(raw, profile)
+                    config = replace(Config(), initial_cash="1000000", fee_fixed=profile.fixed_fee, fee_bps="0")
+                    report = market_report(data, config)
+                    directory = args.out / name
+                    directory.mkdir()
+                    for path, body in (
+                        ("profile.json", encoded(asdict(profile))),
+                        ("market.csv", raw),
+                        ("report.json", encoded(report)),
+                    ):
+                        with (directory / path).open("xb") as f:
+                            f.write(body)
+                    summaries[name] = {
+                        "fills": report["result"]["metrics"]["fills"],
+                        "identity_sha256": report["identity_sha256"],
+                    }
+                result = {"status": "SYNTHETIC_SIMULATION", "markets": summaries}
+            else:
+                profile = load_profile(args.profile)
+                data = load_market(args.csv, profile)
+                if args.action == "market-backtest":
+                    config = Config(
+                        initial_cash=args.initial_cash,
+                        fee_fixed=profile.fixed_fee,
+                        fee_bps="0",
+                        slippage_bps=args.slippage_bps,
+                        max_allocation=args.max_allocation,
+                        max_drawdown=args.max_drawdown,
+                        max_volume_fraction=args.max_volume_fraction,
+                    )
+                    report = market_report(data, config, Strategy(args.strategy, args.lookback))
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    with args.out.open("xb") as f:
+                        f.write(encoded(report))
+                    result = {"status": "SIMULATED", "market": profile.market, "report": str(args.out)}
+                else:
+                    if (
+                        args.report.is_symlink()
+                        or not args.report.is_file()
+                        or args.report.stat().st_size > 64 * 1024 * 1024
+                    ):
+                        raise ValueError("market report must be a regular file <=64 MiB")
+                    report = json.loads(args.report.read_bytes())
+                    if not isinstance(report, dict) or not verify_market(data, report):
+                        raise ValueError("market report recomputation differs")
+                    result = {"status": "VERIFIED", "market": profile.market, "identity_sha256": data.snapshot.sha256}
+        elif args.action in {"market-walkforward", "verify-market-walkforward"}:
+            from dataclasses import replace
+
+            from .market import load_market, load_profile
+            from .report import encoded
+            from .walkforward import market_walkforward, verify_market_walkforward
+
+            profile = load_profile(args.profile)
+            data = load_market(args.csv, profile)
+            if args.action == "market-walkforward":
+                config = replace(Config(), initial_cash=args.initial_cash, fee_fixed=profile.fixed_fee, fee_bps="0")
+                report = market_walkforward(
+                    data, config=config, min_train=args.min_train, test_size=args.test_size, gap=args.gap
+                )
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                with args.out.open("xb") as f:
+                    f.write(encoded(report))
+                result = {"status": "SIMULATED", "market": profile.market, "folds": len(report["folds"])}
+            else:
+                if (
+                    args.report.is_symlink()
+                    or not args.report.is_file()
+                    or args.report.stat().st_size > 64 * 1024 * 1024
+                ):
+                    raise ValueError("market rolling report must be a regular file <=64 MiB")
+                report = json.loads(args.report.read_bytes())
+                if not isinstance(report, dict) or not verify_market_walkforward(data, report):
+                    raise ValueError("market rolling report recomputation differs")
+                result = {"status": "VERIFIED", "market": profile.market, "folds": len(report["folds"])}
         elif args.action in {"walkforward", "verify-walkforward"}:
             from .report import encoded
             from .walkforward import verify_walkforward, walkforward

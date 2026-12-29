@@ -6,12 +6,14 @@ A caller can supply a predeclared external split plan; all boundaries are checke
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, localcontext
 
 from . import __version__
 from .data import Snapshot, synthetic
 from .engine import Config, Strategy, run
+from .market import MarketData
+from .report import digest, encoded
 from .research import DEFAULT_CONFIG, LOOKBACKS, subset
 
 BASELINE = 20
@@ -92,13 +94,42 @@ def walkforward(
     test_size: int = 60,
     gap: int = 1,
     source: str = "user_csv",
+    market: MarketData | None = None,
 ) -> dict:
-    if source not in {"synthetic", "user_csv"}:
+    if source not in {"synthetic", "user_csv", "market_profile"} or (source == "market_profile") != (
+        market is not None
+    ):
         raise ValueError("unknown source")
     if source == "synthetic" and snapshot.raw != synthetic().raw:
         raise ValueError("synthetic source must match built-in fixture")
     config.values()
     stressed = stress_config(config)
+    if market is not None:
+        if (
+            snapshot != market.snapshot
+            or Decimal(config.fee_fixed) != Decimal(market.profile.fixed_fee)
+            or Decimal(config.fee_bps)
+        ):
+            raise ValueError("market rolling research must use the exact profile and fee identity")
+        # Double side-specific costs independently as well as fixed fees/slippage.
+        stress_execution = replace(
+            market.execution,
+            buy_fee_bps=market.execution.buy_fee_bps * 2,
+            sell_fee_bps=market.execution.sell_fee_bps * 2,
+        )
+        stress_execution.validate(len(snapshot.bars))
+    else:
+        stress_execution = None
+
+    def segment(start, stop):
+        if market is None:
+            return subset(snapshot, start, stop), None, None
+        identity = digest(encoded({"full_identity": snapshot.sha256, "start": start, "stop": stop}))
+        segment_snapshot = Snapshot(snapshot.bars[start:stop], identity, b"")
+        policy = replace(market.execution, sessions=market.execution.sessions[start:stop])
+        stress_policy = replace(stress_execution, sessions=stress_execution.sessions[start:stop])
+        return segment_snapshot, policy, stress_policy
+
     if plan is None:
         plan = expanding_plan(len(snapshot.bars), min_train=min_train, test_size=test_size, gap=gap)
     _check_plan(len(snapshot.bars), plan, gap)
@@ -106,10 +137,10 @@ def walkforward(
     paired = {"base": [], "double_cost": []}
     dates = []
     for fold in plan:
-        train = subset(snapshot, 0, fold.train_end)
-        test = subset(snapshot, fold.test_start, fold.test_end)
+        train, train_policy, _ = segment(0, fold.train_end)
+        test, test_policy, test_stress_policy = segment(fold.test_start, fold.test_end)
         # All tried variants are retained; only the training prefix can choose a candidate.
-        training = {k: run(train, config, Strategy("trend", k))["metrics"] for k in LOOKBACKS}
+        training = {k: run(train, config, Strategy("trend", k), execution=train_policy)["metrics"] for k in LOOKBACKS}
         eligible = [k for k, m in training.items() if not m["risk_stopped"] and Decimal(m["net_return"]) >= 0]
         selected = min(
             eligible,
@@ -124,7 +155,10 @@ def walkforward(
                 "cash": Strategy("cash"),
                 "hold": Strategy("hold"),
             }
-            results = {name: run(test, assumptions, strategy) for name, strategy in candidates.items()}
+            policy = test_policy if regime == "base" else test_stress_policy
+            results = {
+                name: run(test, assumptions, strategy, execution=policy) for name, strategy in candidates.items()
+            }
             excess = _subtract(
                 _returns(results["candidate"], assumptions.initial_cash),
                 _returns(results["baseline"], assumptions.initial_cash),
@@ -166,7 +200,7 @@ def walkforward(
                 ),
                 "candidate_risk_stops": sum(f["test"][regime]["metrics"]["candidate"]["risk_stopped"] for f in folds),
             }
-    return {
+    report = {
         "schema": "evoquant.walkforward/1",
         "engine_version": __version__,
         "data_sha256": snapshot.sha256,
@@ -189,6 +223,57 @@ def walkforward(
         "Each fold starts in cash and warms up only with its own test records. "
         "Search and rolling model decisions require separate multiplicity/uncertainty review.",
     }
+    if market is not None:
+        report.update(
+            {
+                "schema": "evoquant.market-walkforward/1",
+                "market_profile": asdict(market.profile),
+                "profile_sha256": market.profile_sha256,
+                "market_data_sha256": market.data_sha256,
+                "stress_side_fees": {
+                    "buy_fee_bps": str(stress_execution.buy_fee_bps),
+                    "sell_fee_bps": str(stress_execution.sell_fee_bps),
+                },
+            }
+        )
+    return report
+
+
+def market_walkforward(
+    data: MarketData,
+    *,
+    config: Config | None = None,
+    plan: tuple[Fold, ...] | None = None,
+    min_train: int = 100,
+    test_size: int = 60,
+    gap: int = 1,
+) -> dict:
+    if config is None:
+        config = replace(Config(), fee_fixed=data.profile.fixed_fee, fee_bps="0")
+    return walkforward(
+        data.snapshot,
+        config=config,
+        plan=plan,
+        min_train=min_train,
+        test_size=test_size,
+        gap=gap,
+        source="market_profile",
+        market=data,
+    )
+
+
+def verify_market_walkforward(data: MarketData, report: dict) -> bool:
+    if report.get("data_sha256") != data.snapshot.sha256 or report.get("schema") != "evoquant.market-walkforward/1":
+        return False
+    return (
+        market_walkforward(
+            data,
+            config=Config(**report["config"]),
+            plan=tuple(Fold(**row) for row in report["plan"]),
+            gap=report["purge_gap"],
+        )
+        == report
+    )
 
 
 def verify_walkforward(snapshot: Snapshot, report: dict) -> bool:

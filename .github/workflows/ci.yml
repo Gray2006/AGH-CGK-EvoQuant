@@ -31,6 +31,10 @@ jobs:
       - run: python -m evoquant replay runs/demo/manifest.json
       - run: python -m evoquant walkforward --out runs/rolling.json
       - run: python -m evoquant verify-walkforward runs/rolling.json
+      - run: python -m evoquant market-demo --out runs/markets --sessions 240
+      - run: python -m evoquant verify-market runs/markets/CN_A/report.json --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv
+      - run: python -m evoquant market-walkforward --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv --out runs/market-rolling.json --initial-cash 1000000
+      - run: python -m evoquant verify-market-walkforward runs/market-rolling.json --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv
   cgk:
     runs-on: ubuntu-latest
     steps:

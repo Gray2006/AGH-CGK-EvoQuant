@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 from itertools import pairwise
 
 from .data import Snapshot, number
@@ -63,16 +63,77 @@ class Strategy:
         return len(history) >= self.lookback and history[-1] > sum(history[-self.lookback :]) / self.lookback
 
 
+@dataclass(frozen=True)
+class SessionLimits:
+    buy_allowed: bool
+    sell_allowed: bool
+    lower_price: Decimal | None = None
+    upper_price: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class ExecutionPolicy:
+    """Declared simulation constraints, not a certified exchange rule set.
+
+    Holdings and volume are counts of quantity_step; quotes are per asset.
+    """
+
+    quantity_step: Decimal
+    price_tick: Decimal
+    min_order_value: Decimal
+    buy_fee_bps: Decimal
+    sell_fee_bps: Decimal
+    cash_release_sessions: int
+    annual_sessions: int
+    sessions: tuple[SessionLimits, ...]
+
+    def validate(self, count: int) -> None:
+        for value in (self.quantity_step, self.price_tick, self.min_order_value, self.buy_fee_bps, self.sell_fee_bps):
+            if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
+                raise ValueError("invalid market execution decimal")
+        if self.quantity_step <= 0 or self.price_tick <= 0 or self.min_order_value < CENT:
+            raise ValueError("invalid market quantity, tick or minimum notional")
+        if self.buy_fee_bps > 1000 or self.sell_fee_bps > 1000:
+            raise ValueError("market fee bps exceeds bound")
+        if (
+            type(self.cash_release_sessions) is not int
+            or not 0 <= self.cash_release_sessions <= 5
+            or type(self.annual_sessions) is not int
+            or not 1 <= self.annual_sessions <= 366
+            or len(self.sessions) != count
+        ):
+            raise ValueError("invalid settlement, annualization or session count")
+        for session in self.sessions:
+            if type(session.buy_allowed) is not bool or type(session.sell_allowed) is not bool:
+                raise ValueError("unknown side availability")
+            a, b = session.lower_price, session.upper_price
+            if (a is None) != (b is None) or (
+                a is not None and (not a.is_finite() or not b.is_finite() or not 0 < a <= b)
+            ):
+                raise ValueError("invalid execution price band")
+
+
 def _floor(value: Decimal) -> int:
     return int(value.to_integral_value(rounding=ROUND_FLOOR))
 
 
-def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Strategy()) -> dict:
+def run(
+    snapshot: Snapshot,
+    config: Config = Config(),
+    strategy: Strategy = Strategy(),
+    *,
+    execution: ExecutionPolicy | None = None,
+) -> dict:
     """Signals know only closes already observed; each fill is at a later opening.
     The participation cap uses previous-session volume, not future same-day totals.
     """
     strategy.validate()
     c = config.values()
+    if execution is not None:
+        execution.validate(len(snapshot.bars))
+        if c["fee_bps"] != 0:
+            raise ValueError("market side-specific fees require config fee_bps=0")
+    unit = execution.quantity_step if execution is not None else D(1)
     with localcontext() as ctx:
         ctx.prec = 40
         cash = initial = money(c["initial_cash"])
@@ -84,21 +145,30 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
         curve, orders, fills = [], [], []
         previous_volume = 0
         previous_day = None
+        unsettled: list[tuple[int, Decimal]] = []
 
-        def cost(qty: int, price: Decimal) -> tuple[Decimal, Decimal]:
-            gross = money(D(qty) * price)
-            fee = money(c["fee_fixed"] + gross * c["fee_bps"] / 10000)
+        def cost(qty: int, price: Decimal, side: str) -> tuple[Decimal, Decimal]:
+            gross = money(D(qty) * price * unit)
+            rate = (
+                c["fee_bps"]
+                if execution is None
+                else (execution.buy_fee_bps if side == "buy" else execution.sell_fee_bps)
+            )
+            fee = money(c["fee_fixed"] + gross * rate / 10000)
             return gross, fee
 
-        for bar in snapshot.bars:
-            opening_equity = money(cash + shares * bar.open)
+        for idx, bar in enumerate(snapshot.bars):
+            unsettled = [(when, amount) for when, amount in unsettled if when > idx]
+            locked = sum((amount for _, amount in unsettled), D(0))
+            session = execution.sessions[idx] if execution is not None else None
+            opening_equity = money(cash + shares * bar.open * unit)
             if previous_day is not None:
                 # A session-open loss may have crossed the risk limit before any new buy.
                 if (high - opening_equity) / high >= c["max_drawdown"]:
                     stopped = True
                 want = pending and not stopped
                 # Buy only within position cap; reduce holdings if the opening mark exceeds it.
-                target = _floor(opening_equity * c["max_allocation"] / bar.open) if want else 0
+                target = _floor(opening_equity * c["max_allocation"] / (bar.open * unit)) if want else 0
                 delta = target - shares
                 if delta:
                     side = "buy" if delta > 0 else "sell"
@@ -107,39 +177,64 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
                     qty = min(qty_requested, cap) if bar.tradable else 0
                     price = bar.open * (1 + c["slippage_bps"] / 10000 * (1 if delta > 0 else -1))
                     reason = "filled"
+                    if session is not None:
+                        rounding = ROUND_CEILING if side == "buy" else ROUND_FLOOR
+                        price = (price / execution.price_tick).to_integral_value(
+                            rounding=rounding
+                        ) * execution.price_tick
                     if not bar.tradable:
                         reason = "halted"
                     elif not cap:
                         reason = "participation_limit"
+                    if qty and session is not None:
+                        allowed = session.buy_allowed if side == "buy" else session.sell_allowed
+                        if not allowed:
+                            qty = 0
+                            reason = "market_side_blocked"
+                        elif price <= 0 or (
+                            session.lower_price is not None and not session.lower_price <= price <= session.upper_price
+                        ):
+                            qty = 0
+                            reason = "execution_price_outside_band"
                     if side == "buy" and qty:
                         # Binary search affordability and marked exposure, including execution costs.
                         lo, hi = 0, qty
                         while lo < hi:
                             mid = (lo + hi + 1) // 2
-                            gross, fee = cost(mid, price)
+                            gross, fee = cost(mid, price, side)
                             remaining = cash - gross - fee
-                            marked = money(remaining + (shares + mid) * bar.open)
-                            if remaining >= 0 and D(shares + mid) * bar.open <= marked * c["max_allocation"]:
+                            marked = money(remaining + (shares + mid) * bar.open * unit)
+                            if (
+                                remaining >= locked
+                                and D(shares + mid) * bar.open * unit <= marked * c["max_allocation"]
+                            ):
                                 lo = mid
                             else:
                                 hi = mid - 1
                         qty = lo
                         if not qty:
                             reason = "cash_or_exposure_limit"
+                    if qty and execution is not None and D(qty) * price * unit < execution.min_order_value:
+                        qty = 0
+                        reason = "below_minimum_notional"
                     if side == "sell" and qty:
-                        gross, fee = cost(qty, price)
-                        if cash + gross - fee < 0:
+                        gross, fee = cost(qty, price, side)
+                        if cash + gross - fee < locked:
                             qty = 0
                             reason = "sale_cost_exceeds_cash"
                     if qty:
-                        gross, fee = cost(qty, price)
+                        gross, fee = cost(qty, price, side)
                         if side == "buy":
                             cash -= gross + fee
                             shares += qty
                         else:
-                            cash += gross - fee
+                            proceeds = gross - fee
+                            cash += proceeds
                             shares -= qty
-                        assert cash >= 0 and shares >= 0
+                            if execution is not None and execution.cash_release_sessions and proceeds > 0:
+                                unsettled.append((idx + execution.cash_release_sessions, proceeds))
+                                locked += proceeds
+                        assert cash >= locked and shares >= 0
                         reason = "filled" if qty == qty_requested else "partial"
                         fills.append(
                             {
@@ -151,11 +246,16 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
                                 "price": str(price),
                                 "gross": str(gross),
                                 "fee": str(fee),
-                                "slippage_cost": str(money(abs(price - bar.open) * qty)),
+                                "slippage_cost": str(money(abs(price - bar.open) * qty * unit)),
                                 "cash_after": str(cash),
                                 "shares_after": shares,
                             }
                         )
+                        if execution is not None:
+                            fills[-1]["asset_quantity"] = str(unit * qty)
+                            fills[-1]["position_quantity_after"] = str(unit * shares)
+                            fills[-1]["available_cash_after"] = str(cash - locked)
+                            fills[-1]["unsettled_cash_after"] = str(locked)
                     orders.append(
                         {
                             "date": bar.day.isoformat(),
@@ -167,7 +267,7 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
                             "risk_stopped": stopped,
                         }
                     )
-            equity = money(cash + shares * bar.close)
+            equity = money(cash + shares * bar.close * unit)
             high = max(high, equity)
             drawdown = (high - equity) / high
             if drawdown >= c["max_drawdown"]:
@@ -183,6 +283,10 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
                     "risk_stopped": stopped,
                 }
             )
+            if execution is not None:
+                curve[-1]["position_quantity"] = str(unit * shares)
+                curve[-1]["available_cash"] = str(cash - locked)
+                curve[-1]["unsettled_cash"] = str(locked)
             observed.append(bar.close)
             pending = strategy.invested(observed)
             previous_day = bar.day.isoformat()
@@ -195,7 +299,7 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
         fees = sum((D(x["fee"]) for x in fills), D(0))
         slippage = sum((D(x["slippage_cost"]) for x in fills), D(0))
         turnover = sum((D(x["gross"]) for x in fills), D(0)) / initial
-        return {
+        result = {
             "strategy": asdict(strategy),
             "config": asdict(config),
             "input_sha256": snapshot.sha256,
@@ -217,3 +321,20 @@ def run(snapshot: Snapshot, config: Config = Config(), strategy: Strategy = Stra
             "fills": fills,
             "orders": orders,
         }
+        if execution is not None:
+            result["metrics"].pop("annualized_volatility_252_assumption")
+            result["metrics"]["annual_sessions"] = execution.annual_sessions
+            result["metrics"]["annualized_volatility_assumption"] = str((var * execution.annual_sessions).sqrt())
+            result["metrics"]["end_position_units"] = result["metrics"].pop("end_shares")
+            result["metrics"]["end_position_quantity"] = str(unit * shares)
+            for row in orders:
+                row["requested_units"] = row.pop("requested")
+                row["filled_units"] = row.pop("filled")
+                row["requested_quantity"] = str(unit * row["requested_units"])
+                row["filled_quantity"] = str(unit * row["filled_units"])
+            for row in fills:
+                row["execution_units"] = row.pop("shares")
+                row["position_units_after"] = row.pop("shares_after")
+            for row in curve:
+                row["position_units"] = row.pop("shares")
+        return result
