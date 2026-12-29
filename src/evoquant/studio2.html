@@ -543,6 +543,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .events{max-height:300px;overflow:auto;padding-right:8px}
 .intel .dim{color:#9eafc5;font-size:12px;line-height:1.75}
 @media(max-width:980px){.intel{grid-template-columns:1fr}}
+@media(min-width:1150px){.tool-form:has([data-field="paper_mode"]){grid-template-columns:repeat(6,minmax(0,1fr))}}
 </style></head>
 <body>
 <aside>
@@ -803,13 +804,20 @@ function briefView(d,chosen=-1){
     return '<button class="axis '+(chosen===i?'on':'')+'" onclick="pickAxis('+(i===chosen?-1:i)+')"><span>'+esc(a.label)+'</span><i><span style="left:'+(50+Math.min(n,0)/2)+'%;width:'+Math.abs(n)/2+'%;background:'+tone(n)+'"></span></i><b style="color:'+tone(n)+'">'+signed(a.score)+'</b></button>';
   }).join("");
   const list=events.map(t=>'<article><b style="color:'+tone(t.score)+'">'+signed(t.score)+'</b><strong>'+esc(t.title)+'</strong><small>'+esc(t.label)+' · '+esc(t.source)+' · '+esc(t.available.slice(0,16).replace("T"," "))+' UTC 可用</small></article>').join("");
-  let meta=d.paper?'模拟进度 '+d.paper.completed_sessions+' / '+d.paper.total_sessions+' 日 · '+d.paper.fills+' 笔成交　':'';
+  const val=d.valuation;
+  const multiples=val?'<div class="review-strip">'+[["市盈率",val.pe],["市净率",val.pb]].map(([label,v])=>
+    '<article><small>'+label+' · '+esc(val.industry)+'</small><strong>'+ (v.multiple==null?"—":v.multiple+" 倍")+
+    '</strong><small>同行中位数 '+(v.median??"—")+'　样本 '+v.n+'　相对偏离 '+(v.premium_pct==null?"—":signed(v.premium_pct)+"%")+'</small></article>').join("")+'</div>':"";
+  const history=d.event_windows?.length?'<details><summary>事件后 5 个交易日 · '+d.event_windows.length+' 条观察</summary>'+
+    d.event_windows.map(w=>'<p class="note">'+esc(w.title)+'　'+esc(w.entry)+' → '+esc(w.exit)+'　'+signed(w.change_pct)+'%</p>').join("")+
+    '<small>可用后首个开盘至第 5 日收盘，未扣成本，不代表因果关系。</small></details>':"";
+  let meta=d.paper?(d.paper.continuous?"连续模拟 ":"冻结模拟 ")+d.paper.completed_sessions+' / '+d.paper.total_sessions+' 日 · '+d.paper.fills+' 笔成交　':'';
   if(d.exploration)meta+=d.exploration.blocked?"行情待复核，探索暂停　":"主动探索 +"+d.exploration.new_probes+" · 剩余 "+d.exploration.remaining_candidates+"　";
   if(d.learning)meta+='CGK 新增 '+d.learning.new_training_receipts+' 条 · 拦截 '+d.learning.quality_blocked_folds+' 窗';
   return '<div class="brief-head"><div><h2>'+esc(d.name)+'　<small>'+esc(d.symbol)+'</small></h2><small>'+esc(d.mode)+(d.source===d.mode?'':' · '+esc(d.source))+' · 截至 '+esc(d.as_of)+'</small></div><div><small>证据覆盖　</small><b>'+d.coverage+' / 6</b></div></div>'+
-    (meta?'<p class="note">'+esc(meta)+'</p>':'')+
+    multiples+history+(meta?'<p class="note">'+esc(meta)+'</p>':'')+
     '<div class="intel"><div><h2>维度影响　<small>点击筛选证据</small></h2>'+axes+
-    '<div class="dim">负向 ←　0　→ 正向　 ·　— 缺少证据<br>已排除 '+d.excluded+' 条过期、未到可用时间或旧财报</div></div>'+
+    '<div class="dim">负向 ←　0　→ 正向　 ·　— 无评分<br>已排除 '+d.excluded+' 条过期、未到可用时间或旧财报</div></div>'+
     '<div><h2>证据时间线　<small>'+esc(d.axes.filter(a=>a.conflict).map(a=>a.label+"有分歧").join(" · "))+'</small></h2>'+
     (company&&(chosen<1)?'<p class="dim">ROE '+company.roe_pct+'%　资产负债率 '+company.debt_pct+'%　经营现金流 '+company.operating_cash_flow.toLocaleString("zh-CN")+'</p>':'')+
     '<div class="events">'+(list||empty("该维度暂无有效证据"))+'</div></div></div>'+

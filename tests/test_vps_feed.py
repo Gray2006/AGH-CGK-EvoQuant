@@ -147,3 +147,97 @@ def test_holdout_revision_does_not_restart_probes(tmp_path):
     after = process(encoded(feed), tmp_path, probes=2)
     assert before["history_id"] != after["history_id"]
     assert after["exploration"]["remaining_candidates"] == 11
+
+
+def test_continuous_append_rejects_rewrites(tmp_path):
+    feed = fixture()
+    full = encoded(feed)
+    for k in ("calendar", "csv"):
+        feed["history"][k] = "".join(feed["history"][k].splitlines(True)[:201])
+    short = encoded(feed)
+    first = process(short, tmp_path, sessions=256, continuous=True)["paper"]
+    second = process(full, tmp_path, sessions=256, continuous=True)["paper"]
+    assert first["binding"] == second["binding"]
+    assert second["new_sessions"] == 40
+    assert second["last_session"] == process(full, tmp_path, sessions=256)["paper"]["last_session"]
+    with pytest.raises(ValueError, match="修订"):
+        process(short, tmp_path, sessions=1, continuous=True)
+    revised = json.loads(full)
+    revised["history"]["csv"] = revised["history"]["csv"].replace(",100000,", ",100001,", 1)
+    with pytest.raises(ValueError, match="修订"):
+        process(encoded(revised), tmp_path, sessions=1, continuous=True)
+    assert process(full, tmp_path, sessions=1, continuous=True)["paper"]["new_sessions"] == 0
+
+
+def test_event_window_starts_after_release_and_respects_paper_progress(tmp_path):
+    feed = fixture()
+    days = list(csv.DictReader(io.StringIO(feed["history"]["csv"])))
+    event = feed["events"][1]
+    event.update(published=days[5]["open_at"], available=days[5]["open_at"], expires=days[8]["close_at"])
+    first = process(encoded(feed), tmp_path, sessions=10)
+    assert first["event_windows"] == []
+    later = process(encoded(feed), tmp_path, sessions=1)
+    (window,) = later["event_windows"]
+    assert window["entry"] == days[6]["date"] and window["exit"] == days[10]["date"]
+    assert process(encoded(feed), tmp_path)["event_windows"] == [window]
+
+
+def test_valuation_cutoff_loss_and_peer_count():
+    feed = json.loads(demo())
+    assert assess(demo())[0]["valuation"]["pe"]["median"] == 22
+    own, _, other = feed["valuations"]
+    own["annual_profit"] = -5
+    other["available"] = "2025-04-10T00:00:00Z"
+    result = assess(encoded(feed))[0]["valuation"]
+    assert result["pe"]["multiple"] is None
+    assert result["pb"]["n"] == 1 and result["pb"]["median"] is None
+
+
+def test_rss_items_not_neutral_votes_and_dtd_rejected():
+    from evoquant.company import rss
+    from evoquant.market import _utc
+
+    raw = b"<rss><channel><title>Press</title><item><title>A</title><pubDate>Sat, 29 Mar 2025 11:00:00 GMT</pubDate></item></channel></rss>"
+    feed = json.loads(demo())
+    feed["events"] = rss(raw, _utc(feed["as_of"]))
+    news = assess(encoded(feed))[0]["axes"][1]
+    assert news["count"] == 1 and news["score"] is None
+    with pytest.raises(ValueError):
+        rss(b"<!DOCTYPE rss>" + raw, _utc(feed["as_of"]))
+
+
+def test_sec_annual_accession_and_timing():
+    from evoquant.company import sec
+    from evoquant.market import _utc
+
+    tags = {}
+    for tag, val in (
+        ("StockholdersEquity", 80),
+        ("Assets", 200),
+        ("Liabilities", 120),
+        ("NetIncomeLoss", 8),
+        ("NetCashProvidedByUsedInOperatingActivities", 14),
+    ):
+        tags[tag] = {
+            "units": {
+                "USD": [
+                    {
+                        "form": "10-K",
+                        "accn": "A",
+                        "filed": "2025-02-01",
+                        "start": "2024-01-01",
+                        "end": "2024-12-31",
+                        "val": val,
+                    }
+                ]
+            }
+        }
+    data = {"cik": 1, "entityName": "Sample", "facts": {"us-gaap": tags}}
+    received = _utc("2025-02-02T10:00:00Z")
+    report = sec(encoded(data), "0000000001", received)
+    assert report["roe_pct"] == 10 and report["debt_pct"] == 60
+    with pytest.raises(ValueError):
+        sec(encoded(data), "0000000001", _utc("2025-02-01T22:00:00Z"))
+    tags["Assets"]["units"]["USD"][0]["accn"] = "B"
+    with pytest.raises(ValueError):
+        sec(encoded(data), "0000000001", received)

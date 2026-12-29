@@ -221,6 +221,7 @@ def run_history(
     strategy: Strategy = DEFAULT_STRATEGY,
     max_sessions: int = 128,
     create: bool = False,
+    continuous: bool = False,
 ) -> dict:
     folder, db = Path(folder), Path(db)
     if db.resolve().is_relative_to(folder.resolve()) or (calendar and db.resolve() == Path(calendar).resolve()):
@@ -230,6 +231,24 @@ def run_history(
     if max_sessions == 0 and create:
         raise ValueError("verification cannot create an account")
     plan = prepare_history(folder, calendar=calendar, config=config, strategy=strategy)
+    binding = plan.binding
+    series = None
+    if continuous:
+        manifest = plan.identity["history"]
+        raw = (folder / "history.csv").read_bytes()
+        if digest(raw) != manifest["history_sha256"]:
+            raise ValueError("history changed after planning")
+        rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True))[1:]
+        binding = _digest(
+            {
+                "schema": "evoquant.continuous-paper/1",
+                "profile": manifest["profile_sha256"],
+                "engine": plan.identity["engine_contract"],
+                "strategy": plan.identity["strategy"],
+                "config": plan.identity["config"],
+            }
+        )
+        series = (binding, rows, manifest["as_of"])
     if db.is_symlink():
         raise ValueError("history journal must not be a symlink")
     if not db.exists():
@@ -239,19 +258,19 @@ def run_history(
             db,
             currency=plan.market_run["profile"]["currency"],
             cash=_minor(plan.identity["config"]["initial_cash"]),
-            kind="history",
-            binding=plan.binding,
+            kind="continuous" if continuous else "history",
+            binding=binding,
         )
     else:
         journal = PaperJournal(db)
-    progress = journal.advance_history(plan.identity, plan.groups, plan.state_hashes, max_sessions)
+    progress = journal.advance_history(plan.identity, plan.groups, plan.state_hashes, max_sessions, series=series)
     completed = progress["completed_sessions"]
     past = plan.days[:completed]
     return {
         "status": "COMPLETE_RECONCILED_SIMULATION"
         if completed == len(plan.groups)
         else "PARTIAL_RECONCILED_SIMULATION",
-        "binding": plan.binding,
+        "binding": binding,
         "identity": plan.identity,
         **progress,
         "last_session": past[-1] if past else None,

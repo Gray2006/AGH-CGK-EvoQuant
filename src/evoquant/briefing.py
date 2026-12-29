@@ -48,7 +48,7 @@ def assess(raw, *, now=None):
     except RecursionError as exc:
         raise ValueError("快照层级过深") from exc
     fields = {"schema", "market", "symbol", "name", "as_of", "events", "source"}
-    if not isinstance(feed, dict) or set(feed) - {"history"} != fields or feed["schema"] != SCHEMA:
+    if not isinstance(feed, dict) or set(feed) - {"history", "valuations"} != fields or feed["schema"] != SCHEMA:
         raise ValueError("需要 evoquant.vps-brief/1 快照")
     market = _text(feed["market"])
     if market not in MARKETS or not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,80}", _text(feed["symbol"])):
@@ -83,18 +83,18 @@ def assess(raw, *, now=None):
             votes = [(roe > 0) - (roe < 0), (debt < 50) - (debt > 70), (cash > 0) - (cash < 0)]
             score = 100 * sum(votes) / 3
         else:
-            score = _number(e["impact"], -100, 100)
+            score = None if axis == "news" and e["impact"] is None else _number(e["impact"], -100, 100)
         if not available <= cutoff < expires:
             excluded += 1
             continue
-        groups[axis].append({**e, "score": round(score, 2)})
+        groups[axis].append({**e, "score": None if score is None else round(score, 2)})
     axes = []
     for axis, label in AXES.items():
         items = sorted(groups[axis], key=lambda x: (x["published"], x["available"], x["id"]), reverse=True)
         if axis == "company":
             excluded += max(0, len(items) - 1)
             items = items[:1]
-        scores = [x["score"] for x in items]
+        scores = [x["score"] for x in items if x["score"] is not None]
         axes.append(
             {
                 "key": axis,
@@ -119,6 +119,10 @@ def assess(raw, *, now=None):
         "has_history": "history" in feed,
         "automatic_deployment": False,
     }
+    if "valuations" in feed:
+        from .company import valuation
+
+        result["valuation"] = valuation(feed["valuations"], feed["symbol"], cutoff)
     return result, feed.get("history")
 
 
@@ -160,5 +164,22 @@ def demo():
             "source": "人工演示",
             "as_of": "2025-03-31T08:00:00Z",
             "events": events,
+            "valuations": [
+                {
+                    "symbol": name,
+                    "industry": "工业设备",
+                    "currency": "CNY",
+                    "available": "2025-03-30T12:00:00Z",
+                    "source": "人工演示",
+                    "market_cap": cap,
+                    "annual_profit": income,
+                    "equity": equity,
+                }
+                for name, cap, income, equity in [
+                    ("DEMO", 180000000, 10000000, 80000000),
+                    ("PEER-A", 200000000, 10000000, 100000000),
+                    ("PEER-B", 240000000, 10000000, 120000000),
+                ]
+            ],
         }
     )

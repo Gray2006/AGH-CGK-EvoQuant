@@ -78,5 +78,37 @@
   "name": "远帆智造（虚构）",
   "schema": "evoquant.vps-brief/1",
   "source": "人工演示",
-  "symbol": "DEMO"
+  "symbol": "DEMO",
+  "valuations": [
+    {
+      "annual_profit": 10000000,
+      "available": "2025-03-30T12:00:00Z",
+      "currency": "CNY",
+      "equity": 80000000,
+      "industry": "工业设备",
+      "market_cap": 180000000,
+      "source": "人工演示",
+      "symbol": "DEMO"
+    },
+    {
+      "annual_profit": 10000000,
+      "available": "2025-03-30T12:00:00Z",
+      "currency": "CNY",
+      "equity": 100000000,
+      "industry": "工业设备",
+      "market_cap": 200000000,
+      "source": "人工演示",
+      "symbol": "PEER-A"
+    },
+    {
+      "annual_profit": 10000000,
+      "available": "2025-03-30T12:00:00Z",
+      "currency": "CNY",
+      "equity": 120000000,
+      "industry": "工业设备",
+      "market_cap": 240000000,
+      "source": "人工演示",
+      "symbol": "PEER-B"
+    }
+  ]
 }

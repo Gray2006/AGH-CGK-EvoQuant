@@ -162,7 +162,33 @@ def _probe(folder, profile, config, root, count):
     }
 
 
-def process(raw, root, *, sessions=0, budget=0, probes=0):
+def event_windows(raw, data, completed=None):
+    """Descriptive open-to-close change. Include expired events for historical review."""
+    from bisect import bisect_right
+
+    openings = [day[0] for day in data.sessions[:completed]]
+    rows = []
+    for event in json.loads(raw.decode("utf-8-sig"))["events"]:
+        t = event["available"]
+        i = bisect_right(openings, t)
+        if i == 0 or i + 4 >= len(openings) or openings[i] >= event["expires"]:
+            continue
+        start, end = data.snapshot.bars[i], data.snapshot.bars[i + 4]
+        if start.tradable and end.tradable:
+            rows.append(
+                {
+                    "id": event["id"],
+                    "title": event["title"],
+                    "available": t,
+                    "entry": str(start.day),
+                    "exit": str(end.day),
+                    "change_pct": float(round(100 * (end.close / start.open - 1), 3)),
+                }
+            )
+    return sorted(rows, key=lambda x: x["available"], reverse=True)
+
+
+def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
     """Neither contextual scores nor news may select a strategy or change an order."""
     result, bundle = assess(raw)
     if type(probes) is not int or not 0 <= probes <= 16:
@@ -173,14 +199,14 @@ def process(raw, root, *, sessions=0, budget=0, probes=0):
         raise ValueError("禁止重定向工作区")
     root.mkdir(exist_ok=True, parents=True)
     _save(root / (result["sha256"] + ".json"), raw)
-    if not sessions and not budget and not probes:
+    if not sessions and not budget and not probes and not result["has_history"]:
         return result
     if not isinstance(bundle, dict) or set(bundle) - {"as_of"} != {"profile", "csv", "calendar", "revision"}:
         raise ValueError("推进模拟或学习需要完整 history 数据包")
     if not all(isinstance(bundle[k], str) for k in ("csv", "calendar", "revision")):
         raise ValueError("行情、日历和修订号必须为文本")
     from .engine import Config
-    from .history import CSVSource, import_history
+    from .history import CSVSource, import_history, verify_calendar
     from .history_paper import prepare_history, run_history
     from .market import _utc, load_market, load_profile
 
@@ -202,14 +228,14 @@ def process(raw, root, *, sessions=0, budget=0, probes=0):
         folder = import_history(CSVSource(bundle["revision"], base / "csv"), profile, history_time, cache)
         config = Config(fee_bps="0", fee_fixed=profile.fixed_fee)
         args = {"calendar": base / "calendar", "config": config}
-        plan = prepare_history(folder, **args)
+        verify_calendar(folder, base / "calendar")
+        data = load_market(folder / "market.csv", profile)
         result["history_id"] = folder.name
         if budget:
             from .factor_family import default_catalog
             from .factor_learning import learn_family_training
             from .strategy_research import expression_study
 
-            data = load_market(folder / "market.csv", profile)
             report = expression_study(
                 data.snapshot, default_catalog(), config, source="market_profile", market=data, robust=True, family=True
             )
@@ -224,11 +250,18 @@ def process(raw, root, *, sessions=0, budget=0, probes=0):
         if probes:
             result["exploration"] = _probe(folder, profile, config, root, probes)
         if sessions:
-            paper = run_history(folder, root / (plan.binding + ".sqlite"), create=True, max_sessions=sessions, **args)
+            plan = prepare_history(folder, **args)
+            key = "continuous-" + digest(encoded([profile.market, profile.instrument])) if continuous else plan.binding
+            paper = run_history(
+                folder, root / (key + ".sqlite"), create=True, max_sessions=sessions, continuous=continuous, **args
+            )
             result["paper"] = {
-                k: paper[k] for k in ("binding", "completed_sessions", "fills", "last_session", "observed_quality")
+                k: paper[k]
+                for k in ("binding", "completed_sessions", "new_sessions", "fills", "last_session", "observed_quality")
             }
+            result["paper"]["continuous"] = continuous
             result["paper"]["total_sessions"] = len(plan.days)
+        result["event_windows"] = event_windows(raw, data, result.get("paper", {}).get("completed_sessions"))
     return result
 
 
@@ -241,6 +274,7 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--root", type=Path, default=Path("runs/vps-feed"))
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--continuous", action="store_true")
     parser.add_argument("--sessions", type=int, default=0)
     parser.add_argument("--budget", type=int, default=0)
     parser.add_argument("--probes", type=int, default=0)
@@ -270,7 +304,10 @@ def main():
             break
         raw = read_file(a.file) if a.file else fetch()
         print(
-            json.dumps(process(raw, a.root, sessions=a.sessions, budget=a.budget, probes=a.probes), ensure_ascii=False),
+            json.dumps(
+                process(raw, a.root, sessions=a.sessions, budget=a.budget, probes=a.probes, continuous=a.continuous),
+                ensure_ascii=False,
+            ),
             flush=True,
         )
         if n + 1 < a.cycles:

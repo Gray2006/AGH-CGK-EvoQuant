@@ -44,13 +44,13 @@ def _name(value) -> str:
 
 def _book(config: dict) -> PaperLedger:
     fields = {"schema", "kind", "currency", "cash"}
-    if isinstance(config, dict) and config.get("kind") == "history":
+    if isinstance(config, dict) and config.get("kind") in ("history", "continuous"):
         fields.add("binding")
     _fields(config, fields)
     if config["schema"] != SCHEMA:
         raise ValueError("unsupported paper journal schema")
     currency = _name(config["currency"])
-    if config["kind"] == "history":
+    if config["kind"] in ("history", "continuous"):
         binding = config["binding"]
         if not isinstance(binding, str) or not re.fullmatch(r"[0-9a-f]{64}", binding):
             raise ValueError("history account requires a frozen plan digest")
@@ -150,7 +150,7 @@ class PaperJournal:
     ) -> PaperJournal:
         path = Path(path)
         config = {"schema": SCHEMA, "kind": kind, "currency": currency, "cash": cash}
-        if kind == "history" or binding is not None:
+        if kind in ("history", "continuous") or binding is not None:
             config["binding"] = binding
         _book(config)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +235,7 @@ class PaperJournal:
             "state_sha256": _digest(state),
             "state": state,
         }
-        if config["kind"] == "history":
+        if config["kind"] in ("history", "continuous"):
             result["binding"] = config["binding"]
         return result
 
@@ -280,12 +280,14 @@ class PaperJournal:
             raise ValueError("journal batch exceeds the byte limit")
         with self._transaction(write=True) as conn:
             config, book, head, known = self._load(conn)
-            if config["kind"] == "history":
+            if config["kind"] in ("history", "continuous"):
                 raise ValueError("bound history account only accepts its frozen session plan")
             receipts, _ = self._append(conn, book, head, known, prepared)
         return receipts
 
-    def advance_history(self, identity: dict, groups: list[list[dict]], expected: list[str], max_sessions: int) -> dict:
+    def advance_history(
+        self, identity: dict, groups: list[list[dict]], expected: list[str], max_sessions: int, *, series=None
+    ) -> dict:
         """Verify the exact frozen plan and advance whole groups in one locked transaction."""
         if (
             not isinstance(identity, dict)
@@ -294,7 +296,7 @@ class PaperJournal:
             or identity.get("state_hashes_sha256") != _digest(expected)
         ):
             raise ValueError("history plan digest mismatch")
-        binding = _digest(identity)
+        binding = _digest(identity) if series is None else series[0]
         if type(max_sessions) is not int or not 0 <= max_sessions <= 256:
             raise ValueError("history batch must have 0..256 sessions")
         if not groups or len(expected) != len(groups):
@@ -309,8 +311,24 @@ class PaperJournal:
             raise ValueError("oversized or duplicate history plan")
         with self._transaction(write=max_sessions > 0) as conn:
             config, book, head, known = self._load(conn)
-            if config["kind"] != "history" or config["binding"] != binding:
+            if config["kind"] != ("history" if series is None else "continuous") or config["binding"] != binding:
                 raise ValueError("history snapshot, strategy or account binding differs")
+            if series is not None:
+                _, rows, as_of = series
+                if len(rows) != len(groups) or not max_sessions:
+                    raise ValueError("invalid append-only history")
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY CHECK(id=1), "
+                    "size INTEGER, checksum TEXT, cutoff TEXT)"
+                )
+                old = conn.execute("SELECT size,checksum,cutoff FROM series WHERE id=1").fetchone()
+                if old:
+                    n, checksum, cutoff = old
+                    if n > len(rows) or as_of < cutoff or _digest(rows[:n]) != checksum:
+                        raise JournalIntegrityError("连续模拟拒绝历史修订、缩短或截止时间倒退")
+                elif known:
+                    raise JournalIntegrityError("连续模拟缺少历史检查点")
+                conn.execute("INSERT OR REPLACE INTO series VALUES(1,?,?,?)", (len(rows), _digest(rows), as_of))
             prefix = len(known)
             if prefix not in ends or [(k, v[0]) for k, v in known.items()] != prepared[:prefix]:
                 raise JournalIntegrityError("stored events are not the exact complete-session plan prefix")
