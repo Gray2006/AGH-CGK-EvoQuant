@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal, localcontext
 from pathlib import Path
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import Bar, Snapshot, number, synthetic
 from .engine import Config, ExecutionPolicy, SessionLimits, Strategy, run
 from .report import digest, encoded
@@ -284,7 +284,7 @@ def market_report(data: MarketData, config: Config | None = None, strategy: Stra
             row["execution_open_at"] = time_by_day[row["date"]][0]
     return {
         "schema": "evoquant.market-run/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "profile": asdict(data.profile),
         "profile_sha256": data.profile_sha256,
         "data_sha256": data.data_sha256,

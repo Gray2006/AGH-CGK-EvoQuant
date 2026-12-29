@@ -13,7 +13,7 @@ from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import FIELDS, Snapshot, parse
 from .engine import Config, Strategy, run
 from .report import digest, encoded
@@ -109,7 +109,7 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
     train, holdout = subset(snapshot, 0, split), subset(snapshot, split, len(snapshot.bars))
     identity = {
         "schema": "evoquant.research/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "cgk_version": cgk_version,
         "input_sha256": snapshot.sha256,
         "train_sha256": train.sha256,

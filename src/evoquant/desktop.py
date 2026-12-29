@@ -61,7 +61,7 @@ class Workbench:
         self.train, self.test, self.gap = (tk.StringVar(value=x) for x in ("100", "60", "1"))
         self.budget = tk.StringVar(value="2")
         self.status = tk.StringVar(value="就绪 · 所有计算在本机完成")
-        root.title(f"AGH-CGK-EvoQuant  |  进化量化 · {__version__} 开发工作台")
+        root.title(f"AGH-CGK-EvoQuant  |  进化量化 · {__version__} 桌面工作台")
         root.geometry("1280x820")
         root.minsize(1000, 690)
         root.configure(bg=BG)

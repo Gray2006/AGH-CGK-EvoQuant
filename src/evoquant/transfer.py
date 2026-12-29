@@ -17,7 +17,7 @@ from fractions import Fraction
 from pathlib import Path
 from statistics import median
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import Snapshot
 from .engine import Config, Strategy, run
 from .market import FIELDS, MARKETS, MarketData, MarketProfileV2, load_market, load_profile, mechanism_fixtures
@@ -209,7 +209,7 @@ def transfer_study(
         )
     return {
         "schema": "evoquant.market-transfer/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "source_kind": markets[names[0]].profile.source_kind,
         "cutoff": cutoff,
         "gap": gap,
@@ -282,7 +282,7 @@ def learn_transfer_training(markets: dict[str, MarketData], report: dict, db_pat
         peers = sorted(set(markets) - {target})
         descriptor = {
             "schema": "evoquant.peer-training/1",
-            "engine_version": __version__,
+            "engine_version": ENGINE_CONTRACT_VERSION,
             "training_metrics_sha256": digest(encoded({n: report["training"][n] for n in peers})),
             "held_out_market": target,
             "cutoff": report["cutoff"],

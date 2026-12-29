@@ -85,6 +85,13 @@ jobs:
             "$venv/bin/python" -m evoquant market-demo --out "$venv/markets" --sessions 240
             "$venv/bin/python" -m evoquant verify-market "$venv/markets/HK_EQUITY/report.json" --profile "$venv/markets/HK_EQUITY/profile.json" --csv "$venv/markets/HK_EQUITY/market.csv"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evoquant-python-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
   desktop-windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -119,14 +126,16 @@ jobs:
       - name: Archive portable desktop and hash
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/
-          Compress-Archive -Path dist/EvoQuant -DestinationPath dist/EvoQuant-windows-x64-preview.zip
-          $hash = (Get-FileHash dist/EvoQuant-windows-x64-preview.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  EvoQuant-windows-x64-preview.zip" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          $version = python -c "from evoquant import __version__; print(__version__)"
+          $filename = "EvoQuant-$version-windows-x64.zip"
+          Compress-Archive -Path dist/EvoQuant -DestinationPath "dist/$filename"
+          $hash = (Get-FileHash "dist/$filename" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $filename" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: EvoQuant-windows-x64-preview
+          name: EvoQuant-windows-x64
           path: |
-            dist/EvoQuant-windows-x64-preview.zip
+            dist/EvoQuant-*-windows-x64.zip
             dist/SHA256SUMS.txt
             receipts/*.txt
           if-no-files-found: error
@@ -136,3 +145,65 @@ jobs:
           name: desktop-verification-receipts
           path: receipts/*.txt
           if-no-files-found: ignore
+
+  release-v011:
+    # One explicitly authorized release; never runs on ordinary commits, tags, or PRs.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.1.1]')
+    needs: [offline, cgk, package, desktop-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: evoquant-python-distributions
+          path: release/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: EvoQuant-windows-x64
+          path: release/windows
+      - name: Verify the exact version, portable Windows archive and all assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.1.1"
+          mkdir -p release/verified
+          cp release/python/agh_cgk_evoquant-0.1.1-py3-none-any.whl release/python/agh_cgk_evoquant-0.1.1.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.1.1-windows-x64.zip release/verified/
+          (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
+          python - <<'PYTHON'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile("release/verified/EvoQuant-0.1.1-windows-x64.zip") as archive:
+              assert archive.testzip() is None
+              assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
+              for name in ("source.txt", "frozen.txt"):
+                  assert b"GUI PASS:" in archive.read("EvoQuant/" + name)
+                  assert b"/updates/interactive-chart" in archive.read("EvoQuant/" + name)
+              assert b"Public release probe:" in archive.read("EvoQuant/update-live.txt")
+          assert len(list(Path("release/verified").iterdir())) == 3
+          PYTHON
+          (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
+          cp docs/releases/v0.1.1.md release/notes.md
+          printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
+      - name: Publish only the validated exact v0.1.1 commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -z "$(git ls-remote --tags origin refs/tags/v0.1.1)"
+          if gh release view v0.1.1 >/dev/null 2>&1; then
+            echo "Existing release; refusing to overwrite"; exit 1
+          fi
+          gh release create v0.1.1 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.1.1" --notes-file release/notes.md
+          mkdir release/redownload
+          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          (cd release/redownload && sha256sum -c SHA256SUMS.txt)
+          cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
+          gh release edit v0.1.1 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.1.1 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
