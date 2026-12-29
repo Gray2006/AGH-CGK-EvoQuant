@@ -53,3 +53,30 @@ jobs:
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Install wheel and source distribution in separate environments
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/evoquant-release-wheel
+          /tmp/evoquant-release-wheel/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/evoquant-release-wheel/bin/python -m pip check
+          python -m venv /tmp/evoquant-release-source
+          /tmp/evoquant-release-source/bin/python -m pip install --no-deps dist/*.tar.gz
+          /tmp/evoquant-release-source/bin/python -m pip check
+          cd /tmp
+          for venv in /tmp/evoquant-release-wheel /tmp/evoquant-release-source; do
+            "$venv/bin/python" -m evoquant --version
+            "$venv/bin/python" -m evoquant demo --offline --out "$venv/run"
+            "$venv/bin/python" -m evoquant replay "$venv/run/manifest.json"
+            "$venv/bin/python" -m evoquant market-demo --out "$venv/markets" --sessions 240
+            "$venv/bin/python" -m evoquant verify-market "$venv/markets/HK_EQUITY/report.json" --profile "$venv/markets/HK_EQUITY/profile.json" --csv "$venv/markets/HK_EQUITY/market.csv"
+          done

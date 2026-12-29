@@ -8,6 +8,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from . import __version__
 from .data import load, synthetic
 from .engine import Config, Strategy
 from .report import replay, write_run
@@ -15,6 +16,7 @@ from .report import replay, write_run
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evoquant")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     actions = p.add_subparsers(dest="action", required=True)
     for name in ("demo", "backtest"):
         sub = actions.add_parser(name)

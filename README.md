@@ -6,6 +6,10 @@
 
 A model-optional quantitative research and paper-simulation toolkit.
 
+[![Latest release](https://img.shields.io/github/v/release/Gray2006/AGH-CGK-EvoQuant)](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+[![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
+
 [认知核心 CGK](https://github.com/Gray2006/AGH-CGK) · [项目策划](docs/PROJECT_PLAN.md) · [验证与限制](docs/VALIDATION.md)
 
 </div>
@@ -13,7 +17,7 @@ A model-optional quantitative research and paper-simulation toolkit.
 EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学习分离。
 不需要智能体、API 密钥或大模型即可运行离线研究。CGK 是可选的本地策略研究组件。
 
-> 当前为开发候选，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
+> 当前版本是离线研究与模拟基础版，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
 
 ## 核心能力
 
@@ -25,7 +29,16 @@ EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学
 
 ## 快速开始
 
-Python 3.11+；安装核心后无需联网或额外运行依赖。
+Python 3.11+；安装核心后无需联网或额外运行依赖。正式版本请从 [Releases](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases) 获取。
+
+```bash
+python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.1.0"
+python -m evoquant --version
+python -m evoquant demo --offline --out runs/demo
+python -m evoquant replay runs/demo/manifest.json
+```
+
+如需运行开发测试、完整文档与示例，使用源码：
 
 ```bash
 git clone https://github.com/Gray2006/AGH-CGK-EvoQuant.git
@@ -138,7 +151,7 @@ flowchart LR
 ## 文档与测试
 
 - [研发策划](docs/PROJECT_PLAN.md)
-- [版本与历史变更](CHANGELOG.md)
+- [版本与历史变更](CHANGELOG.md) · [基础版验收与限制](docs/releases/v0.1.0.md)
 - [验证方式、数据契约与适用范围](docs/VALIDATION.md)
 - [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
 
