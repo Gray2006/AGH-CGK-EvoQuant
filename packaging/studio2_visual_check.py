@@ -16,6 +16,8 @@ parser.add_argument("--out", type=Path, required=True)
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 bridge = Studio2(args.workspace)
+assert bridge.demo("CN_A")["ok"]
+assert bridge.demo("US_EQUITY")["ok"]
 result = bridge.demo("PORTFOLIO")
 assert result["ok"], result
 state = bridge.state()
@@ -42,6 +44,7 @@ with sync_playwright() as p:
             "({viewport:innerWidth, document:document.documentElement.scrollWidth, height:document.documentElement.scrollHeight})"
         )
         assert geometry["document"] <= width + 1, geometry
+        page.locator("#toast").wait_for(state="hidden", timeout=8000)
         page.screenshot(path=str(args.out / f"studio2-render-{width}x{height}.png"), full_page=False)
         receipts.append(
             {

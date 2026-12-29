@@ -256,7 +256,12 @@ class Studio2:
         # Only known immediate run directories; no arbitrary paths exposed.
         candidates = []
         for path in self._workspace.iterdir():
-            if not RUN_ID.fullmatch(path.name) or path.is_symlink() or not path.is_dir():
+            if (
+                not RUN_ID.fullmatch(path.name)
+                or path.is_symlink()
+                or not path.is_dir()
+                or path.resolve().parent != self._workspace
+            ):
                 continue
             candidates.append((path.stat().st_mtime, path.name))
         return [name for _, name in sorted(candidates, reverse=True)[:100]]
@@ -265,7 +270,7 @@ class Studio2:
         if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
             return {"ok": False, "error": "请选择本工作目录的明确报告"}
         path = self._workspace / run_id
-        if path.is_symlink() or not path.is_dir():
+        if path.is_symlink() or not path.is_dir() or path.resolve().parent != self._workspace:
             return {"ok": False, "error": "报告路径无效"}
 
         def run():
@@ -317,6 +322,60 @@ def _html(state=None, *, webview_runtime=False) -> str:
     return html
 
 
+def _capture_native_webview(window, path: Path):
+    """Use CoreWebView2 CapturePreviewAsync on the actual control/UI thread."""
+    from io import BytesIO
+
+    from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+    from PIL import Image
+    from System import Action
+    from System.IO import MemoryStream
+
+    started = threading.Event()
+    box = {}
+
+    def walk(control):
+        if str(control.GetType().FullName).endswith(".WebView2"):
+            return control
+        for child in control.Controls:
+            found = walk(child)
+            if found is not None:
+                return found
+        return None
+
+    def begin():
+        try:
+            control = walk(window.native)
+            if control is None or control.CoreWebView2 is None:
+                raise RuntimeError("未找到初始化后的 WebView2 控件")
+            stream = MemoryStream()
+            box["stream"] = stream
+            box["task"] = control.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream)
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = repr(exc)
+        finally:
+            started.set()
+
+    # Start on UI thread, wait on smoke worker; never block the UI message pump.
+    window.native.BeginInvoke(Action(begin))
+    if not started.wait(10):
+        raise RuntimeError("实际 WebView2 截图请求超时")
+    if "error" in box:
+        raise RuntimeError(box["error"])
+    task, stream = box["task"], box["stream"]
+    try:
+        if not task.Wait(15000):
+            raise RuntimeError("实际 WebView2 图像捕捉超时")
+        raw = bytes(stream.ToArray())
+        with Image.open(BytesIO(raw)) as im:
+            colors = im.convert("RGB").getcolors(maxcolors=256)
+            if im.width < 600 or im.height < 300 or (colors is not None and len(colors) < 30):
+                raise ValueError("实际 WebView2 图像为空白或尺寸不足")
+        path.write_bytes(raw)
+    finally:
+        stream.Dispose()
+
+
 def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list) -> None:
     """Real native WebView2 test, not a browser-rendered mock."""
 
@@ -356,22 +415,14 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list)
         if screenshot:
             if sys.platform != "win32":
                 raise ValueError("实际原生窗口截图仅在 Windows 验收")
-            import ctypes
-
-            from PIL import ImageGrab
-
-            ctypes.windll.user32.FindWindowW.restype = ctypes.c_void_p
-            hwnd = ctypes.windll.user32.FindWindowW(None, "EvoQuant Studio 2 · 实际研究预览")
-            if not hwnd:
-                raise RuntimeError("未找到实际 Studio 2 窗口")
-            ImageGrab.grab(window=hwnd).save(screenshot)
+            _capture_native_webview(window, screenshot)
         window.evaluate_js('document.querySelectorAll("nav button")[6].click(); true')
         expect_js('document.querySelector("#report option[value^=portfolio]") !== null')
         window.evaluate_js('document.querySelector("#report").value=state.snapshots.PORTFOLIO.run; replay(); true')
         expect_js('!busy && page===0 && state.tasks[0].title==="历史报告复验" && state.tasks[0].status==="完成"')
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
-            "history replay, 7 icons, responsive DOM. Actual native screenshot if requested.\n",
+            "history replay, 7 icons, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)
