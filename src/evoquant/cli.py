@@ -120,6 +120,19 @@ def main(argv: list[str] | None = None) -> int:
     paper_apply.add_argument("--events", type=Path, required=True)
     paper_status = actions.add_parser("paper-status", help="replay and verify the simulated account")
     paper_status.add_argument("--db", type=Path, required=True)
+    history_paper = actions.add_parser("paper-history", help="reconcile frozen history and resume a bound simulation")
+    history_paper.add_argument("--folder", type=Path, required=True)
+    history_paper.add_argument("--db", type=Path, required=True)
+    history_paper.add_argument("--calendar", type=Path)
+    history_paper.add_argument("--create", action="store_true", help="allow creation of a new bound simulation")
+    history_paper.add_argument("--max-sessions", type=int, default=128, help="0 verifies without appending")
+    history_paper.add_argument("--strategy", choices=("cash", "hold", "trend"), default="trend")
+    history_paper.add_argument("--lookback", type=int, default=20)
+    history_paper.add_argument("--initial-cash", default="10000")
+    history_paper.add_argument("--slippage-bps", default="10")
+    history_paper.add_argument("--max-allocation", default="0.90")
+    history_paper.add_argument("--max-drawdown", default="0.20")
+    history_paper.add_argument("--max-volume-fraction", default="0.01")
     try:
         args = p.parse_args(argv)
         if args.action in {"paper-init", "paper-apply", "paper-status"}:
@@ -137,6 +150,29 @@ def main(argv: list[str] | None = None) -> int:
                     result = {"status": "SIMULATED", "receipts": receipts, "account": journal.status()}
                 else:
                     result = journal.status()
+        elif args.action == "paper-history":
+            from .history_paper import run_history
+            from .market import load_profile
+
+            profile = load_profile(args.folder / "profile.json")
+            config = Config(
+                initial_cash=args.initial_cash,
+                fee_fixed=profile.fixed_fee,
+                fee_bps="0",
+                slippage_bps=args.slippage_bps,
+                max_allocation=args.max_allocation,
+                max_drawdown=args.max_drawdown,
+                max_volume_fraction=args.max_volume_fraction,
+            )
+            result = run_history(
+                args.folder,
+                args.db,
+                calendar=args.calendar,
+                config=config,
+                strategy=Strategy(args.strategy, args.lookback),
+                max_sessions=args.max_sessions,
+                create=args.create,
+            )
         elif args.action == "history-sample":
             from .plotly_sample import fetch_sample
 
@@ -146,7 +182,9 @@ def main(argv: list[str] | None = None) -> int:
             from .history import CSVSource, import_history
             from .market import load_profile
 
-            folder = import_history(CSVSource(args.source, args.csv), load_profile(args.profile), args.as_of, args.cache)
+            folder = import_history(
+                CSVSource(args.source, args.csv), load_profile(args.profile), args.as_of, args.cache
+            )
             result = {"folder": str(folder), "status": "CACHED"}
         elif args.action == "verify-history":
             from .history import verify_calendar, verify_history

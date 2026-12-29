@@ -6,3 +6,5 @@ include docs/studio.html
 
 recursive-include assets/brand *.png *.ico *.svg
 recursive-include src/evoquant/assets *.png
+
+recursive-include examples *.py

@@ -43,6 +43,10 @@ python -m evoquant.desktop
 
 Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/EvoQuant-0.2.1-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
 
+## 历史行情驱动的研究闭环（开发候选）
+
+从已核验的冻结行情推导因果信号、确定性模拟成交，逐会话将成交投影至绑定持久账本并独立对账；支持断点继续、严格输入绑定和模型零调用。[历史模拟与实际样本复验](docs/HISTORY_PAPER.md)。
+
 ## 持久模拟账户（开发候选）
 
 在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。本功能尚未进入正式 v0.2.1 发行包；Studio 仍为独立界面原型。

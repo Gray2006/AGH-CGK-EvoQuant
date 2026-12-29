@@ -107,6 +107,7 @@ class Workbench:
         self.cgk_tab = self.page("05  CGK 学习")
         self.history_tab = self.page("06  历史与审计")
         self.paper_tab = self.page("07  模拟账户")
+        self.history_paper_tab = self.page("08  历史模拟")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -115,6 +116,7 @@ class Workbench:
         self.make_cgk()
         self.make_history()
         self.make_paper()
+        self.make_history_paper()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -723,6 +725,107 @@ class Workbench:
         self.fill(self.paper_table, rows)
         self.tabs.select(self.paper_tab)
 
+    def make_history_paper(self):
+        p = self.history_paper_tab
+        self.title(p, "历史行情 → 模拟账本", "按冻结会话续跑；真实声明数据须提供单独日历。仿真成交，不连接实盘。")
+        self.hp_folder = tk.StringVar()
+        self.hp_calendar = tk.StringVar()
+        self.hp_db = tk.StringVar(value=str(self.workspace / "history-paper.sqlite"))
+        self.hp_kind = tk.StringVar(value="trend")
+        self.hp_lookback = tk.StringVar(value="20")
+        self.hp_cash = tk.StringVar(value="10000")
+        self.hp_sessions = tk.StringVar(value="64")
+        self.hp_info = tk.StringVar(value="选择已核验的历史缓存目录、日历和新模拟账本。")
+        self.hp_result = None
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        ttk.Label(row, text="历史快照目录", width=19).pack(side="left")
+        ttk.Entry(row, textvariable=self.hp_folder).pack(side="left", fill="x", expand=True, padx=8)
+
+        def choose_folder():
+            path = filedialog.askdirectory(parent=self.root)
+            if path:
+                self.hp_folder.set(path)
+
+        self.button(row, "浏览…", choose_folder, side="left")
+        self.chooser(p, "交易日历 CSV", self.hp_calendar, ".csv")
+        self.chooser(p, "绑定账本", self.hp_db, ".sqlite")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        ttk.Label(row, text="策略").pack(side="left")
+        ttk.Combobox(row, textvariable=self.hp_kind, values=("trend", "hold", "cash"), state="readonly", width=9).pack(
+            side="left", padx=8
+        )
+        for label, variable, width in (
+            ("周期", self.hp_lookback, 8),
+            ("初始金额", self.hp_cash, 12),
+            ("每次会话数", self.hp_sessions, 8),
+        ):
+            ttk.Label(row, text=label).pack(side="left")
+            ttk.Entry(row, textvariable=variable, width=width).pack(side="left", padx=8)
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        self.button(row, "创建并启动", lambda: self.run_history_paper(create=True), side="left")
+        self.button(row, "继续模拟", self.run_history_paper, side="left", padx=8)
+        self.button(row, "只读复验", lambda: self.run_history_paper(verify=True), side="left")
+        ttk.Label(p, textvariable=self.hp_info, wraplength=950).pack(anchor="w", pady=8)
+        self.hp_table = self.table(p, {"field": "检查项", "value": "值"}, 10)
+        self.hp_table.column("field", width=230, anchor="w")
+        self.hp_table.column("value", width=560, anchor="w")
+
+    def run_history_paper(self, *, create=False, verify=False):
+        try:
+            if not self.hp_folder.get().strip() or not self.hp_db.get().strip():
+                raise ValueError("请选择历史快照和绑定账本")
+            folder, db = (Path(v.get()).expanduser() for v in (self.hp_folder, self.hp_db))
+            args = [
+                "paper-history",
+                "--folder",
+                folder,
+                "--db",
+                db,
+                "--strategy",
+                self.hp_kind.get(),
+                "--lookback",
+                int(self.hp_lookback.get()),
+                "--initial-cash",
+                self.hp_cash.get(),
+                "--max-sessions",
+                0 if verify else int(self.hp_sessions.get()),
+            ]
+            if self.hp_calendar.get().strip():
+                args.extend(["--calendar", Path(self.hp_calendar.get()).expanduser()])
+            if create:
+                args.append("--create")
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("历史行情模拟及对账", lambda: svc.invoke(*args), self.show_history_paper)
+
+    def show_history_paper(self, result):
+        self.hp_result = result
+        self.tabs.select(self.history_paper_tab)
+        self.hp_info.set(
+            f"完成 {result['completed_sessions']} / {result['total_sessions']} 个会话"
+            f" · 本轮新增 {result['new_sessions']} · 复验 {result['reconciled_sessions']}"
+            f"\n绑定摘要 {result['binding'][:16]} · 模型调用 0"
+        )
+        state = result["ledger"]["state"]
+        last = result["last_session"] or {}
+        rows = [
+            ("行情日期", last.get("date", "未开始")),
+            ("上一信号可用时间", last.get("signal_available_at")),
+            ("模拟委托 / 成交", f"{result['orders']} / {result['fills']}"),
+            ("可用现金（最小货币单位）", state["available_cash"]),
+            ("未结算资金（最小货币单位）", state["unsettled_cash"]),
+            ("净值（最小货币单位）", last.get("equity_minor")),
+            ("数据来源", result["identity"]["history"]["source"]),
+            ("日历摘要", result["identity"]["calendar_sha256"] or "合成样本 / 无独立日历"),
+            ("运行性质", "历史模拟 · 无实盘通道"),
+        ]
+        rows.extend(("持仓 / " + k, v) for k, v in state["positions"].items())
+        self.fill(self.hp_table, rows)
+
     def make_help(self):
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
@@ -999,6 +1102,45 @@ def main(argv=None):
             wait_for(lambda: all(r["replayed"] for r in app.paper_result["receipts"]), app.paper_apply)
             wait_for(lambda: app.paper_result.get("event_count") == 2, app.paper_refresh)
             assert app.paper_result["state"]["positions"] == {"SYNTH": 2}
+
+            # A separately imported synthetic historical snapshot drives the actual GUI's causal journal.
+            import csv
+            import io
+            from decimal import Decimal
+
+            from .history import HISTORY_FIELDS, CSVSource, import_history
+            from .market import mechanism_fixtures
+
+            profile, raw = mechanism_fixtures(12)["US_EQUITY"]
+            history_csv = args.workspace / ".self-test-history.csv"
+            with history_csv.open("x", encoding="utf-8", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=HISTORY_FIELDS)
+                writer.writeheader()
+                for row in csv.DictReader(io.StringIO(raw.decode())):
+                    prices = [Decimal(row[k]) for k in ("open", "close")]
+                    row.update(high=max(prices), low=min(prices), available_at=row["close_at"])
+                    writer.writerow(row)
+            folder = import_history(
+                CSVSource("synthetic GUI smoke", history_csv),
+                profile,
+                "2024-01-01T00:00:00Z",
+                args.workspace / "history-cache",
+            )
+            app.hp_folder.set(str(folder))
+            app.hp_db.set(str(args.workspace / ".self-test-history-paper.sqlite"))
+            app.hp_lookback.set("5")
+            app.hp_sessions.set("4")
+            wait_for(
+                lambda: app.hp_result and app.hp_result["completed_sessions"] == 4,
+                lambda: app.run_history_paper(create=True),
+            )
+            assert app.hp_result["final_metrics"] is None
+            app.hp_sessions.set("256")
+            wait_for(lambda: app.hp_result["completed_sessions"] == 12, app.run_history_paper)
+            assert app.hp_result["reconciled_sessions"] == 12 and app.hp_result["final_metrics"]
+            original_head = app.hp_result["ledger"]["head_sha256"]
+            wait_for(lambda: app.hp_result["new_sessions"] == 0, lambda: app.run_history_paper(verify=True))
+            assert app.hp_result["ledger"]["head_sha256"] == original_head
             app.tabs.select(app.sim_tab)
             root.update()
             if args.screenshot:
@@ -1011,7 +1153,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation\n",
                     encoding="utf-8",
                 )
             return 0
