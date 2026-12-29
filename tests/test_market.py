@@ -201,3 +201,60 @@ def test_same_rolling_core_uses_market_policy_and_side_cost_stress(market):
     assert verify_market_walkforward(d, result)
     altered = parse_market(raw, replace(p, rule_source="alternate version"))
     assert not verify_market_walkforward(altered, result)
+
+
+def v2_profile(**kwargs):
+    from dataclasses import asdict
+
+    from evoquant.market import MarketProfileV2
+
+    values = asdict(profile(fixed_fee="0", buy_fee_bps="0", sell_fee_bps="0", cash_release_sessions=0))
+    values["schema"] = "evoquant.market-profile/2"
+    defaults = {
+        "min_buy_quantity": "200",
+        "min_sell_quantity": "200",
+        "max_order_quantity": "300",
+        "allow_full_exit_below_minimum": True,
+    }
+    return MarketProfileV2(**values, **(defaults | kwargs))
+
+
+def test_minimum_size_and_increment_are_distinct():
+    p = v2_profile()
+    raw = fixture(p, [row("10", "10"), row("10", "10"), row("10", "10")])
+    low = replace(Config(), initial_cash="1000", fee_fixed="0", fee_bps="0", slippage_bps="0", max_volume_fraction="1")
+    out = market_report(parse_market(raw, p), low, Strategy("hold", 2))["result"]
+    assert out["fills"] == []
+    assert out["orders"][0]["reason"] == "below_minimum_quantity"
+    high = replace(low, initial_cash="10000")
+    out = market_report(parse_market(raw, p), high, Strategy("hold", 2))["result"]
+    assert all(200 <= int(f["asset_quantity"]) <= 300 for f in out["fills"])
+    with pytest.raises(ValueError):
+        parse_market(raw, replace(p, min_buy_quantity="200.5"))
+    with pytest.raises(ValueError):
+        parse_market(raw, replace(p, max_order_quantity="199"))
+
+
+def test_explicit_residual_exit_policy():
+    p = v2_profile()
+    raw = fixture(
+        p, [row("9", "9"), row("9", "10"), row("10", "9", volume="200"), row("11", "8", volume="100"), row("8", "7")]
+    )
+    cfg = replace(
+        Config(),
+        initial_cash="3000",
+        fee_fixed="0",
+        fee_bps="0",
+        slippage_bps="0",
+        max_allocation="1",
+        max_volume_fraction="1",
+        max_drawdown="0.9",
+    )
+    allowed = market_report(parse_market(raw, p), cfg, Strategy("trend", 2))["result"]
+    blocked = market_report(
+        parse_market(raw, replace(p, allow_full_exit_below_minimum=False)), cfg, Strategy("trend", 2)
+    )["result"]
+    assert [f["asset_quantity"] for f in allowed["fills"]] == ["300", "200", "100"]
+    assert allowed["metrics"]["end_position_quantity"] == "0"
+    assert blocked["metrics"]["end_position_quantity"] == "100"
+    assert blocked["orders"][-1]["reason"] == "below_minimum_quantity"

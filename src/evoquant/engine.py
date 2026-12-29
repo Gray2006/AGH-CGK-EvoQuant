@@ -86,6 +86,10 @@ class ExecutionPolicy:
     cash_release_sessions: int
     annual_sessions: int
     sessions: tuple[SessionLimits, ...]
+    min_buy_units: int = 1
+    min_sell_units: int = 1
+    max_order_units: int | None = None
+    allow_full_exit_below_minimum: bool = False
 
     def validate(self, count: int) -> None:
         for value in (self.quantity_step, self.price_tick, self.min_order_value, self.buy_fee_bps, self.sell_fee_bps):
@@ -103,6 +107,14 @@ class ExecutionPolicy:
             or len(self.sessions) != count
         ):
             raise ValueError("invalid settlement, annualization or session count")
+        if any(type(x) is not int or x < 1 for x in (self.min_buy_units, self.min_sell_units)):
+            raise ValueError("invalid minimum execution units")
+        if self.max_order_units is not None and (
+            type(self.max_order_units) is not int or self.max_order_units < max(self.min_buy_units, self.min_sell_units)
+        ):
+            raise ValueError("invalid maximum order size")
+        if type(self.allow_full_exit_below_minimum) is not bool:
+            raise ValueError("invalid full exit policy")
         for session in self.sessions:
             if type(session.buy_allowed) is not bool or type(session.sell_allowed) is not bool:
                 raise ValueError("unknown side availability")
@@ -175,6 +187,8 @@ def run(
                     qty_requested = abs(delta)
                     cap = _floor(D(previous_volume) * c["max_volume_fraction"])
                     qty = min(qty_requested, cap) if bar.tradable else 0
+                    if execution is not None and execution.max_order_units is not None:
+                        qty = min(qty, execution.max_order_units)
                     price = bar.open * (1 + c["slippage_bps"] / 10000 * (1 if delta > 0 else -1))
                     reason = "filled"
                     if session is not None:
@@ -214,6 +228,12 @@ def run(
                         qty = lo
                         if not qty:
                             reason = "cash_or_exposure_limit"
+                    if qty and execution is not None:
+                        minimum = execution.min_buy_units if side == "buy" else execution.min_sell_units
+                        full_exit = side == "sell" and qty == shares and execution.allow_full_exit_below_minimum
+                        if qty < minimum and not full_exit:
+                            qty = 0
+                            reason = "below_minimum_quantity"
                     if qty and execution is not None and D(qty) * price * unit < execution.min_order_value:
                         qty = 0
                         reason = "below_minimum_notional"

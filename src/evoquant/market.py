@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal, localcontext
 from pathlib import Path
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import Bar, Snapshot, number, synthetic
 from .engine import Config, ExecutionPolicy, SessionLimits, Strategy, run
 from .report import digest, encoded
@@ -83,8 +83,10 @@ class MarketProfile:
     schema: str = "evoquant.market-profile/1"
 
     def values(self) -> dict[str, Decimal]:
-        if self.schema != "evoquant.market-profile/1" or self.market not in MARKETS:
+        if self.schema not in {"evoquant.market-profile/1", "evoquant.market-profile/2"} or self.market not in MARKETS:
             raise ValueError("unsupported market or profile schema")
+        if (self.schema.endswith("/2")) != isinstance(self, MarketProfileV2):
+            raise ValueError("market profile schema and fields mismatch")
         if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", self.instrument):
             raise ValueError("invalid instrument identity")
         if not re.fullmatch(r"[A-Z][A-Z0-9]{2,9}", self.currency):
@@ -118,6 +120,45 @@ class MarketProfile:
         return vals
 
 
+@dataclass(frozen=True, kw_only=True)
+class MarketProfileV2(MarketProfile):
+    """Minimum order size and increment are distinct; v1 remains byte-compatible."""
+
+    min_buy_quantity: str
+    min_sell_quantity: str
+    max_order_quantity: str | None
+    allow_full_exit_below_minimum: bool
+    schema: str = "evoquant.market-profile/2"
+
+    def quantity_limits(self, values: dict[str, Decimal]) -> dict:
+        step = values["quantity_step"]
+
+        def units(value: str, name: str) -> int:
+            q = number(value, name=name)
+            if q <= 0 or q % step:
+                raise ValueError("order quantity must be a positive multiple of quantity step")
+            return int(q / step)
+
+        lo_buy = units(self.min_buy_quantity, "min_buy_quantity")
+        lo_sell = units(self.min_sell_quantity, "min_sell_quantity")
+        hi = units(self.max_order_quantity, "max_order_quantity") if self.max_order_quantity is not None else None
+        if hi is not None and hi < max(lo_buy, lo_sell):
+            raise ValueError("maximum order quantity below minimum")
+        if type(self.allow_full_exit_below_minimum) is not bool:
+            raise ValueError("full exit rule must be explicitly true or false")
+        return {
+            "min_buy_units": lo_buy,
+            "min_sell_units": lo_sell,
+            "max_order_units": hi,
+            "allow_full_exit_below_minimum": self.allow_full_exit_below_minimum,
+        }
+
+    def values(self) -> dict[str, Decimal]:
+        result = super().values()
+        self.quantity_limits(result)
+        return result
+
+
 @dataclass(frozen=True)
 class MarketData:
     profile: MarketProfile
@@ -134,9 +175,10 @@ def load_profile(path: Path) -> MarketProfile:
     obj = json.loads(path.read_bytes())
     if not isinstance(obj, dict):
         raise TypeError("expected profile object")
-    if set(obj) != set(MarketProfile.__dataclass_fields__):
+    profile_type = MarketProfileV2 if obj.get("schema") == "evoquant.market-profile/2" else MarketProfile
+    if set(obj) != set(profile_type.__dataclass_fields__):
         raise ValueError("expected all declared profile fields; implicit rules are not supported")
-    profile = MarketProfile(**obj)
+    profile = profile_type(**obj)
     profile.values()
     return profile
 
@@ -215,6 +257,7 @@ def parse_market(raw: bytes, profile: MarketProfile) -> MarketData:
         profile.cash_release_sessions,
         profile.annual_sessions,
         tuple(limits),
+        **(profile.quantity_limits(vals) if isinstance(profile, MarketProfileV2) else {}),
     )
     execution.validate(len(bars))
     return MarketData(
@@ -241,7 +284,7 @@ def market_report(data: MarketData, config: Config | None = None, strategy: Stra
             row["execution_open_at"] = time_by_day[row["date"]][0]
     return {
         "schema": "evoquant.market-run/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "profile": asdict(data.profile),
         "profile_sha256": data.profile_sha256,
         "data_sha256": data.data_sha256,

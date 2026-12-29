@@ -9,7 +9,7 @@ from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import Snapshot, parse, synthetic
 from .engine import Config, Strategy, run
 
@@ -116,7 +116,7 @@ def build(snapshot: Snapshot, config: Config, lookback: int, source: str) -> dic
     files = {"market.csv": snapshot.raw, "results.json": encoded(results), "report.html": render(results, source)}
     manifest = {
         "schema": "evoquant.run/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "source": source,
         "lookback": lookback,
         "config": asdict(config),
@@ -151,7 +151,7 @@ def replay(manifest_path: Path) -> dict:
     manifest = json.loads(raw_manifest)
     if not isinstance(manifest, dict):
         raise TypeError("manifest must be a JSON object")
-    if manifest.get("schema") != "evoquant.run/1" or manifest.get("engine_version") != __version__:
+    if manifest.get("schema") != "evoquant.run/1" or manifest.get("engine_version") != ENGINE_CONTRACT_VERSION:
         raise ValueError("unsupported schema or engine version")
     root = manifest_path.parent
     if set(manifest.get("sha256", {})) != set(ARTIFACTS):

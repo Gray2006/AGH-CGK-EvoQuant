@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, localcontext
 
-from . import __version__
+from . import ENGINE_CONTRACT_VERSION
 from .data import Snapshot, synthetic
 from .engine import Config, Strategy, run
 from .market import MarketData
@@ -202,7 +202,7 @@ def walkforward(
             }
     report = {
         "schema": "evoquant.walkforward/1",
-        "engine_version": __version__,
+        "engine_version": ENGINE_CONTRACT_VERSION,
         "data_sha256": snapshot.sha256,
         "source": source,
         "config": asdict(config),

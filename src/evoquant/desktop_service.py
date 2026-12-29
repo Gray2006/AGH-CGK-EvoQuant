@@ -1,0 +1,237 @@
+"""Desktop operations: explicit local inputs, verified outputs, no trading channel."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from .cli import main as cli
+from .data import load, synthetic
+from .engine import Config, Strategy
+from .market import load_market, load_profile
+from .report import encoded, replay
+
+
+def invoke(*args: object) -> dict:
+    """Use exactly the existing CLI's validation and persistence paths."""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        status = cli([str(arg) for arg in args])
+    if status:
+        raise ValueError(stderr.getvalue().strip() or f"operation failed ({status})")
+    return json.loads(stdout.getvalue())
+
+
+def read_json(path: Path) -> dict:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024 * 1024:
+        raise ValueError("报告文件缺失或大于 128 MiB")
+    obj = json.loads(path.read_bytes())
+    if not isinstance(obj, dict):
+        raise TypeError("报告必须是 JSON 对象")
+    return obj
+
+
+def preview(csv: Path | None, profile: Path | None = None) -> dict:
+    if profile:
+        if not csv:
+            raise ValueError("市场规则必须配套行情 CSV")
+        market = load_market(csv, load_profile(profile))
+        snapshot = market.snapshot
+        market_name = f"{market.profile.market} / {market.profile.instrument} / {market.profile.currency}"
+    else:
+        snapshot = load(csv) if csv else synthetic()
+        market_name = "用户提供 · 通用规则" if csv else "人工演示行情"
+    return {
+        "market": market_name,
+        "sha256": snapshot.sha256,
+        "count": len(snapshot.bars),
+        "first": str(snapshot.bars[0].day),
+        "last": str(snapshot.bars[-1].day),
+        "rows": [
+            (str(x.day), str(x.open), str(x.close), x.volume, "是" if x.tradable else "否")
+            for x in snapshot.bars[-200:]
+        ],
+    }
+
+
+def new_run(workspace: Path, kind: str) -> Path:
+    workspace.mkdir(parents=True, exist_ok=True)
+    return workspace / f"{kind}-{uuid4().hex}"
+
+
+def backtest(workspace: Path, csv: Path | None, profile: Path | None, config: Config, lookback: int) -> dict:
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    config.values()
+    Strategy("trend", lookback).validate()
+    out = new_run(workspace, "backtest")
+    if profile:
+        data = load_market(csv, load_profile(profile))
+        out.mkdir()
+        # Freeze the exact bytes; the subsequent CLI uses the immutable local copies.
+        (out / "market.csv").write_bytes(data.snapshot.raw)
+        (out / "profile.json").write_bytes(encoded(data.profile.__dict__))
+        args = [
+            "market-backtest",
+            "--csv",
+            out / "market.csv",
+            "--profile",
+            out / "profile.json",
+            "--out",
+            out / "report.json",
+            "--lookback",
+            lookback,
+        ]
+        for name in ("initial_cash", "slippage_bps", "max_allocation", "max_drawdown", "max_volume_fraction"):
+            args.extend(["--" + name.replace("_", "-"), getattr(config, name)])
+        invoke(*args)
+        invoke("verify-market", out / "report.json", "--csv", out / "market.csv", "--profile", out / "profile.json")
+        raw_report = read_json(out / "report.json")
+        result = {"trend": raw_report["result"]}
+    else:
+        args = ["backtest", "--csv", csv] if csv else ["demo", "--offline"]
+        args += ["--out", out, "--lookback", lookback]
+        for name in Config.__dataclass_fields__:
+            args.extend(["--" + name.replace("_", "-"), getattr(config, name)])
+        invoke(*args)
+        replay(out / "manifest.json")
+        result = read_json(out / "results.json")
+    return {
+        "path": out,
+        "results": result,
+        "source": (
+            "人工规则及行情"
+            if profile and data.profile.source_kind == "synthetic"
+            else "用户提供"
+            if csv
+            else "人工演示"
+        ),
+        "verified": True,
+    }
+
+
+def reopen(run: Path) -> dict:
+    if run.is_symlink() or not run.is_dir():
+        raise ValueError("请选择本地回测目录")
+    if (run / "manifest.json").is_file():
+        replay(run / "manifest.json")
+        return {
+            "path": run,
+            "results": read_json(run / "results.json"),
+            "source": "人工演示" if read_json(run / "manifest.json")["source"] == "synthetic" else "用户提供",
+            "verified": True,
+        }
+    invoke("verify-market", run / "report.json", "--csv", run / "market.csv", "--profile", run / "profile.json")
+    report = read_json(run / "report.json")
+    return {
+        "path": run,
+        "results": {"trend": report["result"]},
+        "source": "人工规则及行情" if report["profile"]["source_kind"] == "synthetic" else "声明式市场",
+        "verified": True,
+    }
+
+
+def rolling(workspace: Path, csv: Path | None, profile: Path | None, train: int, test: int, gap: int) -> dict:
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    out = new_run(workspace, "rolling")
+    out.mkdir()
+    report = out / "report.json"
+    if profile:
+        data = load_market(csv, load_profile(profile))
+        (out / "market.csv").write_bytes(data.snapshot.raw)
+        (out / "profile.json").write_bytes(encoded(data.profile.__dict__))
+        inputs = ["--csv", out / "market.csv", "--profile", out / "profile.json"]
+        action, verify = "market-walkforward", "verify-market-walkforward"
+    else:
+        inputs = []
+        if csv:
+            (out / "market.csv").write_bytes(load(csv).raw)
+            inputs = ["--csv", out / "market.csv"]
+        action, verify = "walkforward", "verify-walkforward"
+    invoke(action, *inputs, "--out", report, "--min-train", train, "--test-size", test, "--gap", gap)
+    invoke(verify, report, *inputs)
+    return {"path": out, "report": read_json(report), "verified": True}
+
+
+def transfer(workspace: Path, manifest: Path | None) -> dict:
+    out = new_run(workspace, "transfer")
+    if manifest:
+        out.mkdir()
+        from .transfer import load_study
+
+        datasets, options = load_study(manifest)
+        spec = {"schema": "evoquant.transfer-input/1", **options, "markets": {}}
+        for name, data in datasets.items():
+            dest = out / name
+            dest.mkdir()
+            (dest / "market.csv").write_bytes(data.snapshot.raw)
+            (dest / "profile.json").write_bytes(encoded(data.profile.__dict__))
+            spec["markets"][name] = {"csv": f"{name}/market.csv", "profile": f"{name}/profile.json"}
+        source = out / "study.json"
+        source.write_bytes(encoded(spec))
+        invoke("transfer-study", "--manifest", source, "--out", out / "report.json")
+    else:
+        invoke("transfer-demo", "--out", out)
+        source = out / "study.json"
+    invoke("verify-transfer", out / "report.json", "--manifest", source)
+    return {"path": out, "report": read_json(out / "report.json"), "manifest": source, "verified": True}
+
+
+def learn(workspace: Path, csv: Path | None, budget: int) -> dict:
+    snapshot = load(csv) if csv else synthetic()
+    workspace.mkdir(parents=True, exist_ok=True)
+    db = workspace / f"research-{snapshot.sha256}.sqlite"
+    from .research import research
+
+    return {"path": db, "report": research(snapshot, db, budget=budget)}
+
+
+def learn_transfer(workspace: Path, manifest: Path, report: Path) -> dict:
+    workspace.mkdir(parents=True, exist_ok=True)
+    # A single journal deduplicates peer-training identities even if held-out prices change.
+    db = workspace / "transfer-training.sqlite"
+    return {"path": db, "report": invoke("transfer-learn", "--manifest", manifest, "--report", report, "--db", db)}
+
+
+def reopen_rolling(run: Path) -> dict:
+    if run.is_symlink() or not run.is_dir():
+        raise ValueError("请选择本地研究目录")
+    profile, csv, report = run / "profile.json", run / "market.csv", run / "report.json"
+    if profile.is_file():
+        invoke("verify-market-walkforward", report, "--profile", profile, "--csv", csv)
+    else:
+        invoke("verify-walkforward", report, *(["--csv", csv] if csv.is_file() else []))
+    return {"path": run, "report": read_json(report), "verified": True}
+
+
+def reopen_transfer(run: Path) -> dict:
+    if run.is_symlink() or not run.is_dir():
+        raise ValueError("请选择本地研究目录")
+    report, manifest = run / "report.json", run / "study.json"
+    invoke("verify-transfer", report, "--manifest", manifest)
+    return {"path": run, "report": read_json(report), "manifest": manifest, "verified": True}
+
+
+def export_fills(run: Path, destination: Path) -> int:
+    """Export a fresh, independently verified simulation fill ledger, never an order."""
+    import csv
+
+    result = reopen(run)
+    rows = result["results"]["trend"]["fills"]
+    # Fixed trusted keys only; dates, enums and numeric values are reconstructed from the engine.
+    fields = ("date", "signal_date", "side", "quantity", "price", "gross", "fee", "slippage_cost", "cash_after")
+    with destination.open("x", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                {
+                    **{name: row[name] for name in fields if name != "quantity"},
+                    "quantity": row.get("asset_quantity", row.get("shares")),
+                }
+            )
+    return len(rows)
