@@ -13,7 +13,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 [![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 
-[核心能力](#核心能力) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [跨市场研究](#跨市场迁移研究开发中) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
+[核心能力](#核心能力) · [桌面工作台](#桌面工作台开发预览) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [跨市场研究](#跨市场迁移研究开发中) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
 
 </div>
 
@@ -31,6 +31,17 @@ AGH-CGK-EvoQuant 是面向量化开发者和研究者的 Python 框架。它把*
 - **研究复现**：生成净值图、收益/回撤、费用、逐笔成交及订单拒绝、数据快照和运行清单；可离线重新计算并核对。
 - **多市场统一契约**：将市场、标的、币种、交易规则身份、资产步长和资金可用约束独立适配，复用同一引擎。当前四类市场为声明式离线模拟，具体真实规则仍待验证。[市场接口](#多市场统一契约)
 - **CGK 实验**（可选）：固定时序训练/保留区，记录版本化事实和多参数实验，支持中断后恢复、去重计票与候选筛选；筛选不等于批准上线。
+
+## 桌面工作台（开发预览）
+
+原生中文桌面客户端，将行情、回测净值、模拟成交、风控记录、滚动研究、跨市场与可选 CGK 学习放在一个窗口。核心命令行仍可独立使用。
+
+```bash
+python -m pip install -e .
+python -m evoquant.desktop
+```
+
+[桌面使用与 Windows 打包说明](docs/DESKTOP.md) · [开发构建](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)。正式版下载仍为当前 v0.1.0 核心 Wheel，桌面端尚未正式发版。
 
 ## 快速开始
 

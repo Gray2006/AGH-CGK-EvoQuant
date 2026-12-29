@@ -1,0 +1,669 @@
+"""EvoQuant native desktop workbench; never connects a brokerage or exchange."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import queue
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from pathlib import Path
+from tkinter import filedialog, ttk
+
+from . import __version__
+from . import desktop_service as svc
+from .engine import Config
+
+BG, PANEL, TEXT, MUTED, ACCENT = "#101923", "#192735", "#ecf1f5", "#9eb2c4", "#64d9bd"
+COLORS = {"trend": "#64d9bd", "hold": "#e6b968", "cash": "#93a6b8", "trend_double_slippage": "#a89de7"}
+NAMES = {"trend": "趋势策略", "hold": "目标仓位持有", "cash": "现金基准", "trend_double_slippage": "双倍滑点"}
+FIELDS = {
+    "initial_cash": "初始模拟资金",
+    "fee_fixed": "固定手续费",
+    "fee_bps": "费率 (bps)",
+    "slippage_bps": "滑点 (bps)",
+    "max_allocation": "最大仓位 (0–1)",
+    "max_drawdown": "停止回撤 (0–1)",
+    "max_volume_fraction": "前日成交量占比 (0–1)",
+}
+
+
+def pct(value) -> str:
+    return f"{float(value) * 100:.2f}%"
+
+
+class Workbench:
+    def __init__(self, root: tk.Tk, workspace: Path):
+        self.root, self.workspace = root, workspace
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.events = queue.Queue()
+        self.busy = False
+        self.buttons = []
+        self.backtest = None
+        self.transfer = None
+        self.csv, self.profile = tk.StringVar(), tk.StringVar()
+        self.manifest = tk.StringVar()
+        self.params = {key: tk.StringVar(value=value) for key, value in vars(Config()).items()}
+        self.lookback = tk.StringVar(value="20")
+        self.train, self.test, self.gap = (tk.StringVar(value=x) for x in ("100", "60", "1"))
+        self.budget = tk.StringVar(value="2")
+        self.status = tk.StringVar(value="就绪 · 所有计算在本机完成")
+        root.title(f"AGH-CGK-EvoQuant  |  进化量化 · {__version__} 开发工作台")
+        root.geometry("1280x820")
+        root.minsize(1000, 690)
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(
+            ".", background=BG, foreground=TEXT, fieldbackground=PANEL, bordercolor="#314657", font=("Segoe UI", 10)
+        )
+        style.configure("TButton", background=PANEL, padding=(12, 8))
+        style.map("TButton", background=[("active", "#284354"), ("disabled", BG)], foreground=[("disabled", MUTED)])
+        style.configure("TEntry", fieldbackground=PANEL, insertcolor=TEXT, padding=6)
+        style.configure("TFrame", background=BG)
+        style.configure("Panel.TFrame", background=PANEL)
+        style.configure("Head.TLabel", foreground=TEXT, font=("Segoe UI", 19, "bold"))
+        style.configure("Muted.TLabel", foreground=MUTED)
+        style.configure("Accent.TLabel", foreground=ACCENT, font=("Segoe UI", 12, "bold"))
+        style.configure("Treeview", fieldbackground=PANEL, background=PANEL, foreground=TEXT, rowheight=27)
+        style.configure("Treeview.Heading", background="#273847", foreground=TEXT, padding=6)
+        style.map("Treeview", background=[("selected", "#385667")])
+        style.configure("TNotebook", background=BG, borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(16, 10), background=PANEL)
+        style.map("TNotebook.Tab", background=[("selected", "#2a4653")], foreground=[("selected", ACCENT)])
+        header = ttk.Frame(root, padding=(22, 16))
+        header.pack(fill="x")
+        ttk.Label(header, text="EVOQUANT", style="Head.TLabel").pack(side="left")
+        ttk.Label(header, text="    RESEARCH / VERIFY / EVOLVE", style="Muted.TLabel").pack(side="left", pady=6)
+        ttk.Label(header, text="●  本地模拟 · 无实盘通道", style="Accent.TLabel").pack(side="right")
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True, padx=20)
+        self.data_tab = self.page("01  行情与规则")
+        self.sim_tab = self.page("02  回测工作台")
+        self.rolling_tab = self.page("03  样本外验证")
+        self.transfer_tab = self.page("04  跨市场迁移")
+        self.cgk_tab = self.page("05  CGK 学习")
+        self.history_tab = self.page("06  历史与审计")
+        self.help_tab = self.page("帮助")
+        self.make_data()
+        self.make_sim()
+        self.make_rolling()
+        self.make_transfer()
+        self.make_cgk()
+        self.make_history()
+        self.make_help()
+        self.tabs.select(self.sim_tab)
+        footer = ttk.Frame(root, padding=(22, 10))
+        footer.pack(fill="x")
+        ttk.Label(footer, textvariable=self.status).pack(side="left")
+        ttk.Label(footer, text=str(workspace), style="Muted.TLabel").pack(side="right")
+        root.after(50, self.poll)
+
+    def page(self, name):
+        frame = ttk.Frame(self.tabs, padding=16)
+        self.tabs.add(frame, text=name)
+        return frame
+
+    def button(self, parent, label, action, **pack):
+        widget = ttk.Button(parent, text=label, command=action)
+        widget.pack(**pack)
+        self.buttons.append(widget)
+        return widget
+
+    def title(self, parent, title, detail):
+        ttk.Label(parent, text=title, style="Head.TLabel").pack(anchor="w")
+        ttk.Label(parent, text=detail, style="Muted.TLabel", wraplength=950).pack(anchor="w", pady=(5, 14))
+
+    def chooser(self, parent, label, var, extension):
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=5)
+        ttk.Label(row, text=label, width=19).pack(side="left")
+        entry = ttk.Entry(row, textvariable=var)
+        entry.pack(side="left", fill="x", expand=True, padx=8)
+
+        def choose():
+            path = filedialog.askopenfilename(parent=self.root, filetypes=[(extension.upper(), "*" + extension)])
+            if path:
+                var.set(path)
+
+        self.button(row, "浏览…", choose, side="left")
+        self.button(row, "清空", lambda: var.set(""), side="left", padx=(5, 0))
+
+    def table(self, parent, columns, height=10):
+        frame = ttk.Frame(parent)
+        frame.pack(fill="both", expand=True, pady=5)
+        tree = ttk.Treeview(frame, columns=list(columns), show="headings", height=height)
+        for column, title in columns.items():
+            tree.heading(column, text=title)
+            tree.column(column, width=110, minwidth=70, anchor="center")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        return tree
+
+    @staticmethod
+    def fill(tree, rows):
+        tree.delete(*tree.get_children())
+        for row in rows:
+            tree.insert("", "end", values=row)
+
+    def source(self):
+        csv = Path(self.csv.get()).expanduser() if self.csv.get().strip() else None
+        profile = Path(self.profile.get()).expanduser() if self.profile.get().strip() else None
+        if profile and not csv:
+            raise ValueError("请先选择与规则匹配的 CSV")
+        return csv, profile
+
+    def make_data(self):
+        p = self.data_tab
+        self.title(
+            p, "本地行情 & 市场规则", "离线 CSV；不联网抓行情。留空即人工演示；市场模式需要匹配的 CSV 与规则 JSON。"
+        )
+        self.chooser(p, "行情 CSV", self.csv, ".csv")
+        self.chooser(p, "市场规则 JSON", self.profile, ".json")
+        self.data_info = tk.StringVar(value="尚未校验数据")
+        bar = ttk.Frame(p)
+        bar.pack(fill="x")
+        self.button(bar, "校验并预览", self.preview, side="left", pady=10)
+        self.button(bar, "人工行情", self.demo_source, side="left", padx=8)
+        ttk.Label(p, textvariable=self.data_info, wraplength=950).pack(anchor="w", pady=5)
+        self.data_table = self.table(
+            p, {"date": "日期", "open": "开盘", "close": "收盘", "volume": "成交量", "tradable": "可交易"}, 15
+        )
+
+    def demo_source(self):
+        self.csv.set("")
+        self.profile.set("")
+        self.preview()
+
+    def preview(self):
+        try:
+            csv, profile = self.source()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("数据校验", lambda: svc.preview(csv, profile), self.show_preview)
+
+    def show_preview(self, result):
+        self.data_info.set(
+            f"{result['market']}  |  {result['count']} 条  |  {result['first']} → {result['last']}\n"
+            f"SHA-256  {result['sha256']}  · 最近 200 条"
+        )
+        self.fill(self.data_table, result["rows"])
+
+    def make_sim(self):
+        p = self.sim_tab
+        self.title(
+            p, "策略回测", "趋势 / 持有 / 现金 / 成本压力比较。自定义市场模式使用规则声明的手续费，仅展示趋势策略。"
+        )
+        pane = ttk.Panedwindow(p, orient="horizontal")
+        pane.pack(fill="both", expand=True)
+        left = ttk.Frame(pane, padding=(0, 0, 12, 0))
+        right = ttk.Frame(pane, padding=(8, 0, 0, 0))
+        pane.add(left, weight=1)
+        pane.add(right, weight=5)
+        ttk.Label(left, text="模拟参数", style="Accent.TLabel").pack(anchor="w")
+        for key, title in FIELDS.items():
+            self.field(left, title, self.params[key])
+        self.field(left, "趋势窗口", self.lookback)
+        ttk.Label(left, text="行情来源在 01 页选择；留空使用人工数据。", style="Muted.TLabel", wraplength=230).pack(
+            anchor="w", pady=6
+        )
+        self.button(left, "运行并独立复验", self.run_backtest, fill="x", pady=(12, 4))
+        self.button(left, "打开已复验 HTML", self.open_html, fill="x", pady=4)
+        self.metrics = tk.StringVar(value="尚未运行，请选择人工演示或本地行情。")
+        ttk.Label(right, textvariable=self.metrics, style="Accent.TLabel", wraplength=780).pack(anchor="w", pady=5)
+        self.canvas = tk.Canvas(right, bg=PANEL, height=285, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, pady=5)
+        self.canvas.bind("<Configure>", lambda _: self.draw_chart())
+        lower = ttk.Notebook(right)
+        lower.pack(fill="both", expand=True)
+        results = ttk.Frame(lower)
+        fills = ttk.Frame(lower)
+        orders = ttk.Frame(lower)
+        lower.add(results, text="策略对比")
+        lower.add(fills, text="模拟成交")
+        lower.add(orders, text="风控与委托")
+        self.metrics_table = self.table(
+            results,
+            {"name": "策略", "return": "收益", "dd": "最大回撤", "fee": "手续费", "fills": "成交", "stop": "风控停止"},
+            5,
+        )
+        self.fills_table = self.table(
+            fills, {"day": "日期", "side": "方向", "qty": "数量", "price": "价格", "fee": "手续费"}, 5
+        )
+        self.orders_table = self.table(
+            orders, {"day": "日期", "side": "方向", "qty": "请求量", "fill": "成交量", "reason": "原因"}, 5
+        )
+
+    def field(self, parent, title, variable):
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text=title).pack(anchor="w")
+        ttk.Entry(row, textvariable=variable, width=14).pack(fill="x")
+
+    def run_backtest(self):
+        try:
+            csv, profile = self.source()
+            config = Config(**{key: var.get() for key, var in self.params.items()})
+            lookback = int(self.lookback.get())
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "回测及复验", lambda: svc.backtest(self.workspace, csv, profile, config, lookback), self.show_backtest
+        )
+
+    def show_backtest(self, output):
+        self.backtest = output
+        results = output["results"]
+        trend = results["trend"]
+        m = trend["metrics"]
+        end = trend["curve"][-1]
+        position = end.get("position_quantity", end.get("shares"))
+        self.metrics.set(
+            f"{output['source']} · 离线复验通过  |  净值 {m['end_equity']}  |  "
+            f"收益 {pct(m['net_return'])}  |  回撤 {pct(m['max_drawdown'])}\n"
+            f"模拟现金 {end['cash']} · 持仓 {position} · 手续费 {m['fees']}"
+        )
+        self.fill(
+            self.metrics_table,
+            [
+                (
+                    NAMES[k],
+                    pct(v["metrics"]["net_return"]),
+                    pct(v["metrics"]["max_drawdown"]),
+                    v["metrics"]["fees"],
+                    v["metrics"]["fills"],
+                    "是" if v["metrics"]["risk_stopped"] else "否",
+                )
+                for k, v in results.items()
+            ],
+        )
+        side = lambda row: "买入" if row["side"] == "buy" else "卖出"
+        self.fill(
+            self.fills_table,
+            [
+                (r["date"], side(r), r.get("asset_quantity", r.get("shares")), r["price"], r["fee"])
+                for r in trend["fills"]
+            ],
+        )
+        self.fill(
+            self.orders_table,
+            [
+                (
+                    r["date"],
+                    side(r),
+                    r.get("requested_quantity", r.get("requested")),
+                    r.get("filled_quantity", r.get("filled")),
+                    r["reason"],
+                )
+                for r in trend["orders"]
+            ],
+        )
+        self.draw_chart()
+        self.refresh_history()
+
+    def draw_chart(self):
+        c = self.canvas
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        if not self.backtest or w < 100 or h < 100:
+            c.create_text(w / 2, h / 2, text="净值曲线将在复验完成后显示", fill=MUTED)
+            return
+        series = {key: [float(r["equity"]) for r in x["curve"]] for key, x in self.backtest["results"].items()}
+        low, high = min(min(v) for v in series.values()), max(max(v) for v in series.values())
+        extent = high - low or max(abs(high) * 0.01, 1)
+        low -= extent * 0.05
+        high += extent * 0.05
+        left, top, right, bottom = 78, 42, w - 20, h - 33
+        for i in range(5):
+            y = top + (bottom - top) * i / 4
+            c.create_line(left, y, right, y, fill="#314657")
+            c.create_text(left - 8, y, text=f"{high - (high - low) * i / 4:,.0f}", fill=MUTED, anchor="e")
+        for i, (key, vals) in enumerate(series.items()):
+            stride = max(1, len(vals) // 1500)
+            indexes = sorted(set(range(0, len(vals), stride)) | {len(vals) - 1})
+            points = [
+                coord
+                for j in indexes
+                for coord in (
+                    left + (right - left) * j / max(1, len(vals) - 1),
+                    top + (bottom - top) * (high - vals[j]) / (high - low),
+                )
+            ]
+            c.create_line(*points, fill=COLORS[key], width=2)
+            c.create_text(left + i * min(142, (right - left) / 4), 18, text=NAMES[key], fill=COLORS[key], anchor="w")
+        curve = self.backtest["results"]["trend"]["curve"]
+        c.create_text(left, bottom + 16, text=curve[0]["date"], fill=MUTED, anchor="w")
+        c.create_text(right, bottom + 16, text=curve[-1]["date"], fill=MUTED, anchor="e")
+
+    def open_html(self):
+        if not self.backtest or not (self.backtest["path"] / "report.html").is_file():
+            self.status.set("当前记录没有 HTML；市场模式使用本地 JSON。")
+            return
+        path = self.backtest["path"]
+        self.start(
+            "重验报告", lambda: svc.reopen(path), lambda _: webbrowser.open((path / "report.html").resolve().as_uri())
+        )
+
+    def make_rolling(self):
+        p = self.rolling_tab
+        self.title(p, "滚动样本外验证", "每折训练与测试隔离；双倍成本压力，不将历史收益视为上线批准。")
+        row = ttk.Frame(p)
+        row.pack(fill="x")
+        for name, var in (("最少训练日", self.train), ("独立测试日", self.test), ("隔离日", self.gap)):
+            group = ttk.Frame(row)
+            group.pack(side="left", padx=(0, 12))
+            self.field(group, name, var)
+        self.button(row, "计算并复验", self.run_rolling, side="left", pady=14)
+        self.rolling_info = tk.StringVar(value="尚未运行")
+        ttk.Label(p, textvariable=self.rolling_info, wraplength=950).pack(anchor="w", pady=10)
+        self.rolling_table = self.table(
+            p,
+            {
+                "regime": "情景",
+                "days": "日收益样本",
+                "positive": "正超额折",
+                "risk": "风控停止折",
+                "excess": "平均日超额",
+            },
+            12,
+        )
+
+    def run_rolling(self):
+        try:
+            csv, profile = self.source()
+            train, test, gap = (int(x.get()) for x in (self.train, self.test, self.gap))
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("滚动验证", lambda: svc.rolling(self.workspace, csv, profile, train, test, gap), self.show_rolling)
+
+    def show_rolling(self, result):
+        self.refresh_history()
+        report = result["report"]
+        self.rolling_info.set(
+            f"复验通过 · {len(report['folds'])} 折 · {report['test_backtests']} 次测试回测\n{result['path']}"
+        )
+        self.fill(
+            self.rolling_table,
+            [
+                (
+                    k,
+                    v["periods"],
+                    v["positive_folds"],
+                    v["candidate_risk_stops"],
+                    "不可用" if v["mean_paired_excess"] is None else pct(v["mean_paired_excess"]),
+                )
+                for k, v in report["summary"].items()
+            ],
+        )
+
+    def make_transfer(self):
+        p = self.transfer_tab
+        self.title(p, "留一市场迁移研究", "四个市场；目标市场不参与选参。空清单使用四条不同人工行情。")
+        self.chooser(p, "研究清单 JSON", self.manifest, ".json")
+        row = ttk.Frame(p)
+        row.pack(fill="x")
+        self.button(row, "运行四市场验证", self.run_transfer, side="left", pady=10)
+        self.button(row, "仅训练证据 → CGK", self.import_transfer, side="left", padx=8)
+        self.transfer_info = tk.StringVar(value="尚未运行")
+        ttk.Label(p, textvariable=self.transfer_info, wraplength=950).pack(anchor="w", pady=8)
+        self.transfer_table = self.table(
+            p,
+            {
+                "target": "目标市场",
+                "peers": "参与训练",
+                "selected": "迁移窗口",
+                "local": "本地对照窗口",
+                "gate": "验证闸门",
+            },
+            10,
+        )
+
+    def run_transfer(self):
+        manifest = Path(self.manifest.get()).expanduser() if self.manifest.get().strip() else None
+        self.start("四市场验证", lambda: svc.transfer(self.workspace, manifest), self.show_transfer)
+
+    def show_transfer(self, result):
+        self.refresh_history()
+        self.transfer = result
+        report = result["report"]
+        self.transfer_info.set(
+            f"复验通过 · {report['source_kind']} · {report['training_backtests']} 次训练 / "
+            f"{report['test_backtests']} 次测试 · 非统计批准\n{result['path']}"
+        )
+        gates = {"passed_mechanism_gate": "机制通过", "rejected_on_heldout": "独立测试拒绝", "abstained": "不选候选"}
+        self.fill(
+            self.transfer_table,
+            [
+                (
+                    f["held_out_market"],
+                    ", ".join(f["peer_training_markets"]),
+                    f["peer_selected_lookback"],
+                    f["local_selected_lookback"],
+                    gates.get(f["transfer_gate"], f["transfer_gate"]),
+                )
+                for f in report["folds"]
+            ],
+        )
+
+    def import_transfer(self):
+        if not self.transfer:
+            self.status.set("先运行并复验跨市场研究")
+            return
+        transfer = self.transfer
+        self.start(
+            "CGK 训练证据导入",
+            lambda: svc.learn_transfer(self.workspace, transfer["manifest"], transfer["path"] / "report.json"),
+            self.show_learning,
+        )
+
+    def make_cgk(self):
+        p = self.cgk_tab
+        available = importlib.util.find_spec("agh_cgk") is not None
+        self.title(p, "CGK 自主研究", "可选 1.2.0 运行时 · 本地证据记忆与有限预算试验 · 不调用模型或交易接口")
+        ttk.Label(
+            p,
+            text="CGK 已检测到" if available else "未安装 CGK：核心功能不受影响；源码环境可安装 .[cgk]",
+            style="Accent.TLabel",
+        ).pack(anchor="w", pady=10)
+        row = ttk.Frame(p)
+        row.pack(fill="x")
+        self.field(row, "本次训练预算（0–4）", self.budget)
+        self.button(row, "开始 / 续接学习", self.run_learning, pady=8, anchor="w")
+        self.learning_info = tk.StringVar(value="尚未运行。相同数据摘要使用相同 SQLite 实验。")
+        ttk.Label(p, textvariable=self.learning_info, wraplength=950).pack(anchor="w", pady=8)
+        self.learning_table = self.table(p, {"field": "证据项", "value": "值"}, 12)
+
+    def run_learning(self):
+        try:
+            csv, profile = self.source()
+            if profile:
+                raise ValueError("声明式市场请使用跨市场证据导入；此学习入口仅支持通用日线。")
+            budget = int(self.budget.get())
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("CGK 本地研究", lambda: svc.learn(self.workspace, csv, budget), self.show_learning)
+
+    def show_learning(self, result):
+        report = result["report"]
+        self.tabs.select(self.cgk_tab)
+        self.learning_info.set(f"本地实验已记录 · {result['path']}\n未连接实盘；模型调用 0")
+        self.fill(
+            self.learning_table,
+            [(k, str(v)) for k, v in report.items() if isinstance(v, (str, int, bool)) or v is None],
+        )
+
+    def make_history(self):
+        p = self.history_tab
+        self.title(p, "历史记录及复验", "回测、滚动研究和跨市场研究独立保存；重新打开时重新计算并拒绝篡改。")
+        row = ttk.Frame(p)
+        row.pack(fill="x")
+        self.button(row, "刷新", self.refresh_history, side="left")
+        self.button(row, "复验并打开选中记录", self.open_history, side="left", padx=8)
+        self.history_table = self.table(p, {"run": "本地运行目录", "kind": "类型"}, 16)
+        self.history_table.column("run", width=560, anchor="w")
+        self.refresh_history()
+
+    def refresh_history(self):
+        rows = []
+        for pattern, kind in (("backtest-*", "策略回测"), ("rolling-*", "滚动研究"), ("transfer-*", "跨市场")):
+            rows.extend((p.name, kind) for p in self.workspace.glob(pattern) if p.is_dir() and not p.is_symlink())
+        self.fill(self.history_table, sorted(rows))
+
+    def open_history(self):
+        selection = self.history_table.selection()
+        if not selection:
+            self.status.set("请选择一条记录")
+            return
+        name = self.history_table.item(selection[0], "values")[0]
+        path = self.workspace / name
+        if name.startswith("rolling-"):
+            self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("transfer-"):
+            self.start("跨市场研究重放", lambda: svc.reopen_transfer(path), self.history_transfer)
+        else:
+            self.start("历史重放", lambda: svc.reopen(path), self.history_result)
+
+    def history_rolling(self, result):
+        self.tabs.select(self.rolling_tab)
+        self.show_rolling(result)
+
+    def history_transfer(self, result):
+        self.tabs.select(self.transfer_tab)
+        self.show_transfer(result)
+
+    def history_result(self, result):
+        self.tabs.select(self.sim_tab)
+        self.show_backtest(result)
+
+    def make_help(self):
+        self.title(
+            self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
+        )
+        for line in (
+            "默认人工行情可立即试用；所有成交都是模拟结果。",
+            "通用 CSV 表头：date,open,close,volume,tradable；日期升序，同一标的与币种。",
+            "市场规则必须显式声明价格/数量增量、费用、时段及资金可用约束。实际规则需自行核实。",
+            "回测信号于收盘生成，最早下一交易记录开盘执行；风险停止不保证可成交退出。",
+            "本地学习记忆支持重复启动；不自动上线、不提供收益承诺、不连接资金账户。",
+            "当前不支持实时行情、日内、复权公司行为、期货、杠杆、实盘订单或投资建议。",
+            "工作目录内保存报告、原始快照与可选 SQLite；不会上传数据。",
+        ):
+            ttk.Label(self.help_tab, text="•  " + line, wraplength=950).pack(anchor="w", pady=9)
+
+    def start(self, label, operation, on_success):
+        if self.busy:
+            return
+        self.busy = True
+        self.status.set(label + " · 正在计算，请稍候…")
+        for button in self.buttons:
+            button.configure(state="disabled")
+
+        def worker():
+            try:
+                self.events.put((label, on_success, operation(), None))
+            except Exception as exc:  # noqa: BLE001
+                self.events.put((label, on_success, None, str(exc)))
+
+        threading.Thread(target=worker, daemon=False).start()
+
+    def poll(self):
+        try:
+            label, callback, result, error = self.events.get_nowait()
+        except queue.Empty:
+            self.root.after(50, self.poll)
+            return
+        self.busy = False
+        for button in self.buttons:
+            button.configure(state="normal")
+        if error is not None:
+            self.status.set(f"{label}失败：{error}")
+        else:
+            try:
+                self.status.set(label + " · 已完成")
+                callback(result)
+            except Exception as exc:  # noqa: BLE001
+                self.status.set(f"显示结果失败：{exc}")
+        self.root.after(50, self.poll)
+
+    def close(self):
+        if self.busy:
+            self.status.set("计算进行中，完成后再关闭，避免破坏报告。")
+        else:
+            self.root.destroy()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="EvoQuant 本地桌面工作台")
+    parser.add_argument("--workspace", type=Path, default=Path.home() / ".evoquant" / "runs")
+    parser.add_argument("--self-test", action="store_true", help="exercise actual GUI callbacks using synthetic data")
+    parser.add_argument("--receipt", type=Path, help="write GUI self-test result")
+    parser.add_argument("--with-cgk", action="store_true", help="also test actual local CGK learning")
+    parser.add_argument("--screenshot", type=Path, help="optional self-test screenshot (requires Pillow)")
+    args = parser.parse_args(argv)
+    root = tk.Tk()
+    app = Workbench(root, args.workspace)
+    if args.self_test:
+        try:
+
+            def wait_for(check, action):
+                action()
+                end = time.monotonic() + 120
+                while app.busy and time.monotonic() < end:
+                    root.update()
+                    time.sleep(0.025)
+                root.update()
+                if app.busy or "失败" in app.status.get() or not check():
+                    raise RuntimeError(app.status.get())
+
+            wait_for(lambda: len(app.data_table.get_children()) == 200, app.preview)
+            wait_for(lambda: app.backtest and len(app.metrics_table.get_children()) == 4, app.run_backtest)
+            wait_for(lambda: len(app.rolling_table.get_children()) == 2, app.run_rolling)
+            wait_for(lambda: len(app.transfer_table.get_children()) == 4, app.run_transfer)
+            app.history_table.selection_set(app.history_table.get_children()[0])
+            wait_for(lambda: app.backtest["verified"] and "完成" in app.status.get(), app.open_history)
+            if args.with_cgk:
+                wait_for(lambda: len(app.learning_table.get_children()) > 0, app.run_learning)
+                wait_for(lambda: "完成" in app.status.get(), app.run_learning)
+                wait_for(lambda: "完成" in app.status.get(), app.import_transfer)
+                wait_for(lambda: "完成" in app.status.get(), app.import_transfer)
+                assert any(
+                    tuple(map(str, app.learning_table.item(i, "values"))) == ("new_training_receipts", "0")
+                    for i in app.learning_table.get_children()
+                )
+            app.tabs.select(app.sim_tab)
+            root.update()
+            if args.screenshot:
+                from PIL import ImageGrab
+
+                # Capture only the test window; never the wider desktop.
+                x, y = root.winfo_rootx(), root.winfo_rooty()
+                ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save(args.screenshot)
+            if args.receipt:
+                args.receipt.write_text(
+                    "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
+                    + ("/cgk/resume/dedup" if args.with_cgk else "")
+                    + "\n",
+                    encoding="utf-8",
+                )
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            if args.receipt:
+                args.receipt.write_text(f"GUI FAIL: {exc}\n", encoding="utf-8")
+            return 1
+        finally:
+            root.destroy()
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

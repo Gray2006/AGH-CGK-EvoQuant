@@ -85,3 +85,47 @@ jobs:
             "$venv/bin/python" -m evoquant market-demo --out "$venv/markets" --sessions 240
             "$venv/bin/python" -m evoquant verify-market "$venv/markets/HK_EQUITY/report.json" --profile "$venv/markets/HK_EQUITY/profile.json" --csv "$venv/markets/HK_EQUITY/market.csv"
           done
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install desktop and pinned CGK
+        run: python -m pip install -e ".[dev,cgk]" "pyinstaller==6.16.0"
+      - run: python -m pip check
+      - name: Exercise actual Tk desktop
+        run: |
+          New-Item -ItemType Directory -Force receipts | Out-Null
+          python -m evoquant.desktop --self-test --with-cgk --workspace runs/gui-source --receipt receipts/source.txt
+          if ($LASTEXITCODE -ne 0) { Get-Content receipts/source.txt; exit $LASTEXITCODE }
+          Get-Content receipts/source.txt
+      - name: Build native Windows folder
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments packaging/desktop_entry.py
+      - name: Exercise the frozen executable
+        run: |
+          $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--self-test","--with-cgk","--workspace","runs/gui-frozen","--receipt","receipts/frozen.txt") -Wait -PassThru
+          if (Test-Path receipts/frozen.txt) { Get-Content receipts/frozen.txt }
+          if ($p.ExitCode -ne 0 -or !(Test-Path receipts/frozen.txt)) { throw "Frozen GUI smoke failed: $($p.ExitCode)" }
+      - name: Archive portable desktop and hash
+        run: |
+          Copy-Item receipts/*.txt dist/EvoQuant/
+          Compress-Archive -Path dist/EvoQuant -DestinationPath dist/EvoQuant-windows-x64-preview.zip
+          $hash = (Get-FileHash dist/EvoQuant-windows-x64-preview.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  EvoQuant-windows-x64-preview.zip" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EvoQuant-windows-x64-preview
+          path: |
+            dist/EvoQuant-windows-x64-preview.zip
+            dist/SHA256SUMS.txt
+            receipts/*.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-verification-receipts
+          path: receipts/*.txt
+          if-no-files-found: ignore
