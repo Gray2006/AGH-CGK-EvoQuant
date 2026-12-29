@@ -60,5 +60,5 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError, TypeError, KeyError, sqlite3.Error) as exc:
         print(f"evoquant: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    print(json.dumps(result, ensure_ascii=True, sort_keys=True))
     return 0
