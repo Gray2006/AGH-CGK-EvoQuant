@@ -62,9 +62,14 @@ with sync_playwright() as p:
         assert page.locator("nav [data-subtool]").count() == 14
         assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 14
         if width == 1440:
-            dimensions = page.locator("nav").evaluate("(el)=>({content:el.scrollHeight,viewport:el.clientHeight})")
-            assert dimensions["content"] <= dimensions["viewport"] + 1, dimensions
             page.locator("nav").evaluate("(el)=>el.scrollTop=0")
+            # Full child controls, not blank trailing margins, must fit in the
+            # expanded large-screen sidebar.
+            visible = page.locator("nav").evaluate(
+                "(el)=>{const a=el.getBoundingClientRect();return [...el.querySelectorAll('[data-subtool]')]"
+                ".every(b=>{const r=b.getBoundingClientRect();return r.top>=a.top-1&&r.bottom<=a.bottom+1})}"
+            )
+            assert visible, "one or more full child controls are clipped on large desktop"
             page.screenshot(path=str(args.out / "studio2-expanded-sidebar.png"), full_page=False)
         page.close()
     browser.close()
