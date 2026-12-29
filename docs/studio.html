@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>EvoQuant Studio · 工作台原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b1019;
+      color: #edf3ff;
+      font:
+        14px Arial,
+        "Microsoft YaHei",
+        "Noto Sans CJK SC",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+      --line: #253040;
+      --mint: #44dfbe;
+      --muted: #93a3ba;
+      min-width: 1000px;
+    }
+    aside {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 202px;
+      background: #101722;
+      border-right: 1px solid var(--line);
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    main {
+      margin-left: 202px;
+      padding: 0 30px 24px;
+      max-width: 1750px;
+    }
+    header,
+    .row,
+    button,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+    }
+    header {
+      height: 69px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 24px;
+    }
+    .brand {
+      font-size: 21px;
+      font-weight: bold;
+      padding-left: 9px;
+      letter-spacing: -0.6px;
+    }
+    .brand svg {
+      width: 32px;
+    }
+    small,
+    .muted,
+    time {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    aside small {
+      margin: 40px 12px 14px;
+      font-size: 11px;
+      letter-spacing: 2px;
+    }
+    button {
+      background: none;
+      color: #adbbcf;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      cursor: pointer;
+      font: inherit;
+      padding: 8px 12px;
+    }
+    button:hover {
+      background: #243042;
+      color: white;
+    }
+    aside button {
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 13px;
+    }
+    button svg {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+    .on,
+    .badge {
+      color: var(--mint);
+      background: #14332f;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 5px;
+    }
+    .foot {
+      margin-top: auto;
+      border-top: 1px solid var(--line);
+      padding: 20px 10px 0;
+      line-height: 2;
+    }
+    .primary {
+      background: var(--mint);
+      color: #08231e;
+      font-weight: bold;
+    }
+    .primary:hover {
+      background: #81efd6;
+      color: #08231e;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 20px;
+    }
+    h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .cards,
+    .grid {
+      display: grid;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .cards {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    section {
+      background: #121b28;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 20px;
+      min-width: 0;
+    }
+    .value {
+      font-size: clamp(22px, 2vw, 32px);
+      font-weight: 600;
+      letter-spacing: -0.6px;
+      margin: 12px 0 8px;
+    }
+    .up {
+      color: var(--mint);
+    }
+    .down {
+      color: #ff8494;
+    }
+    .cards svg {
+      width: 32%;
+      height: 28px;
+    }
+    .grid {
+      grid-template-columns: minmax(0, 2.1fr) minmax(295px, 1fr);
+    }
+    .tabs {
+      display: flex;
+      gap: 3px;
+    }
+    .tabs button {
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    .legend {
+      margin: 16px 0 6px;
+      color: #acbdd2;
+      font-size: 12px;
+    }
+    .legend b {
+      margin-right: 6px;
+    }
+    .plot {
+      width: 100%;
+      height: 226px;
+      display: block;
+    }
+    .task {
+      padding: 19px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .task:last-child {
+      border: 0;
+      padding-bottom: 0;
+    }
+    .task p {
+      margin: 7px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .track {
+      background: #293546;
+      height: 5px;
+      border-radius: 5px;
+      margin: 13px 0 9px;
+      overflow: hidden;
+    }
+    .track div {
+      background: var(--mint);
+      height: 100%;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+    td,
+    th {
+      text-align: right;
+      padding: 13px 4px;
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    td {
+      border-top: 1px solid var(--line);
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    td:first-child {
+      font-weight: bold;
+    }
+    .link {
+      font-size: 13px;
+      color: var(--mint);
+      padding: 4px;
+    }
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 7px;
+    }
+    .risk {
+      margin-top: 22px;
+      font-size: 13px;
+    }
+    .risk .track {
+      height: 7px;
+    }
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.8;
+      margin-top: 18px;
+    }
+    dialog {
+      background: #152030;
+      color: white;
+      border: 1px solid #354258;
+      border-radius: 14px;
+      padding: 28px;
+      width: 420px;
+    }
+    dialog::backdrop {
+      background: #050914bb;
+    }
+    select,
+    input {
+      display: block;
+      width: 100%;
+      margin: 8px 0 20px;
+      background: #0e1622;
+      color: white;
+      border: 1px solid #37465b;
+      padding: 12px;
+      border-radius: 6px;
+    }
+    label {
+      display: block;
+      margin-top: 20px;
+    }
+    #tip {
+      position: fixed;
+      pointer-events: none;
+      background: #273448;
+      padding: 9px;
+      border-radius: 5px;
+      font-size: 12px;
+    }
+    @media (max-width: 1150px) {
+      aside {
+        width: 166px;
+        padding: 20px 8px;
+      }
+      main {
+        margin-left: 166px;
+        padding: 0 16px;
+      }
+      section {
+        padding: 15px;
+      }
+      .cards,
+      .grid {
+        gap: 10px;
+      }
+      .brand {
+        font-size: 18px;
+      }
+    }
+    #markets {
+      background: #121c29;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    #markets button {
+      padding: 7px 13px;
+    }
+    #markets .on {
+      background: #205149;
+    }
+    body.cn td.up,
+    body.cn .value + .row .up {
+      color: #ff8494;
+    }
+    body.cn td.down {
+      color: #44dfbe;
+    }
+    td small {
+      font-size: 11px;
+      margin-left: 6px;
+    }
+    .rules {
+      margin-bottom: 16px;
+      line-height: 2;
+    }
+    .rules select,
+    .rules input {
+      margin: 0;
+      width: 150px;
+    }
+    .rules .row {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
+    .rules p {
+      margin: 12px 0 0;
+    }
+    .rules button {
+      border-color: #33465a;
+    }
+    @media (max-width: 1200px) {
+      header time {
+        display: none;
+      }
+      #markets button {
+        padding: 6px;
+      }
+      td small {
+        display: block;
+      }
+    }
+  aside{overflow:auto}
+    .foot{padding:10px 0 0}
+    .foot button{padding:7px 0;margin:0}
+    @media(max-height:900px){aside button{padding:7px}nav small{margin:18px 10px 8px!important}}
+    </style>
+  <aside>
+    <div class="brand">
+      <svg viewBox="0 0 32 32">
+        <path
+          fill="#44dfbe"
+          d="M7 3H32L27 10H2ZM6 13H25L20 20H1ZM6 23H20L15 30H1Z"
+        /></svg
+      >EvoQuant
+    </div>
+    <nav></nav>
+    <div class="foot">
+      <button onclick="settings.showModal()">⚙　系统设置</button>
+      <button onclick="checkRelease()">↻　检查更新<span id="updateDot" hidden style="color:#ff627a">●</span></button>
+      <button onclick="about.showModal()">ⓘ　关于 EvoQuant</button>
+      <small style="margin:0">EvoQuant v0.2.1</small><br>
+      <span class="up">●　离线模拟</span><br /><small style="margin: 0"
+        >界面原型 · 示例数据</small
+      >
+    </div>
+  </aside>
+  <main>
+    <header>
+      <div class="row">
+        <h1 id="title"></h1>
+        <span class="badge">模拟账户</span>
+      </div>
+      <div class="row">
+        <div class="tabs" id="markets"></div>
+        <time></time
+        ><button class="primary" onclick="dlg.showModal()">＋ 新建研究</button>
+      </div>
+    </header>
+    <div id="view"></div>
+  </main>
+  <dialog id="updates">
+    <div class="row"><h2>软件更新</h2><button onclick="updates.close()" aria-label="关闭更新">✕</button></div>
+    <p class="note">当前版本　EvoQuant v0.2.1</p>
+    <h3 id="result" aria-live="polite"></h3>
+    <div id="notes" style="white-space:pre-wrap;overflow:auto;max-height:30vh;overflow-wrap:anywhere"></div>
+    <p class="note">仅向 GitHub 查询公开发行信息，不上传账户或行情。下载后请核对 SHA256SUMS.txt。</p>
+    <br>
+    <div class="row"><button id="retry" onclick="checkRelease()">重新检查</button>
+    <a id="download" href="https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest" rel="noopener noreferrer" target="_blank" class="primary" style="padding:10px;border-radius:6px;text-decoration:none">官方下载与日志 ↗</a></div>
+  </dialog>
+  <dialog id="settings">
+    <div class="row"><h2>系统设置</h2><button onclick="settings.close()" aria-label="关闭设置">✕</button></div>
+    <label><input id="offline" type="checkbox" style="display:inline;width:auto;margin-right:8px">本次会话禁用联网检查</label>
+    <p class="note">Studio 默认仅在点击检查更新时联网。桌面客户端的自动检查在客户端内单独设置。</p>
+  </dialog>
+  <dialog id="about">
+    <div class="row"><h2>EvoQuant v0.2.1</h2><button onclick="about.close()" aria-label="关闭关于">✕</button></div>
+    <p class="note">Studio 交互预览 · 四市场示例数据。试单和研究队列仅在本页模拟，刷新即重置。正式研究工具请使用 EvoQuant.exe。</p>
+  </dialog>
+  <script>
+    async function checkRelease(){
+      const dialog=document.querySelector('#updates')
+      if(!dialog.open)dialog.showModal()
+      if(retry.disabled)return
+      notes.textContent=''
+      const baseURL='https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/'
+      download.href=baseURL+'latest'
+      if(offline.checked){result.textContent='本次会话已禁用联网检查';return}
+      result.textContent='正在检查正式版本…'
+      retry.disabled=true
+      const controller=new AbortController()
+      const timer=setTimeout(()=>controller.abort(),8000)
+      try{
+        const res=await fetch('https://api.github.com/repos/Gray2006/AGH-CGK-EvoQuant/releases/latest',{
+          signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'})
+        if(!res.ok)throw Error()
+        const data=await res.json()
+        const match=/^v(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.exec(data.tag_name)
+        if(!match||data.prerelease!==false||data.draft!==false)throw Error()
+        const delta=match.slice(1).map((part,i)=>Number(part)-[0,2,1][i]).find(n=>n!==0)||0
+        result.textContent=(delta>0?'发现新版本 ':delta===0?'已是最新版本 ':'当前版本高于公开版 ')+data.tag_name
+        updateDot.hidden=delta<=0
+        notes.textContent=String(data.body||'暂无更新日志').slice(0,6000)
+        download.href=baseURL+'tag/'+match[0]
+      }catch{result.textContent='无法检查更新，请重试或访问官方发布页'}
+      finally{clearTimeout(timer);retry.disabled=false}
+    }
+  </script>
+  <dialog id="dlg">
+    <form id="form">
+      <h2>新建模拟研究</h2>
+      <label
+        >策略<select id="strategy">
+          <option>趋势跟踪</option>
+          <option>均值回归</option>
+          <option>动量轮动</option>
+        </select></label
+      ><label
+        >标的<select id="asset">
+          <option>AAPL</option>
+          <option>MSFT</option>
+          <option>NVDA</option>
+          <option>GOOGL</option>
+        </select></label
+      ><label
+        >实验预算（次）<input
+          type="number"
+          id="budget"
+          min="1"
+          max="500"
+          required
+          value="24"
+      /></label>
+      <p class="note">仅演示任务编排，刷新即重置，不执行实际计算。</p>
+      <br />
+      <div class="row">
+        <button type="button" onclick="dlg.close()">取消</button
+        ><button class="primary">加入模拟队列</button>
+      </div>
+    </form>
+  </dialog>
+  <div hidden id="tip"></div>
+  <script>
+    const names = [
+        "工作台",
+        "行情中心",
+        "模拟账户",
+        "策略实验室",
+        "CGK 进化",
+        "风险中心",
+        "审计记录",
+      ],
+      paths = [
+        "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "M5 3v18M2 7h6v9H2zM13 2v17M10 5h6v7h-6zM21 7v15",
+        "M3 6l14-3v4M3 6v14h18V7H3M21 11h-7v5h7",
+        "M8 3h8M10 3v7L4 20h16l-6-10V3M8 14h8",
+        "M6 6l12 6-12 6zM6 3a3 3 0 1 0 .1 0M18 9a3 3 0 1 0 .1 0M6 15a3 3 0 1 0 .1 0",
+        "M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6",
+        "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
+      ];
+    const books = [
+      [
+        "A 股",
+        "CNY",
+        "15:00 北京",
+        26000,
+        [
+          ["招商银行", 36, 1000, "+1.32%", "600036.SH", 3240, 3960],
+          ["中国平安", 52, 500, "−0.86%", "601318.SH", 4680, 5720],
+          ["五粮液", 126, 100, "+0.72%", "000858.SZ", 11340, 13860],
+          ["美的集团", 68, 200, "+0.42%", "000333.SZ", 6120, 7480],
+        ],
+      ],
+      [
+        "美股",
+        "USD",
+        "16:00 ET",
+        22180,
+        [
+          ["AAPL", 210, 160, "+1.32%"],
+          ["MSFT", 420, 60, "+0.86%"],
+          ["NVDA", 140, 150, "−0.72%"],
+          ["GOOGL", 175, 60, "+0.42%"],
+        ],
+      ],
+      [
+        "港股",
+        "HKD",
+        "16:00 香港",
+        46000,
+        [
+          ["腾讯控股", 420, 100, "+0.91%", "00700.HK"],
+          ["小米集团", 32, 1000, "−1.10%", "01810.HK"],
+          ["汇丰控股", 75, 400, "+0.31%", "00005.HK"],
+          ["美团", 120, 100, "+1.12%", "03690.HK"],
+        ],
+      ],
+      [
+        "加密现货",
+        "USDT",
+        "00:00 UTC",
+        4200,
+        [
+          ["BTC/USDT", 96000, 0.05, "+2.12%"],
+          ["ETH/USDT", 3200, 1.2, "−1.23%"],
+          ["SOL/USDT", 150, 15, "+1.55%"],
+          ["BNB/USDT", 600, 3, "+0.22%"],
+        ],
+      ],
+    ].map(([name, unit, clock, cash, rows]) => ({
+      name,
+      unit,
+      clock,
+      cash,
+      rows,
+      paused: false,
+      logs: ["已载入 " + name + " 模拟账户"],
+      tasks: [
+        ["趋势跟踪 · " + rows[0][0], "滚动样本外验证", 18, 24],
+        ["动量轮动 · " + name + "组合", "交易成本压力测试", 8, 16],
+        ["均值回归 · " + rows[2][0], "回撤超限，已暂停", 6, 20],
+      ],
+    }));
+    let market = 0,
+      book,
+      stocks,
+      tasks,
+      logs,
+      series,
+      navValue,
+      exposure,
+      topStock,
+      dd;
+    const locked = [0, 0, 0, 0];
+    let day = 1,
+      selected = 0;
+    function switchBook(i) {
+      if (book) book.paused = paused;
+      market = i;
+      book = books[i];
+      stocks = book.rows;
+      tasks = book.tasks;
+      logs = book.logs;
+      paused = book.paused;
+      document.body.classList.toggle("cn", i === 0);
+      document.querySelector("time").textContent = book.clock;
+      markets.innerHTML = books
+        .map(
+          (b, k) =>
+            '<button class="' +
+            (k === i ? "on" : "") +
+            '" onclick="switchBook(' +
+            k +
+            ')">' +
+            b.name +
+            "</button>",
+        )
+        .join("");
+      asset.innerHTML = stocks
+        .map((r) => "<option>" + r[0] + "</option>")
+        .join("");
+      series = base.map(
+        (v, k) =>
+          v * [0.72, 1, 0.48, 1.3][i] + Math.sin(k / 9) * [1.2, 0, -1, 2][i],
+      );
+      let peak = 100;
+      dd = 0;
+      for (let v of series) {
+        peak = Math.max(peak, 100 + v);
+        dd = Math.max(dd, (100 * (peak - 100 - v)) / peak);
+      }
+      render();
+    }
+    function orderPanel() {
+      const r = stocks[selected];
+      return (
+        '<section class="rules"><h2>A 股主板 · 模拟试单　<small>交易日 ' +
+        day +
+        '　仅本页生效</small></h2><p class="muted">按示例现价全额成交 · 每笔固定 5 元 · 100 股整数倍 · 当日买入下个交易日可卖</p><p class="row"><select aria-label="试单标的" onchange="selected=this.selectedIndex;render()">' +
+        stocks
+          .map(
+            (x, i) =>
+              "<option " +
+              (selected === i ? "selected" : "") +
+              ">" +
+              x[0] +
+              "</option>",
+          )
+          .join("") +
+        '</select><input id="qty" aria-label="股数" type="number" step="100" min="100" value="100"><button onclick="trade(1)">模拟买入</button><button onclick="trade(-1)">模拟卖出</button><button onclick="nextDay()">下一交易日 →</button></p><p>可卖 ' +
+        (r[2] - locked[selected]) +
+        " 股　当日锁定 " +
+        locked[selected] +
+        " 股　示例价格区间 ¥" +
+        money(r[5] / 100) +
+        " – " +
+        money(r[6] / 100) +
+        '</p><p id="feedback" aria-live="polite" class="up">' +
+        logs[0] +
+        "</p></section>"
+      );
+    }
+    function nextDay() {
+      day++;
+      locked.fill(0);
+      logs.unshift("交易日 " + day + " · 已释放上日买入持仓");
+      render();
+    }
+    function trade(sign) {
+      const r = stocks[selected],
+        q = Number(qty.value),
+        amount = r[1] * q;
+      let error =
+        !Number.isSafeInteger(q) || q <= 0 || q % 100
+          ? "请输入正整数手，每手 100 股"
+          : r[1] * 100 < r[5] || r[1] * 100 > r[6]
+            ? "价格超出区间"
+            : sign === 1 && amount + 5 > book.cash
+              ? "可用资金不足"
+              : sign === -1 && q > r[2] - locked[selected]
+                ? "可卖股数不足，当日买入需等下一交易日"
+                : "";
+      if (error) {
+        feedback.textContent = error;
+        feedback.className = "down";
+        return;
+      }
+      book.cash -= sign * amount + 5;
+      r[2] += sign * q;
+      if (sign === 1) locked[selected] += q;
+      logs.unshift(
+        "交易日 " +
+          day +
+          " · " +
+          (sign === 1 ? "买入" : "卖出") +
+          r[0] +
+          " " +
+          q +
+          " 股，成交额 ¥" +
+          money(amount) +
+          "，费用 ¥5.00",
+      );
+      render();
+    }
+    let page = 0,
+      period = 1,
+      paused = false;
+    const money = (n) =>
+        n.toLocaleString("en-US", { minimumFractionDigits: 2 }),
+      nav = document.querySelector("nav");
+    const base = Array.from({ length: 181 }, (_, i) =>
+      i === 0
+        ? 0
+        : (12.48 * i) / 180 +
+          Math.sin(i * 0.22) * 1.14 +
+          Math.cos(i * 0.73) * 0.51 +
+          Math.sin(i * 1.83) * 0.34 +
+          Math.sin(i * 0.09) * 1.52 -
+          3 * Math.exp(-((i - 123) ** 2) / 54),
+    );
+    base[180] = 12.48;
+    function line(a, w, h, min, max) {
+      return a
+        .map((v, i) =>
+          [(i * w) / (a.length - 1), (h * (max - v)) / (max - min)].join(","),
+        )
+        .join(" ");
+    }
+    function cards() {
+      return (
+        '<div class="cards">' +
+        [
+          [
+            "账户总权益 · " + book.unit,
+            money(navValue),
+            "模拟估值",
+            "含可用现金",
+          ],
+          [
+            "持仓市值 · " + book.unit,
+            money(exposure),
+            ((100 * exposure) / navValue).toFixed(2) + "%",
+            "仓位",
+          ],
+          [
+            "可用现金 · " + book.unit,
+            money(book.cash),
+            ((100 * book.cash) / navValue).toFixed(2) + "%",
+            "现金占比",
+          ],
+          ["最大回撤", "−" + dd.toFixed(2) + "%", "10.00%", "风控上限"],
+        ]
+          .map(
+            ([a, b, c, d], i) =>
+              "<section><small>" +
+              a +
+              '</small><div class="value">' +
+              b +
+              '</div><div class="row"><small><span class="' +
+              (i ? "" : "up") +
+              '">' +
+              c +
+              "</span>　" +
+              d +
+              '</small><svg viewBox="0 0 74 28"><polyline fill="none" stroke="' +
+              ["#44dfbe", "#799bff", "#b69bff", "#ff8494"][i] +
+              '" stroke-width="1.7" points="' +
+              line(
+                series.slice(20 * i, 20 * i + 38).map((x) => (i > 1 ? -x : x)),
+                74,
+                25,
+                ...(i > 1 ? [-10, 3] : [-3, 9]),
+              ) +
+              '"/></svg></div></section>',
+          )
+          .join("") +
+        "</div>"
+      );
+    }
+    function chart() {
+      let n = [30, 90, 180][period],
+        a = series.slice(-n - 1),
+        b = a.map((v, i) => v * 0.53 + Math.sin((180 - n + i) * 0.3) * 0.65),
+        lo = Math.floor(Math.min(...a, ...b) / 4) * 4,
+        hi = Math.ceil(Math.max(...a, ...b) / 4) * 4;
+      let pts = line(a, 586, 180, lo, hi);
+      return (
+        '<section><div class="row"><h2>历史收益走势 · 示例</h2><div class="tabs">' +
+        ["1 个月", "3 个月", "6 个月"]
+          .map(
+            (t, i) =>
+              '<button class="' +
+              (period == i ? "on" : "") +
+              '" onclick="period=' +
+              i +
+              ';render()">' +
+              t +
+              "</button>",
+          )
+          .join("") +
+        '</div></div><div class="legend"><b class="up">━━</b>历史组合　　 <b style="color:#819eff">┄┄</b>参考基准</div><svg class="plot" viewBox="-4 -10 650 222" preserveAspectRatio="none" onmousemove="hover(event,' +
+        n +
+        ')" onmouseleave="tip.hidden=true"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#36d6b7" stop-opacity=".24"/><stop offset="1" stop-color="#36d6b7" stop-opacity="0"/></linearGradient></defs>' +
+        [0, 1, 2, 3, 4]
+          .map(
+            (i) =>
+              '<path stroke="#283549" stroke-dasharray="3 4" d="M0 ' +
+              i * 45 +
+              'h586"/><text x="600" y="' +
+              (i * 45 + 4) +
+              '" fill="#91a2ba" font-size="12">' +
+              (hi - (i * (hi - lo)) / 4) +
+              '%</text><text x="' +
+              i * 146.5 +
+              '" text-anchor="' +
+              (i == 0 ? "start" : i == 4 ? "end" : "middle") +
+              '" y="205" font-size="12" fill="#91a2ba">' +
+              date(n - Math.round((i * n) / 4)) +
+              "</text>",
+          )
+          .join("") +
+        '<polygon points="0,180 ' +
+        pts +
+        ' 586,180" fill="url(#g)"/><polyline fill="none" stroke="#819eff" stroke-width="1.7" stroke-dasharray="5 4" points="' +
+        line(b, 586, 180, lo, hi) +
+        '"/><polyline fill="none" stroke="#44dfbe" stroke-width="2.4" points="' +
+        pts +
+        '"/><circle cx="586" cy="' +
+        (180 * (hi - series[180])) / (hi - lo) +
+        '" r="4" fill="#44dfbe"/></svg></section>'
+      );
+    }
+    function date(i) {
+      return new Date(Date.UTC(2026, 5, 30 - i)).toISOString().slice(5, 10);
+    }
+    function hover(e, n) {
+      let r = e.currentTarget.getBoundingClientRect(),
+        i = Math.max(
+          0,
+          Math.min(
+            n,
+            Math.round(
+              (n * (((e.clientX - r.left) / r.width) * 650 - 4)) / 586,
+            ),
+          ),
+        );
+      tip.hidden = false;
+      tip.style.left = e.clientX + 10 + "px";
+      tip.style.top = e.clientY - 45 + "px";
+      tip.textContent =
+        date(n - i) + "　组合 " + series[180 - n + i].toFixed(2) + "%";
+    }
+    function box(t, content, target) {
+      return (
+        '<section><div class="row"><h2>' +
+        t +
+        "</h2>" +
+        (target && page !== target
+          ? '<button class="link" onclick="go(' +
+            target +
+            ')">查看全部　›</button>'
+          : "") +
+        "</div>" +
+        content +
+        "</section>"
+      );
+    }
+    function bar(p, c) {
+      return (
+        '<div class="track"><div style="width:' +
+        p +
+        "%;background:" +
+        c +
+        '"></div></div>'
+      );
+    }
+    function research() {
+      return box(
+        "CGK 研究任务",
+        tasks
+          .slice(0, page ? tasks.length : 3)
+          .map(
+            ([name, desc, x, y], i) =>
+              '<div class="task"><div class="row"><b>' +
+              name +
+              '</b><small class="' +
+              (i === 2 || paused ? "down" : "up") +
+              '">' +
+              (i === 2 || paused ? "已暂停" : x ? "运行中" : "待开始") +
+              "</small></div>" +
+              bar(
+                (x / y) * 100,
+                i === 2 ? "#eea465" : i === 1 ? "#819eff" : "#44dfbe",
+              ) +
+              '<div class="row"><small>' +
+              desc +
+              "</small><small>" +
+              x +
+              " / " +
+              y +
+              "</small></div></div>",
+          )
+          .join(""),
+        4,
+      );
+    }
+    function table() {
+      return box(
+        book.name + (page === 1 ? "自选 · 示例行情" : " · 当前持仓"),
+        "<table><tr>" +
+          [
+            "标的",
+            "现价 (" + book.unit + ")",
+            "日涨跌",
+            "数量",
+            "市值 (" + book.unit + ")",
+            "占总权益",
+          ]
+            .map((x) => "<th>" + x + "</th>")
+            .join("") +
+          "</tr>" +
+          stocks
+            .map(
+              ([s, p, q, d], i) =>
+                '<tr><td><i class="dot" style="background:' +
+                ["#44dfbe", "#819eff", "#b69bff", "#f4be71"][i] +
+                '"></i>' +
+                s +
+                (stocks[i][4] ? "<small>" + stocks[i][4] + "</small>" : "") +
+                "</td><td>" +
+                money(p) +
+                '</td><td class="' +
+                (d.startsWith("+") ? "up" : "down") +
+                '">' +
+                d +
+                "</td><td>" +
+                q +
+                "</td><td>" +
+                money(p * q) +
+                "</td><td>" +
+                ((100 * p * q) / navValue).toFixed(2) +
+                "%</td></tr>",
+            )
+            .join("") +
+          "</table>",
+        2,
+      );
+    }
+    function risk() {
+      return box(
+        "组合风险",
+        [
+          ["总仓位", (100 * exposure) / navValue, 90],
+          ["单标的集中度", (100 * topStock[1] * topStock[2]) / navValue, 35],
+          ["最大回撤", dd, 10],
+        ]
+          .map(
+            ([k, x, y], i) =>
+              '<div class="risk"><div class="row">' +
+              k +
+              "<span>" +
+              x.toFixed(2) +
+              "% <small> / " +
+              y +
+              "%</small></span></div>" +
+              bar(
+                Math.min(100, (x / y) * 100),
+                x > y ? "#ff8494" : ["#efb568", "#819eff", "#44dfbe"][i],
+              ) +
+              "</div>",
+          )
+          .join("") +
+          '<p class="note">最大持仓 ' +
+          topStock[0] +
+          " · " +
+          (100 * topStock[1] * topStock[2] > 35 * navValue
+            ? "集中度超限"
+            : "集中度在限额内") +
+          "。</p>",
+        5,
+      );
+    }
+    function go(i) {
+      page = i;
+      render();
+    }
+    function render() {
+      exposure = stocks.reduce((v, r) => v + r[1] * r[2], 0);
+      navValue = exposure + book.cash;
+      topStock = stocks.reduce((a, b) => (a[1] * a[2] >= b[1] * b[2] ? a : b));
+      nav.innerHTML = names
+        .map(
+          (t, i) =>
+            ([0, 3, 5].includes(i)
+              ? '<small style="display:block">' +
+                { 0: "概览", 3: "研究", 5: "治理" }[i] +
+                "</small>"
+              : "") +
+            '<button class="' +
+            (page === i ? "on" : "") +
+            '" onclick="go(' +
+            i +
+            ')"><svg viewBox="0 0 24 24"><path d="' +
+            paths[i] +
+            '"/></svg>' +
+            t +
+            "</button>",
+        )
+        .join("");
+      document.getElementById("title").textContent = names[page];
+      view.innerHTML = [
+        () =>
+          cards() +
+          '<div class="grid">' +
+          chart() +
+          research() +
+          table() +
+          risk() +
+          "</div>",
+        () => table(),
+        () => cards() + (market === 0 ? orderPanel() : "") + table(),
+        () =>
+          box(
+            "策略模板",
+            tasks
+              .slice(0, 3)
+              .map(
+                (t) =>
+                  '<div class="task row">' +
+                  t[0] +
+                  '<button class="link" onclick="strategy.selectedIndex=' +
+                  tasks.indexOf(t) +
+                  ';dlg.showModal()">创建实验　＋</button></div>',
+              )
+              .join(""),
+          ),
+        () =>
+          research() +
+          '<br><button class="primary" onclick="paused=!paused;logs.unshift(book.clock+(paused?&quot;暂停模拟队列&quot;:&quot;恢复模拟队列&quot;));render()">' +
+          (paused ? "恢复队列" : "暂停队列") +
+          "</button>",
+        () => risk(),
+        () =>
+          box(
+            "模拟事件记录",
+            logs.map((x) => '<div class="task">' + x + "</div>").join(""),
+          ),
+      ][page]();
+    }
+
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      let t = strategy.value + " · " + asset.value;
+      tasks.push([t, "等待分配预算", 0, +budget.value]);
+      logs.unshift(book.clock + "　加入模拟研究队列　" + t);
+      dlg.close();
+      go(4);
+    };
+    switchBook(0);
+  </script>
+</html>

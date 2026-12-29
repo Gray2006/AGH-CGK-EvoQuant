@@ -103,3 +103,67 @@ class PaperLedger:
                 _check(marks[symbol], 1)
                 total += lots * marks[symbol]
         return total
+
+
+@dataclass(frozen=True)
+class ShareSession:
+    """Explicit daily bounds in fen and simulated permissions for one instrument."""
+
+    lower: int
+    upper: int
+    buy: bool = True
+    sell: bool = True
+
+    def __post_init__(self):
+        _check(self.lower, 1)
+        _check(self.upper, self.lower)
+        if type(self.buy) is not bool or type(self.sell) is not bool:
+            raise ValueError("expected boolean side permissions")
+
+
+class AShareLedger(PaperLedger):
+    """Ordinary mainland board simulation. Units are shares and fen, orders expire daily."""
+
+    def __init__(self, cash: int):
+        super().__init__("CNY", cash)
+        self._rules: dict[str, ShareSession] = {}
+        self._today: dict[str, int] = {}
+
+    def set_session(self, rules: dict[str, ShareSession]):
+        if self._rules or not rules or not all(isinstance(r, ShareSession) for r in rules.values()):
+            raise ValueError("provide valid session rules once per trading day")
+        self._rules = dict(rules)
+
+    def sellable(self, symbol: str) -> int:
+        return super().sellable(symbol) - self._today.get(symbol, 0)
+
+    def _validate_price(self, order: Order, price: int):
+        rule = self._rules.get(order.symbol)
+        if not rule or not (rule.buy if order.side == "buy" else rule.sell):
+            raise ValueError("missing session or side disabled")
+        if not rule.lower <= price <= rule.upper:
+            raise ValueError("outside daily price band")
+
+    def submit(self, order_id: str, order: Order):
+        _check(order.lots, 1)
+        _check(order.limit, 1)
+        self._validate_price(order, order.limit)
+        if order.lots % 100:
+            raise ValueError("only whole 100-share blocks supported")
+        super().submit(order_id, order)
+
+    def fill(self, order_id: str, price: int, *, cash_delay: int = 0):
+        _check(price, 1)
+        order = self._orders[order_id]
+        self._validate_price(order, price)
+        super().fill(order_id, price, cash_delay=cash_delay)
+        if order.side == "buy":
+            self._today[order.symbol] = self._today.get(order.symbol, 0) + order.lots
+
+    def advance(self):
+        if not self._rules:
+            raise ValueError("no open trading session")
+        self._orders.clear()
+        self._today.clear()
+        self._rules.clear()
+        super().advance()
