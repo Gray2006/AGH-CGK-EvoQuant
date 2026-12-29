@@ -67,4 +67,9 @@ def test_new_html_escapes_injected_state():
     source = Path(__file__).parent.parent / "docs" / "studio.html"
     from hashlib import sha256
 
-    assert sha256(source.read_bytes()).hexdigest() == "009ef85b69d25f1dfe853a46b0edc4adaca3d7547ba3ca8a1cbebaa21b36d8e7"
+    # Git for Windows can materialize CRLF even when the canonical blob is unchanged.
+    # The independent CI also checks the exact original blob SHA, not only this normalization.
+    assert (
+        sha256(source.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        == "009ef85b69d25f1dfe853a46b0edc4adaca3d7547ba3ca8a1cbebaa21b36d8e7"
+    )
