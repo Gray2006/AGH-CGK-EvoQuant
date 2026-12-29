@@ -1,4 +1,4 @@
-"""Offline-only research interface."""
+"""Research interface with opt-in sample download."""
 
 from __future__ import annotations
 
@@ -98,9 +98,38 @@ def main(argv: list[str] | None = None) -> int:
     tl.add_argument("--manifest", type=Path, required=True)
     tl.add_argument("--report", type=Path, required=True)
     tl.add_argument("--db", type=Path, required=True)
+    sample = actions.add_parser("history-sample", help="download pinned historical AAPL sample on cache miss")
+    sample.add_argument("--cache", type=Path, required=True)
+    sample.add_argument("--offline", action="store_true")
+    history = actions.add_parser("history-import", help="cache authorized daily OHLCV history")
+    history.add_argument("--csv", type=Path, required=True)
+    history.add_argument("--profile", type=Path, required=True)
+    history.add_argument("--source", required=True)
+    history.add_argument("--as-of", required=True)
+    history.add_argument("--cache", type=Path, required=True)
+    verify = actions.add_parser("verify-history")
+    verify.add_argument("folder", type=Path)
+    verify.add_argument("--calendar", type=Path, help="independent full session list CSV")
     try:
         args = p.parse_args(argv)
-        if args.action == "replay":
+        if args.action == "history-sample":
+            from .plotly_sample import fetch_sample
+
+            folder = fetch_sample(args.cache, args.offline)
+            result = {"folder": str(folder), "status": "CACHED", "availability": "assumed close+1h"}
+        elif args.action == "history-import":
+            from .history import CSVSource, import_history
+            from .market import load_profile
+
+            folder = import_history(CSVSource(args.source, args.csv), load_profile(args.profile), args.as_of, args.cache)
+            result = {"folder": str(folder), "status": "CACHED"}
+        elif args.action == "verify-history":
+            from .history import verify_calendar, verify_history
+
+            result = {"status": "VERIFIED", "manifest": verify_history(args.folder)}
+            if args.calendar:
+                result.update(verify_calendar(args.folder, args.calendar))
+        elif args.action == "replay":
             result = replay(args.manifest)
         elif args.action in {"transfer-demo", "transfer-study", "verify-transfer", "transfer-learn"}:
             from dataclasses import asdict
