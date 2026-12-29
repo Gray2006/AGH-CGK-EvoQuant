@@ -11,6 +11,7 @@ import time
 import tkinter as tk
 import webbrowser
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from tkinter import filedialog, ttk
 
@@ -111,6 +112,7 @@ class Workbench:
         self.live_tab = self.page("09  实时行情")
         self.strategy_tab = self.page("10  策略工坊")
         self.portfolio_tab = self.page("11  组合研究")
+        self.swap_tab = self.page("12  合约研究")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -123,6 +125,7 @@ class Workbench:
         self.make_live()
         self.make_strategy()
         self.make_portfolio()
+        self.make_swap()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -614,6 +617,7 @@ class Workbench:
             ("explore-*", "CGK 主动探索"),
             ("sealed-review-*", "冻结候选外部验证"),
             ("portfolio-*", "组合研究"),
+            ("swap-research-*", "合约研究"),
             ("mining-*", "策略结构挖掘"),
             ("composed-*", "冻结组合闭环"),
             ("committed-external-*", "外部预登记承诺"),
@@ -624,7 +628,9 @@ class Workbench:
                 if p.is_dir()
                 and not p.is_symlink()
                 and (
-                    not pattern.startswith(("strategy-", "external-", "sealed-review-", "portfolio-", "mining-"))
+                    not pattern.startswith(
+                        ("strategy-", "external-", "sealed-review-", "portfolio-", "mining-", "swap-research-")
+                    )
                     or (p / "report.json").is_file()
                 )
                 and (not pattern.startswith("explore-") or (p / "training.sqlite").is_file())
@@ -649,6 +655,8 @@ class Workbench:
             )
         elif name.startswith("composed-"):
             self.start("冻结组合复验", lambda: svc.reopen_composed_portfolio(path), self.show_composed)
+        elif name.startswith("swap-research-"):
+            self.start("合约研究复验", lambda: svc.reopen_swap(path), self.show_swap)
         elif name.startswith("portfolio-"):
             self.start("组合研究复验", lambda: svc.reopen_portfolio(path), self.show_portfolio)
         elif name.startswith("mining-"):
@@ -1367,6 +1375,101 @@ class Workbench:
                     row(label, "趋势 20 对照", fold["holdout"][regime]["trend20"])
         self.fill(self.dsl_table, rows)
 
+    def make_swap(self):
+        p = self.swap_tab
+        self.title(p, "永续合约离线研究", "线性 USDT 合约的下一开盘模拟；不连接券商。留空仅为人工演示。")
+        self.swap_manifest = tk.StringVar()
+        self.chooser(p, "合约数据清单 JSON", self.swap_manifest, ".json")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=6)
+        self.button(row, "训练筛选 / 固定留出", self.run_swap, side="left")
+        self.button(row, "复验本次结果", self.replay_swap, side="left", padx=8)
+        self.button(row, "CGK 学习训练回执（可选）", self.learn_swap, side="left", padx=8)
+        self.swap_info = tk.StringVar(value="先选清单或人工演示。")
+        ttk.Label(p, textvariable=self.swap_info, wraplength=950).pack(anchor="w", pady=6)
+        self.swap_table = self.table(
+            p,
+            {
+                "segment": "区间 / 成本",
+                "net": "净收益",
+                "dd": "回撤",
+                "fees": "手续费",
+                "funding": "资金费",
+                "turnover": "换手",
+                "fills": "模拟成交",
+            },
+            10,
+        )
+        self.swap_attribution = self.table(
+            p,
+            {
+                "asset": "标的（留出原成本）",
+                "gross": "已实现毛利",
+                "unreal": "未实现",
+                "fees": "费",
+                "funding": "资金费",
+                "net": "贡献净额",
+            },
+            4,
+        )
+
+    def run_swap(self):
+        manifest = Path(self.swap_manifest.get()).expanduser() if self.swap_manifest.get().strip() else None
+        self.start("离线合约研究", lambda: svc.swap_experiment(self.workspace, manifest), self.show_swap)
+
+    def replay_swap(self):
+        if not getattr(self, "swap_result", None):
+            self.status.set("先运行合约研究")
+            return
+        self.start("合约研究复验", lambda: svc.reopen_swap(self.swap_result["path"]), self.show_swap)
+
+    def learn_swap(self):
+        if not getattr(self, "swap_result", None):
+            self.status.set("先运行合约研究")
+            return
+        path = self.swap_result["path"]
+        self.start(
+            "CGK 合约训练门禁学习",
+            lambda: svc.swap_learning(path, path / "training.sqlite"),
+            lambda receipt: self.swap_info.set(
+                f"训练回执 {receipt['total_receipts']}/{receipt['expected']}；未学习留出，零模型 Token。"
+            ),
+        )
+
+    def show_swap(self, result):
+        self.swap_result = result
+        self.refresh_history()
+        self.tabs.select(self.swap_tab)
+        r = result["report"]
+        self.swap_info.set(
+            f"{r['source']} / {r['vintage']} · 训练选择 {r['selection']['factor']} "
+            f"({r['selection']['lookback']}) · 逐事件对账复验成功；留出仅探索，不证明盈利。"
+        )
+        rows = []
+        for label, runs in [(t["candidate"]["factor"] + " 训练", t["runs"]) for t in r["training"]] + [
+            ("固定留出", r["holdout"])
+        ]:
+            for x in runs:
+                rows.append(
+                    (
+                        f"{label} ×{x['stress']}",
+                        f"{Decimal(x['net_return']):.2%}",
+                        f"{Decimal(x['max_drawdown']):.2%}",
+                        f"{Decimal(x['fees']):.4f}",
+                        f"{Decimal(x['funding']):.4f}",
+                        f"{Decimal(x['turnover']):.2f}",
+                        x["fills"],
+                    )
+                )
+        self.fill(self.swap_table, rows)
+        self.fill(
+            self.swap_attribution,
+            [
+                (sym, *(f"{Decimal(a[k]):.4f}" for k in ("gross", "unrealized", "fees", "funding", "net")))
+                for sym, a in r["holdout"][0]["attribution"].items()
+            ],
+        )
+
     def make_portfolio(self):
         p = self.portfolio_tab
         self.title(
@@ -1965,6 +2068,11 @@ def main(argv=None):
             wait_for(lambda: app.composed_result["report"] is not None, app.run_composed_result)
             assert app.composed_result["verified"]
             assert app.composed_result["report"]["portfolio"]["results"]["base"]["ledger_reconciled_sessions"] == 120
+            wait_for(lambda: getattr(app, "swap_result", None) is not None, app.run_swap)
+            assert app.swap_result["verified"] and len(app.swap_table.get_children()) == 8
+            wait_for(lambda: "完成" in app.status.get(), app.replay_swap)
+            if args.with_cgk:
+                wait_for(lambda: "训练回执 3/3" in app.swap_info.get(), app.learn_swap)
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -2083,7 +2191,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay\n",
                     encoding="utf-8",
                 )
             return 0

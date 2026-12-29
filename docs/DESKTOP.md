@@ -19,7 +19,7 @@ Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/
 
 启动时自动查询 GitHub 的公开正式发行（每工作目录默认最多每天一次），标题区提示是否有新版本；也可点击「检查更新」手动刷新。在「帮助」可关闭自动检查、打开正式发行页面。比较严格的 `x.y.z`，忽略预发行/草稿、非官方链接；新版本可提示有无 Windows ZIP，仅打开正式发布页，**不会自动下载、安装或覆盖文件**。此前已收到的新版提示在重启后保留并标明待复查；联网失败不影响研究。
 
-若完全离线，请使用 `python -m evoquant.desktop --offline`，或启动前在软件中关闭自动检查。检查不需要 token，不上传行情、配置或账户数据。用户下载新 portable ZIP 后解压至新目录、保留原本工作目录，先核对 SHA-256。v0.5.0 使用与 v0.1.0 回放和学习相同的 engine_version 契约标签 0.1.0；软件版本另行显示为 0.5.0，不修改旧报告、学习投票或数据库。GitHub API 文档：[Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
+若完全离线，请使用 `python -m evoquant.desktop --offline`，或启动前在软件中关闭自动检查。检查不需要 token，不上传行情、配置或账户数据。用户下载新 portable ZIP 后解压至新目录、保留原本工作目录，先核对 SHA-256。v0.6.0 使用与 v0.1.0 回放和学习相同的 engine_version 契约标签 0.1.0；软件版本另行显示为 0.6.0，不修改旧报告、学习投票或数据库。GitHub API 文档：[Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
 
 ## 使用
 
@@ -40,3 +40,5 @@ Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/
 运行需有图形显示；无显示的 Linux 仅可运行核心与桌面服务测试。
 
 暂无实时行情、交易连接、日内/K线 OHLC、公司行为、期货、多标的投资组合或真实市场盈利验证。用户提供的规则与数据需独立核实；图表展示的是模拟净值，不是收益承诺。
+
+「12 合约研究」提供 USDT 线性合约离线清单、人工演示、训练/固定留出和成本压力对比、标的归因、复验及可选 CGK 训练回执。详见 [合约研究](DERIVATIVES.md)。

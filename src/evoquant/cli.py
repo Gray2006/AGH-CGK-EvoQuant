@@ -262,10 +262,36 @@ def main(argv: list[str] | None = None) -> int:
             cp.add_argument("--bundle", type=Path, required=True)
             if action != "portfolio-compose-status":
                 cp.add_argument("--commitment", required=True)
+    for action in ("swap-demo", "swap-research", "verify-swap", "swap-learn"):
+        swap = actions.add_parser(action, help="offline linear contracts, no broker")
+        if action != "swap-demo":
+            swap.add_argument("--manifest", type=Path, required=True)
+        if action in {"swap-demo", "swap-research"}:
+            swap.add_argument("--out", type=Path, required=True)
+        else:
+            swap.add_argument("--report", type=Path, required=True)
+        if action == "swap-learn":
+            swap.add_argument("--db", type=Path, required=True)
+            swap.add_argument("--budget", type=int, default=3)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {
+        if args.action in {"swap-demo", "swap-research", "verify-swap", "swap-learn"}:
+            from .derivatives import demo, run_file, verify_file
+
+            if args.action == "swap-demo":
+                demo(args.out)
+                result = {"status": "CREATED_ARTIFICIAL_SWAP_FIXTURE", "manifest": str(args.out)}
+            elif args.action == "swap-research":
+                report = run_file(args.manifest, args.out)
+                result = {"status": "OFFLINE_RESEARCH", "selection": report["selection"], "report": str(args.out)}
+            elif args.action == "verify-swap":
+                result = verify_file(args.manifest, args.report)
+            else:
+                from .derivatives_learning import learn
+
+                result = learn(args.manifest, args.report, args.db, args.budget)
+        elif args.action in {
             "portfolio-compose-demo",
             "portfolio-compose",
             "portfolio-compose-run",

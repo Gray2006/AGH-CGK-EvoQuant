@@ -831,3 +831,36 @@ def reopen_committed_external(path: Path, *, evaluate=False) -> dict:
     if receipt is not None and not verify_commitment(db, path / "manifest.json", key, sealed_training=trained):
         raise ValueError("首次结果复验失败")
     return {"path": path, "commitment": c, "receipt": receipt, "verified": True}
+
+
+def swap_experiment(workspace: Path, manifest: Path | None):
+    from .strategy_research import read_object
+
+    out = new_run(workspace, "swap-research")
+    out.mkdir()
+    target = out / "manifest.json"
+    if manifest is None:
+        invoke("swap-demo", "--out", target)
+    else:
+        target.write_bytes(encoded(read_object(manifest, 8 * 1024 * 1024)))
+    invoke("swap-research", "--manifest", target, "--out", out / "report.json")
+    return reopen_swap(out)
+
+
+def reopen_swap(path: Path):
+    invoke("verify-swap", "--manifest", path / "manifest.json", "--report", path / "report.json")
+    return {"path": path, "report": read_json(path / "report.json"), "verified": True}
+
+
+def swap_learning(path: Path, db: Path, *, budget=3):
+    return invoke(
+        "swap-learn",
+        "--manifest",
+        path / "manifest.json",
+        "--report",
+        path / "report.json",
+        "--db",
+        db,
+        "--budget",
+        budget,
+    )

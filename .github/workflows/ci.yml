@@ -37,6 +37,9 @@ jobs:
       - run: python -m evoquant verify-market-walkforward runs/market-rolling.json --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv
       - run: python -m evoquant transfer-demo --out runs/transfer-demo
       - run: python -m evoquant verify-transfer runs/transfer-demo/report.json --manifest runs/transfer-demo/study.json
+      - run: python -m evoquant swap-demo --out runs/swap-input.json
+      - run: python -m evoquant swap-research --manifest runs/swap-input.json --out runs/swap-report.json
+      - run: python -m evoquant verify-swap --manifest runs/swap-input.json --report runs/swap-report.json
   cgk:
     runs-on: ubuntu-latest
     steps:
@@ -84,6 +87,9 @@ jobs:
             "$venv/bin/python" -m evoquant replay "$venv/run/manifest.json"
             "$venv/bin/python" -m evoquant market-demo --out "$venv/markets" --sessions 240
             "$venv/bin/python" -m evoquant verify-market "$venv/markets/HK_EQUITY/report.json" --profile "$venv/markets/HK_EQUITY/profile.json" --csv "$venv/markets/HK_EQUITY/market.csv"
+            "$venv/bin/python" -m evoquant swap-demo --out "$venv/swap-input.json"
+            "$venv/bin/python" -m evoquant swap-research --manifest "$venv/swap-input.json" --out "$venv/swap-report.json"
+            "$venv/bin/python" -m evoquant verify-swap --manifest "$venv/swap-input.json" --report "$venv/swap-report.json"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -124,7 +130,7 @@ jobs:
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/update-live.txt)) { throw "Frozen update probe failed" }
           Get-Content receipts/update-live.txt
       - name: Verify the original published v0.2.1 updater
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release v0.5.0]')
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release v0.6.0]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -165,9 +171,9 @@ jobs:
           path: receipts/*.txt
           if-no-files-found: ignore
 
-  release-v050:
+  release-v060:
     # One explicitly authorized release; never runs on ordinary commits, tags, or PRs.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.5.0]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.6.0]')
     needs: [offline, cgk, package, desktop-windows]
     runs-on: ubuntu-latest
     permissions:
@@ -189,43 +195,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.5.0"
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.6.0"
           mkdir -p release/verified
-          cp release/python/agh_cgk_evoquant-0.5.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.5.0.tar.gz release/verified/
-          cp release/windows/dist/EvoQuant-0.5.0-windows-x64.zip release/verified/
+          cp release/python/agh_cgk_evoquant-0.6.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.6.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.6.0-windows-x64.zip release/verified/
           (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
           python - <<'PYTHON'
           from zipfile import ZipFile
           from pathlib import Path
-          with ZipFile("release/verified/EvoQuant-0.5.0-windows-x64.zip") as archive:
+          with ZipFile("release/verified/EvoQuant-0.6.0-windows-x64.zip") as archive:
               assert archive.testzip() is None
               assert "检查更新" in archive.read("EvoQuant/Studio.html").decode("utf-8")
               assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
               for name in ("source.txt", "frozen.txt"):
                   assert b"GUI PASS:" in archive.read("EvoQuant/" + name)
                   assert b"/updates/interactive-chart" in archive.read("EvoQuant/" + name)
-                  assert b"/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result" in archive.read("EvoQuant/" + name)
+                  assert b"/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay" in archive.read("EvoQuant/" + name)
               assert b"Public release probe:" in archive.read("EvoQuant/update-live.txt")
               assert b"Public release probe: available" in archive.read("EvoQuant/original-v021-update.txt")
           assert len(list(Path("release/verified").iterdir())) == 3
           PYTHON
           (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
-          cp docs/releases/v0.5.0.md release/notes.md
+          cp docs/releases/v0.6.0.md release/notes.md
           printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
-      - name: Publish only the validated exact v0.5.0 commit
+      - name: Publish only the validated exact v0.6.0 commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -z "$(git ls-remote --tags origin refs/tags/v0.5.0)"
-          if gh release view v0.5.0 >/dev/null 2>&1; then
+          test -z "$(git ls-remote --tags origin refs/tags/v0.6.0)"
+          if gh release view v0.6.0 >/dev/null 2>&1; then
             echo "Existing release; refusing to overwrite"; exit 1
           fi
-          gh release create v0.5.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.5.0" --notes-file release/notes.md
+          gh release create v0.6.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.6.0" --notes-file release/notes.md
           mkdir release/redownload
-          gh release download v0.5.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          gh release download v0.6.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
           (cd release/redownload && sha256sum -c SHA256SUMS.txt)
           cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
-          gh release edit v0.5.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh release edit v0.6.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.6.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets

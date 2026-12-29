@@ -158,7 +158,7 @@ def fetch_okx(instrument: str) -> tuple[Quote, int]:
     """One bounded GET, fixed public endpoint. Return provider time plus measured RTT."""
     _key("okx", "CRYPTO_SPOT", instrument)
     url = OKX_ENDPOINT + "?" + urlencode({"instId": instrument})
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "EvoQuant-Research/0.5.0"})
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "EvoQuant-Research/0.6.0"})
     start = time.monotonic_ns()
     try:
         with build_opener(_NoRedirect()).open(request, timeout=10) as response:
