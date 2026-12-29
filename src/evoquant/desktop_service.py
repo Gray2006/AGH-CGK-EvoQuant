@@ -235,3 +235,99 @@ def export_fills(run: Path, destination: Path) -> int:
                 }
             )
     return len(rows)
+
+
+def strategy_experiment(
+    workspace: Path,
+    csv: Path | None,
+    profile: Path | None,
+    expression: str,
+    parameters_json: str,
+    config: Config,
+    *,
+    study: bool = False,
+    train: int = 100,
+    test: int = 60,
+    gap: int = 1,
+) -> dict:
+    """Freeze local source and exact spec, then compute through CLI and independently replay."""
+    from .strategy_dsl import MAX_EXPRESSION, SCHEMA, ExpressionStrategy
+    from .strategy_research import GRID_SCHEMA, candidates, read_object
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    if len(expression) > MAX_EXPRESSION or len(parameters_json) > 4096:
+        raise ValueError("表达式或参数超过长度限制")
+
+    def unique(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("重复参数名称")
+            obj[k] = v
+        return obj
+
+    try:
+        params = json.loads(parameters_json, object_pairs_hook=unique)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("参数必须是合法 JSON 对象") from exc
+    spec = {"schema": GRID_SCHEMA if study else SCHEMA, "expression": expression, "parameters": params}
+    if study:
+        spec, _ = candidates(spec)
+    else:
+        spec = ExpressionStrategy.from_spec(spec).spec()
+    config.values()
+    data = load_market(csv, load_profile(profile)) if profile else load(csv) if csv else None
+    out = new_run(workspace, "strategy")
+    out.mkdir()
+    with (out / "spec.json").open("xb") as f:
+        f.write(encoded(spec))
+    args = []
+    if profile:
+        (out / "market.csv").write_bytes(data.snapshot.raw)
+        (out / "profile.json").write_bytes(encoded(data.profile.__dict__))
+        args += ["--csv", out / "market.csv", "--profile", out / "profile.json"]
+    elif csv:
+        (out / "market.csv").write_bytes(data.raw)
+        args += ["--csv", out / "market.csv"]
+    action = "strategy-study" if study else "strategy-backtest"
+    options = [action, "--grid" if study else "--spec", out / "spec.json", "--out", out / "report.json", *args]
+    for field in Config.__dataclass_fields__:
+        if profile and field in {"fee_fixed", "fee_bps"}:
+            continue
+        options.extend(["--" + field.replace("_", "-"), getattr(config, field)])
+    if study:
+        options.extend(["--min-train", train, "--test-size", test, "--gap", gap])
+    invoke(*options)
+    invoke("verify-strategy", out / "report.json", *args)
+    result = read_object(out / "report.json", 64 * 1024 * 1024)
+    return {"path": out, "report": result, "verified": True}
+
+
+def reopen_strategy(path: Path) -> dict:
+    from .strategy_research import REPORT_LIMIT, RUN_SCHEMA, STUDY_SCHEMA, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择本地策略研究目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    source = report.get("source")
+    if source == "market_profile":
+        inputs = ["--csv", path / "market.csv", "--profile", path / "profile.json"]
+    elif source == "user_csv":
+        inputs = ["--csv", path / "market.csv"]
+    elif source == "synthetic":
+        inputs = []
+    else:
+        raise ValueError("未知策略数据来源")
+    spec = read_object(path / "spec.json")
+    expected = (
+        report["strategy"]["spec"]
+        if report["schema"] == RUN_SCHEMA
+        else report["grid"]
+        if report["schema"] == STUDY_SCHEMA
+        else None
+    )
+    if spec != expected:
+        raise ValueError("策略原始配置与报告不一致")
+    invoke("verify-strategy", path / "report.json", *inputs)
+    return {"path": path, "report": report, "verified": True}

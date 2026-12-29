@@ -112,3 +112,25 @@ def test_export_verified_fills_no_overwrite(tmp_path):
     with pytest.raises(ValueError):
         svc.export_fills(run["path"], tmp_path / "invalid.csv")
     assert not (tmp_path / "invalid.csv").exists()
+
+
+def test_desktop_expression_study_freezes_inputs_and_replays(tmp_path):
+    source = tmp_path / "source.csv"
+    source.write_bytes(synthetic().raw)
+    expression = "close > sma(p_period) and momentum(5) > 0"
+    report = svc.strategy_experiment(tmp_path / "runs", source, None, expression, '{"p_period":10}', Config())
+    assert report["verified"] and report["report"]["strategy"]["warmup_closes"] == 10
+    assert svc.reopen_strategy(report["path"]) == report
+    study = svc.strategy_experiment(
+        tmp_path / "runs", source, None, expression, '{"p_period":[5,10,20]}', Config(), study=True
+    )
+    assert study["verified"] and len(study["report"]["folds"]) == 2
+    source.write_text("changed")
+    assert svc.reopen_strategy(study["path"]) == study
+    (study["path"] / "spec.json").write_text("{}")
+    with pytest.raises(ValueError, match="配置"):
+        svc.reopen_strategy(study["path"])
+    with pytest.raises(ValueError):
+        svc.strategy_experiment(tmp_path, None, None, "__import__('os')", "{}", Config())
+    with pytest.raises(ValueError, match="重复"):
+        svc.strategy_experiment(tmp_path, None, None, expression, '{"p_period":5,"p_period":10}', Config())

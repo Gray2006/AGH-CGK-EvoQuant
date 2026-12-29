@@ -150,10 +150,79 @@ def main(argv: list[str] | None = None) -> int:
     live_import.add_argument("--db", type=Path, required=True)
     live_import.add_argument("--input", type=Path, required=True)
     live_import.add_argument("--create", action="store_true")
+    for action, spec_name in (("strategy-backtest", "--spec"), ("strategy-study", "--grid")):
+        strategy_parser = actions.add_parser(action, help="bounded causal expression research; simulated only")
+        strategy_parser.add_argument(spec_name, type=Path, required=True)
+        strategy_parser.add_argument("--csv", type=Path)
+        strategy_parser.add_argument("--profile", type=Path)
+        strategy_parser.add_argument("--out", type=Path, required=True)
+        for field in Config.__dataclass_fields__:
+            strategy_parser.add_argument("--" + field.replace("_", "-"), default=getattr(Config(), field))
+        if action == "strategy-study":
+            strategy_parser.add_argument("--min-train", type=int, default=80)
+            strategy_parser.add_argument("--test-size", type=int, default=60)
+            strategy_parser.add_argument("--gap", type=int, default=1)
+    strategy_check = actions.add_parser("verify-strategy", help="recompute an exact expression research report")
+    strategy_check.add_argument("report", type=Path)
+    strategy_check.add_argument("--csv", type=Path)
+    strategy_check.add_argument("--profile", type=Path)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"live-init", "live-poll", "live-status", "live-import"}:
+        if args.action in {"strategy-backtest", "strategy-study", "verify-strategy"}:
+            from dataclasses import replace
+
+            from .market import load_market, load_profile
+            from .strategy_dsl import ExpressionStrategy
+            from .strategy_research import (
+                REPORT_LIMIT,
+                expression_report,
+                expression_study,
+                read_object,
+                verify_expression,
+                write_report,
+            )
+
+            if args.profile and not args.csv:
+                raise ValueError("market profile needs matching local CSV")
+            market_data = load_market(args.csv, load_profile(args.profile)) if args.profile else None
+            snapshot = market_data.snapshot if market_data else load(args.csv) if args.csv else synthetic()
+            source = "market_profile" if market_data else "user_csv" if args.csv else "synthetic"
+            if args.action == "verify-strategy":
+                report = read_object(args.report, REPORT_LIMIT)
+                if report.get("source") != source or not verify_expression(snapshot, report, market_data):
+                    raise ValueError("strategy report recomputation differs")
+                result = {"status": "VERIFIED", "schema": report["schema"], "input_sha256": snapshot.sha256}
+            else:
+                config = Config(**{name: getattr(args, name) for name in Config.__dataclass_fields__})
+                if market_data:
+                    if args.fee_fixed != Config().fee_fixed or args.fee_bps != Config().fee_bps:
+                        raise ValueError("market fees come from the declared profile, not manual overrides")
+                    config = replace(config, fee_fixed=market_data.profile.fixed_fee, fee_bps="0")
+                if args.action == "strategy-backtest":
+                    report = expression_report(
+                        snapshot,
+                        ExpressionStrategy.from_spec(read_object(args.spec)),
+                        config,
+                        source=source,
+                        market=market_data,
+                    )
+                else:
+                    report = expression_study(
+                        snapshot,
+                        read_object(args.grid),
+                        config,
+                        source=source,
+                        market=market_data,
+                        min_train=args.min_train,
+                        test_size=args.test_size,
+                        gap=args.gap,
+                    )
+                write_report(args.out, report)
+                result = {"status": "SIMULATED", "schema": report["schema"], "report": str(args.out)}
+                if "research_status" in report:
+                    result["research_status"] = report["research_status"]
+        elif args.action in {"live-init", "live-poll", "live-status", "live-import"}:
             import math
             import time
 

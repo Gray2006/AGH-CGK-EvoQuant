@@ -1,0 +1,5 @@
+{
+  "schema": "evoquant.expression-grid/1",
+  "expression": "close > sma(p_period) and momentum(5) > 0",
+  "parameters": {"p_period": [5, 10, 20, 40]}
+}

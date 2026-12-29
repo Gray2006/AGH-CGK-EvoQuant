@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 from .data import Snapshot, number
+
+if TYPE_CHECKING:
+    from .strategy_dsl import ExpressionStrategy
 
 D = Decimal
 CENT = D("0.01")
@@ -132,7 +136,7 @@ def _floor(value: Decimal) -> int:
 def run(
     snapshot: Snapshot,
     config: Config = Config(),
-    strategy: Strategy = Strategy(),
+    strategy: Strategy | ExpressionStrategy = Strategy(),
     *,
     execution: ExecutionPolicy | None = None,
 ) -> dict:

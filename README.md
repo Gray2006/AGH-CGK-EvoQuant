@@ -253,3 +253,7 @@ python -m evoquant verify-market runs/aapl/report.json --profile "$SNAP/profile.
 ### 独立日历复核（四市场通用）
 
 在 `verify-history "$SNAP"` 后添加 `--calendar sessions.csv`。提供相同标的、相同区间的独立交易日表，列头为 `market,instrument,currency,date,open_at,close_at`。每个交易日一行，按日期递增，含停牌记录，不含休市日。时间按 UTC 秒填写，提前收市使用实际时间。逐行核对失败时返回非零退出码，成功时输出日历 SHA-256 和快照 ID。未提供日历时仅复核快照自身。
+
+## 安全策略表达式与参数研究（开发候选）
+
+新增白名单表达式、SMA/EMA/动量/RSI/波动率及滞后指标，所有指标全预热后才生成目标，下一开盘由原确定性引擎执行。参数网格只在训练前缀选参，独立样本外和双倍成本复验，零成交或风控失败不能入选。支持桌面「10 策略工坊」和命令行，报告可完整重放。既有正式版报告契约不变。详见[策略工坊与验证边界](docs/STRATEGY_DSL.md)。

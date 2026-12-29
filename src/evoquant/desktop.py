@@ -109,6 +109,7 @@ class Workbench:
         self.paper_tab = self.page("07  模拟账户")
         self.history_paper_tab = self.page("08  历史模拟")
         self.live_tab = self.page("09  实时行情")
+        self.strategy_tab = self.page("10  策略工坊")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -119,6 +120,7 @@ class Workbench:
         self.make_paper()
         self.make_history_paper()
         self.make_live()
+        self.make_strategy()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -601,8 +603,19 @@ class Workbench:
 
     def refresh_history(self):
         rows = []
-        for pattern, kind in (("backtest-*", "策略回测"), ("rolling-*", "滚动研究"), ("transfer-*", "跨市场")):
-            rows.extend((p.name, kind) for p in self.workspace.glob(pattern) if p.is_dir() and not p.is_symlink())
+        for pattern, kind in (
+            ("backtest-*", "策略回测"),
+            ("rolling-*", "滚动研究"),
+            ("transfer-*", "跨市场"),
+            ("strategy-*", "表达式研究"),
+        ):
+            rows.extend(
+                (p.name, kind)
+                for p in self.workspace.glob(pattern)
+                if p.is_dir()
+                and not p.is_symlink()
+                and (not pattern.startswith("strategy-") or (p / "report.json").is_file())
+            )
         self.fill(self.history_table, sorted(rows))
 
     def open_history(self):
@@ -614,6 +627,8 @@ class Workbench:
         path = self.workspace / name
         if name.startswith("rolling-"):
             self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("strategy-"):
+            self.start("表达式研究重放", lambda: svc.reopen_strategy(path), self.show_strategy)
         elif name.startswith("transfer-"):
             self.start("跨市场研究重放", lambda: svc.reopen_transfer(path), self.history_transfer)
         else:
@@ -979,6 +994,110 @@ class Workbench:
         ]
         self.fill(self.live_table, rows)
 
+    def make_strategy(self):
+        p = self.strategy_tab
+        self.title(
+            p,
+            "安全策略工坊",
+            "白名单表达式：只读已完成收盘，指标全预热后才生成信号，下一开盘模拟。参数研究仅在训练区选参。",
+        )
+        self.dsl_expression = tk.StringVar(value="close > sma(p_period) and momentum(5) > 0")
+        self.dsl_params = tk.StringVar(value='{"p_period":10}')
+        self.dsl_grid = tk.StringVar(value='{"p_period":[5,10,20]}')
+        self.dsl_info = tk.StringVar(value="使用 01 页行情、02 页风控、03 页训练/测试窗口；默认人工数据示例。")
+        self.dsl_result = None
+        for label, variable in (
+            ("策略表达式", self.dsl_expression),
+            ("单次参数 JSON", self.dsl_params),
+            ("候选网格 JSON", self.dsl_grid),
+        ):
+            row = ttk.Frame(p)
+            row.pack(fill="x", pady=4)
+            ttk.Label(row, text=label, width=19).pack(side="left")
+            ttk.Entry(row, textvariable=variable).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Label(
+            p,
+            text="支持 close、sma / ema / momentum / rsi / volatility / lag；比较、and / or / not。禁止任意代码、未来数据。",
+            wraplength=950,
+            style="Muted.TLabel",
+        ).pack(anchor="w", pady=6)
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=4)
+        self.button(row, "表达式回测并复验", self.run_strategy, side="left")
+        self.button(row, "训练选参与双成本样本外复验", lambda: self.run_strategy(study=True), side="left", padx=8)
+        ttk.Label(p, textvariable=self.dsl_info, wraplength=950).pack(anchor="w", pady=8)
+        self.dsl_table = self.table(
+            p,
+            {
+                "name": "样本 / 情景",
+                "strategy": "策略",
+                "return": "模拟收益率",
+                "drawdown": "回撤",
+                "fills": "成交笔数",
+                "risk": "风控停止",
+            },
+            12,
+        )
+        self.dsl_table.column("name", width=170)
+        self.dsl_table.column("strategy", width=170)
+
+    def run_strategy(self, *, study=False):
+        try:
+            csv, profile = self.source()
+            config = Config(**{key: var.get() for key, var in self.params.items()})
+            train, test, gap = (int(x.get()) for x in (self.train, self.test, self.gap))
+            expression = self.dsl_expression.get()
+            params = self.dsl_grid.get() if study else self.dsl_params.get()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "策略表达式研究",
+            lambda: svc.strategy_experiment(
+                self.workspace, csv, profile, expression, params, config, study=study, train=train, test=test, gap=gap
+            ),
+            self.show_strategy,
+        )
+
+    def show_strategy(self, result):
+        self.dsl_result = result
+        self.refresh_history()
+        self.tabs.select(self.strategy_tab)
+        report = result["report"]
+        rows = []
+
+        def row(label, name, metrics):
+            rows.append(
+                (
+                    label,
+                    name,
+                    pct(metrics["net_return"]),
+                    pct(metrics["max_drawdown"]),
+                    metrics["fills"],
+                    "是" if metrics["risk_stopped"] else "否",
+                )
+            )
+
+        if report["schema"] == "evoquant.expression-run/1":
+            metadata = report["strategy"]
+            self.dsl_info.set(
+                f"复验通过 · 指标预热 {metadata['warmup_closes']} 个收盘 · 仅模拟 · 零额外模型\n{result['path']}"
+            )
+            row("整个样本", "表达式", report["result"]["metrics"])
+            for name, metrics in report["comparators"].items():
+                row("整个样本", name, metrics)
+        else:
+            self.dsl_info.set(
+                f"复验通过 · {len(report['folds'])} 折 · {report['training_trials']} 次训练 / 成本试验；无合格候选保持现金。\n{result['path']}"
+            )
+            for i, fold in enumerate(report["folds"], 1):
+                for regime in ("base", "double_cost"):
+                    label = f"折 {i} · {'双倍成本' if regime == 'double_cost' else '基准成本'}"
+                    selected = fold["selected_candidate"]
+                    row(label, selected[:10] if selected else "现金（未选中）", fold["holdout"][regime]["candidate"])
+                    row(label, "趋势 20 对照", fold["holdout"][regime]["trend20"])
+        self.fill(self.dsl_table, rows)
+
     def make_help(self):
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
@@ -1211,6 +1330,16 @@ def main(argv=None):
                 assert len(checks) == 2
             wait_for(lambda: len(app.data_table.get_children()) == 200, app.preview)
             wait_for(lambda: app.backtest and len(app.metrics_table.get_children()) == 4, app.run_backtest)
+            # Real native workbench callbacks exercise expression simulation and training-only grid selection.
+            app.csv.set("")
+            app.profile.set("")
+            wait_for(lambda: app.dsl_result and len(app.dsl_table.get_children()) == 4, app.run_strategy)
+            assert app.dsl_result["verified"] and app.dsl_result["report"]["strategy"]["warmup_closes"] == 10
+            wait_for(
+                lambda: app.dsl_result["report"]["schema"] == "evoquant.expression-study/1",
+                lambda: app.run_strategy(study=True),
+            )
+            assert app.dsl_result["verified"] and len(app.dsl_result["report"]["folds"]) == 2
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -1329,7 +1458,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay\n",
                     encoding="utf-8",
                 )
             return 0
