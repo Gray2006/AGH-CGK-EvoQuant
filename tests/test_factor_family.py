@@ -226,3 +226,49 @@ def test_training_identity_binds_market_session_limits():
     assert training_scope(snap, cfg, market, default_catalog(), "market_profile") == training_scope(
         snap, cfg, changed, default_catalog(), "market_profile"
     )
+
+
+def test_training_quality_market_calendar_and_flat_quotes():
+    from evoquant.daily_quality import daily_quality
+
+    bars = synthetic().bars[:6]
+    assert not daily_quality(bars, "CN_A")["issues"]
+    assert "missing_daily_bar" in daily_quality(bars, "CRYPTO_SPOT")["issues"]
+    repeated = [replace(bars[0], day=b.day) for b in bars]
+    assert not daily_quality(repeated[:4], None)["issues"]
+    assert daily_quality(repeated, None)["issues"] == {"repeated_quotes": str(bars[4].day)}
+    halted = [replace(b, tradable=False, volume=0, close=b.open) for b in repeated]
+    assert set(daily_quality(halted, None)["issues"]) == {"no_tradable_sessions"}
+    first = replace(bars[0], close=bars[0].open * 2)
+    assert "intraday_discontinuity" in daily_quality([first], None)["issues"]
+
+
+def test_training_quality_isolates_bad_fold_and_preserves_budget(tmp_path):
+    pytest.importorskip("agh_cgk")
+    from evoquant.data import parse
+    from evoquant.factor_learning import learn_family_training
+    from evoquant.studio2_tools import visible_result
+
+    def study(index, db):
+        rows = synthetic().raw.decode().splitlines()
+        for i in range(index, index + 5):
+            rows[i + 1] = rows[i + 1].split(",")[0] + ",100,100,100000,1"
+        snap = parse(("\n".join(rows) + "\n").encode())
+        report = expression_study(snap, default_catalog(), robust=True, family=True)
+        return learn_family_training(snap, report, db, budget=20)
+
+    db = tmp_path / "study.sqlite"
+    result = study(120, db)
+    assert result["quality_blocked_folds"] == 1
+    assert result["new_training_receipts"] == 9 and result["remaining_budget"] == 11
+    good, blocked = result["records"]
+    assert good["complete"] and sum(good["training_failures"].values()) <= 9
+    assert blocked["training_failures"] is None and not result["complete"]
+    rows = visible_result({"verified": True, "report": result})["rows"]
+    assert rows[1]["学习"] == "已跳过" and "连续重复行情" in rows[1]["行情检查"]
+    assert study(120, db)["new_training_receipts"] == 0
+    future = study(210, db)
+    assert future["complete"] and future["new_training_receipts"] == 9
+    empty = tmp_path / "blocked.sqlite"
+    assert study(10, empty)["remaining_budget"] == 20
+    assert not empty.exists()

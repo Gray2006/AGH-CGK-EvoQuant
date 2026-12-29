@@ -7,14 +7,35 @@ or executable strategy code. Learning cannot change selection or deploy.
 
 import sqlite3
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 
+from .daily_quality import daily_quality
 from .factor_family import FAMILY_SCHEMA
 from .strategy_research import verify_expression
 
 GOAL = "factor-training-screen"
 STRATEGY = "factor-training-gate-v1"
 MAX_BUDGET = 128
+
+
+def training_failures(trials):
+    """One primary reason per rejected candidate, using both training cost scenarios."""
+    counts = {"no_fills": 0, "risk_stop": 0, "base_loss": 0, "stress_loss": 0}
+    for trial in trials:
+        if trial["eligible"]:
+            continue
+        pair = trial["base"], trial["double_cost"]
+        if any(m["risk_stopped"] for m in pair):
+            reason = "risk_stop"
+        elif any(not m["fills"] for m in pair):
+            reason = "no_fills"
+        elif Decimal(pair[0]["net_return"]) < 0:
+            reason = "base_loss"
+        else:
+            reason = "stress_loss"
+        counts[reason] += 1
+    return counts
 
 
 def learn_family_training(snapshot, report, db_path: Path, *, market=None, budget: int = 32) -> dict:
@@ -34,13 +55,30 @@ def learn_family_training(snapshot, report, db_path: Path, *, market=None, budge
         raise ValueError("family learning journal must be a regular local SQLite file")
     if budget == 0 and not db_path.is_file():
         raise ValueError("a zero-budget audit needs an existing journal")
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    ledger = TaskLedger(db_path)
+    ledger = None
+    blocked = 0
     remaining = budget
     records = []
     for fold in report["folds"]:
         scope = fold["training_scope_sha256"]
         evidence = fold["training_evidence_sha256"]
+        quality = daily_quality(snapshot.bars[: fold["train_end"]], market.profile.market if market else None)
+        if quality["issues"]:
+            blocked += 1
+            records.append(
+                {
+                    "training_scope_sha256": scope,
+                    "training_evidence_sha256": evidence,
+                    "quality": quality,
+                    "training_failures": None,
+                    "new_training_receipts": 0,
+                    "complete": False,
+                }
+            )
+            continue
+        if ledger is None:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            ledger = TaskLedger(db_path)
         project = "evoquant:factor:" + scope
         fact = Fact("factor_training", "evidence_sha256", evidence, "replayed-local-training", 0)
         existing = ledger.recall(project, fact.subject, fact.relation, as_of=0)
@@ -88,6 +126,8 @@ def learn_family_training(snapshot, report, db_path: Path, *, market=None, budge
             {
                 "training_scope_sha256": scope,
                 "training_evidence_sha256": evidence,
+                "quality": quality,
+                "training_failures": training_failures(fold["training_trials"]),
                 "new_training_receipts": new,
                 "recorded_training_receipts": after,
                 "expected_training_receipts": len(expected),
@@ -100,6 +140,7 @@ def learn_family_training(snapshot, report, db_path: Path, *, market=None, budge
         "new_training_receipts": budget - remaining,
         "remaining_budget": remaining,
         "records": records,
+        "quality_blocked_folds": blocked,
         "complete": all(r["complete"] for r in records),
         "heldout_results_ingested": False,
         "selection_modified": False,

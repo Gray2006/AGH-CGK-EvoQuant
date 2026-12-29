@@ -3,6 +3,7 @@ import io
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,7 +18,7 @@ from evoquant.paper import PaperJournal, _digest
 CUTOFF = "2024-01-01T00:00:00Z"
 
 
-def snapshot(tmp_path, market="US_EQUITY", *, changed=False, declared=False):
+def snapshot(tmp_path, market="US_EQUITY", *, changed=False, declared=False, delayed=False):
     profile, raw = mechanism_fixtures(60)[market]
     if declared:
         profile = replace(profile, source_kind="user_declared")
@@ -37,6 +38,9 @@ def snapshot(tmp_path, market="US_EQUITY", *, changed=False, declared=False):
                 row["close"] = str(Decimal(row["close"]) * 2)
             prices = [Decimal(row[k]) for k in ("open", "close")]
             row.update(high=max(prices), low=min(prices), available_at=row["close_at"])
+            if delayed and i == 40:
+                later = datetime.fromisoformat(row["close_at"]) + timedelta(minutes=7)
+                row["available_at"] = later.strftime("%Y-%m-%dT%H:%M:%SZ")
             writer.writerow(row)
             calendar_writer.writerow([row[k] for k in FIELDS[:6]])
     folder = import_history(CSVSource("synthetic-history-fixture", source), profile, CUTOFF, tmp_path / "cache")
@@ -237,3 +241,20 @@ def test_signal_receipt_uses_declared_delayed_availability(tmp_path):
             assert day["signal_available_at"] == rows[i - 1]["available_at"]
             assert day["signal_available_at"] != rows[i - 1]["close_at"]
             assert day["signal_available_at"] < day["opening_at"]
+
+
+def test_quality_only_observes_completed_sessions(tmp_path):
+    from evoquant.studio2_tools import visible_result
+
+    folder, calendar, config = snapshot(tmp_path, changed=True, delayed=True)
+    db = tmp_path / "progress.sqlite"
+    args = {"calendar": calendar, "config": config}
+    partial = run_history(folder, db, create=True, max_sessions=40, **args)
+    assert partial["observed_quality"]["max_declared_lag_seconds"] == 0
+    assert not partial["observed_quality"]["issues"]
+    assert partial["observed_quality"]["through"] == partial["last_session"]["date"]
+    later = run_history(folder, db, max_sessions=20, **args)
+    assert later["observed_quality"]["issues"]
+    assert later["observed_quality"]["max_declared_lag_seconds"] == 420
+    assert "价格跳变" in visible_result(later)["rows"][0]["行情提示"]
+    assert run_history(folder, db, max_sessions=0, **args)["observed_quality"] == later["observed_quality"]

@@ -185,7 +185,7 @@ add(
     "learn-family",
     "CGK 学习已复验策略族",
     "strategy",
-    "原学习仅本地训练回执；人工诊断分支细化为无成交、风险停、负收益的固定证据，零大模型调用。",
+    "按训练窗检查行情。可疑窗口跳过学习并保留预算。人工诊断分支细化为无成交、风险停、负收益的固定证据，零大模型调用。",
     (
         runid("run", "策略族报告", ("strategy-",)),
         choice("learn_mode", "学习方式", ("原训练回执", "人工数据训练失败诊断"), "原训练回执"),
@@ -979,6 +979,17 @@ def verified_curve_series(value):
     return series
 
 
+def _quality_summary(q):
+    reasons = {
+        "missing_daily_bar": "加密日线断档",
+        "repeated_quotes": "连续重复行情",
+        "overnight_discontinuity": "隔夜价格跳变",
+        "intraday_discontinuity": "日内价格跳变",
+        "no_tradable_sessions": "无可交易日",
+    }
+    return "、".join(f"{reasons.get(k, k)} {day}" for k, day in q["issues"].items())
+
+
 def visible_result(value):
     """Bound DOM payload; all omitted values remain in existing engine artifacts."""
     truncated = False
@@ -1167,6 +1178,28 @@ def visible_result(value):
         ]
     elif isinstance(data, dict) and isinstance(data.get("tasks"), list):
         table = data["tasks"]
+    if isinstance(data, dict) and data.get("schema") == "evoquant.factor-learning/1" and "quality_blocked_folds" in data:
+        table = []
+        for record in data["records"]:
+            q = record["quality"]
+            issues = _quality_summary(q)
+            failures = record["training_failures"] or {}
+            table.append({
+                "训练截止": q["through"], "行情检查": issues or "未触发拦截",
+                "学习": "已跳过" if issues else "已完成" if record["complete"] else "待续",
+                "新增回执": record["new_training_receipts"], "无成交": failures.get("no_fills"),
+                "风险停机": failures.get("risk_stop"), "基础亏损": failures.get("base_loss"),
+                "压力亏损": failures.get("stress_loss"),
+            })
+    if isinstance(data, dict) and data.get("observed_quality"):
+        q = data["observed_quality"]
+        table = [{
+            "模拟截止": q["through"],
+            "行情提示": _quality_summary(q) or "未发现异常",
+            "可交易日": q["active_sessions"],
+            "最长日历间隔（天）": q["max_calendar_gap_days"],
+            "最大声明延迟（秒）": q["max_declared_lag_seconds"],
+        }]
     rows = project(table)
     if isinstance(value, dict):
         critical = {

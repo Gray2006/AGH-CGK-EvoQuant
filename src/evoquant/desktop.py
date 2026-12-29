@@ -1442,8 +1442,10 @@ class Workbench:
     def show_factor_learning(self, result):
         self.dsl_learning_result = result
         r = result["report"]
+        blocked = r.get("quality_blocked_folds", 0)
+        state = f"{blocked} 个训练窗需复核行情" if blocked else ("已完成" if r["complete"] else "可继续学习")
         self.dsl_info.set(
-            f"CGK 训练回执：新增 {r['new_training_receipts']} 条 · {'已完成' if r['complete'] else '可继续学习'} · 不摄入留出结果，不调用模型。\n{result['path']}"
+            f"CGK 训练回执：新增 {r['new_training_receipts']} 条 · {state} · 不摄入留出结果，不调用模型。\n{result['path']}"
         )
 
     def show_strategy(self, result):

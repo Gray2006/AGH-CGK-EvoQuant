@@ -9,6 +9,8 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 from . import ENGINE_CONTRACT_VERSION
+from .daily_quality import daily_quality
+from .data import Bar
 from .engine import Config, Strategy
 from .history import HISTORY_FIELDS, verify_history
 from .ledger import PaperLedger
@@ -63,6 +65,7 @@ class HistoryPlan:
     state_hashes: list[str]
     days: list[dict]
     market_run: dict
+    bars: tuple[Bar, ...]
 
 
 def prepare_history(
@@ -116,7 +119,7 @@ def prepare_history(
     groups, hashes, days = [], [], []
     for idx, (bar, curve) in enumerate(zip(data.snapshot.bars, result["curve"], strict=True)):
         day = str(bar.day)
-        open_at, _ = data.sessions[idx]
+        open_at, close_at = data.sessions[idx]
         group = [{"id": f"{day}:advance", "action": "advance"}]
         fill = by_day.get(day)
         order = orders.get(day)
@@ -179,6 +182,7 @@ def prepare_history(
                 "opening_at": open_at,
                 "signal_available_at": known_at,
                 "history_available_at": availability[day],
+                "declared_lag_seconds": int((_utc(availability[day]) - _utc(close_at)).total_seconds()),
                 "orders": int(order is not None),
                 "fills": int(fill is not None),
                 "order_reason": order["reason"] if order else None,
@@ -205,7 +209,7 @@ def prepare_history(
         "price_basis": profile.price_basis,
         "source_kind": profile.source_kind,
     }
-    return HistoryPlan(identity, _digest(identity), groups, hashes, days, report)
+    return HistoryPlan(identity, _digest(identity), groups, hashes, days, report, data.snapshot.bars)
 
 
 def run_history(
@@ -251,6 +255,14 @@ def run_history(
         "identity": plan.identity,
         **progress,
         "last_session": past[-1] if past else None,
+        "observed_quality": (
+            {
+                **daily_quality(plan.bars[:completed], plan.market_run["profile"]["market"]),
+                "max_declared_lag_seconds": max(d["declared_lag_seconds"] for d in past),
+            }
+            if past
+            else None
+        ),
         "reconciled_sessions": completed,
         "orders": sum(x["orders"] for x in past),
         "fills": sum(x["fills"] for x in past),
