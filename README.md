@@ -1,14 +1,14 @@
 <div align="center">
 
-# AGH-CGK-EvoQuant
+# <img src="assets/brand/project-icon.png" width="24" height="24" alt="" /> AGH-CGK-EvoQuant
 
 **让量化研究从一次回测，走向可复现、可验证的持续策略学习。**
 
 A lightweight, model-optional Python framework for quantitative research, verifiable strategy evolution, and offline market simulation.
 
-<sub>进化量化 · Research. Verify. Evolve.</sub>
+<sub>量化演化核心 · Research. Verify. Evolve.</sub>
 
-[![EvoQuant Research](https://img.shields.io/badge/EvoQuant-Offline%20Research-167D89)](docs/VALIDATION.md)
+[![EvoQuant Research](assets/brand/evoquant-badge.svg)](docs/VALIDATION.md)
 [![Latest release](https://img.shields.io/github/v/release/Gray2006/AGH-CGK-EvoQuant)](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 [![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)

@@ -112,7 +112,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content receipts/source.txt; exit $LASTEXITCODE }
           Get-Content receipts/source.txt
       - name: Build native Windows folder
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments packaging/desktop_entry.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments packaging/desktop_entry.py
       - name: Exercise the frozen executable
         run: |
           $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--self-test","--with-cgk","--workspace","runs/gui-frozen","--receipt","receipts/frozen.txt") -Wait -PassThru

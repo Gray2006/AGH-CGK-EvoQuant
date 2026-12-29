@@ -62,6 +62,10 @@ class Workbench:
         self.budget = tk.StringVar(value="2")
         self.status = tk.StringVar(value="就绪 · 所有计算在本机完成")
         root.title(f"AGH-CGK-EvoQuant  |  进化量化 · {__version__} 桌面工作台")
+        icon_dir = Path(__file__).with_name("assets")
+        self.brand_icon = tk.PhotoImage(master=root, file=str(icon_dir / "project-icon.png"))
+        self.header_icon = tk.PhotoImage(master=root, file=str(icon_dir / "header-icon.png"))
+        root.iconphoto(True, self.brand_icon)
         root.geometry("1280x820")
         root.minsize(1000, 690)
         root.configure(bg=BG)
@@ -87,6 +91,7 @@ class Workbench:
         style.map("TNotebook.Tab", background=[("selected", "#2a4653")], foreground=[("selected", ACCENT)])
         header = ttk.Frame(root, padding=(22, 16))
         header.pack(fill="x")
+        ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 8))
         ttk.Label(header, text="EVOQUANT", style="Head.TLabel").pack(side="left")
         ttk.Label(header, text="    RESEARCH / VERIFY / EVOLVE", style="Muted.TLabel").pack(side="left", pady=6)
         ttk.Label(header, text="●  本地模拟 · 无实盘通道", style="Accent.TLabel").pack(side="right")
@@ -810,6 +815,8 @@ def main(argv=None):
     )
     if args.self_test:
         try:
+            assert (app.brand_icon.width(), app.brand_icon.height()) == (256, 256)
+            assert (app.header_icon.width(), app.header_icon.height()) == (32, 32)
 
             def wait_for(check, action):
                 action()
