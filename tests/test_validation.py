@@ -160,6 +160,8 @@ def test_explicit_recompute_audit_detects_changed_numeric_metrics(tmp_path):
     assert a["status"] == r["status"] == "rollback"
     assert a["audited_existing_pairs"] == 10
     assert a["audit_backtests"] == 20
+    assert a["audit_screening_backtests"] == 8
+    assert a["audit_total_backtests"] == 28
     assert a["new_backtests"] == 0
     assert a["candidate_for_external_review"] is None
     with sqlite3.connect(db) as con:
@@ -189,3 +191,48 @@ def test_resume_after_real_monitor_receipt_before_host_return(tmp_path, monkeypa
     assert r["monitor_votes"] == 2
     assert r["new_window_pairs"] == 1
     assert r["status"] == "rollback"
+
+
+def test_validation_never_implicitly_finishes_interrupted_training_holdout(tmp_path):
+    study, review, monitor, db = prepared(tmp_path)
+    with sqlite3.connect(db) as con:
+        con.execute("DELETE FROM eq_final")
+    with pytest.raises(ValueError, match="holdout first"):
+        validate(study, review, monitor, db, budget_windows=0)
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT COUNT(*) FROM eq_final").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("target", ["training", "holdout", "cgk_receipt"])
+def test_full_explicit_audit_rechecks_upstream_before_votes(tmp_path, target):
+    import json
+
+    study, review, monitor, db = prepared(tmp_path)
+    with sqlite3.connect(db) as con:
+        if target == "training":
+            row = json.loads(con.execute("SELECT summary FROM eq_trials WHERE lookback=5").fetchone()[0])
+            row["metrics"]["fees"] = "0.01"
+            con.execute("UPDATE eq_trials SET summary=? WHERE lookback=5", (json.dumps(row),))
+        elif target == "holdout":
+            row = json.loads(con.execute("SELECT body FROM eq_final WHERE id=1").fetchone()[0])
+            row["metrics"]["candidate"]["fees"] = "0.01"
+            con.execute("UPDATE eq_final SET body=? WHERE id=1", (json.dumps(row),))
+        else:
+            con.execute("UPDATE attempts SET problem='inconsistent' WHERE sample=(SELECT sample FROM attempts LIMIT 1)")
+    with pytest.raises(ValueError, match="screening"):
+        validate(study, review, monitor, db, budget_windows=24, audit_existing=True)
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT COUNT(*) FROM trials").fetchone()[0] == 0
+        assert con.execute("SELECT COUNT(*) FROM monitoring").fetchone()[0] == 0
+
+
+def test_default_resume_rejects_candidate_mismatched_to_saved_training(tmp_path):
+    import json
+
+    study, review, monitor, db = prepared(tmp_path)
+    with sqlite3.connect(db) as con:
+        row = json.loads(con.execute("SELECT body FROM eq_final WHERE id=1").fetchone()[0])
+        row["selected_lookback"] = 10
+        con.execute("UPDATE eq_final SET body=? WHERE id=1", (json.dumps(row),))
+    with pytest.raises(ValueError, match="frozen training ranking"):
+        validate(study, review, monitor, db)

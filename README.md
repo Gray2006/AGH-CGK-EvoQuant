@@ -73,7 +73,7 @@ python -m evoquant research --db runs/research.sqlite --budget 0
 
 候选通过首次保留区后，还可用全新的八个不重叠时序窗口做两轮 CGK 配对验收，
 再在后续窗口监测退化。数据、窗口边界、策略版本与判分门槛在开始前固定，
-记录每个窗口的真实模拟指标，并支持恢复和重新计算。
+记录每个窗口的真实模拟指标，并支持从训练选择、首次保留区到后续窗口的完整重新计算。
 
 ```bash
 python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4

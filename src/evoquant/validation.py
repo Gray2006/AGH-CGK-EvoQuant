@@ -16,7 +16,7 @@ from pathlib import Path
 from .data import FIELDS, Snapshot, parse, synthetic
 from .engine import Config, Strategy, run
 from .report import encoded
-from .research import DEFAULT_CONFIG, research, subset
+from .research import DEFAULT_CONFIG, audit_screening, research, subset
 
 GOAL = "trend-window-review-v1"
 RETURN_HURDLE = Decimal("0.001")  # frozen engineering threshold, not investment advice
@@ -112,9 +112,18 @@ def validate(
     windows = _windows(study, review, monitoring, window_size)
     if not db_path.is_file() or db_path.is_symlink():
         raise ValueError("finish the training study in an existing local database first")
+    # The validation budget must never implicitly finish a missing training
+    # holdout. Require its already committed receipt before calling research.
+    with _db(db_path) as db:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='eq_final'").fetchone()
+        if not exists or not db.execute("SELECT 1 FROM eq_final WHERE id=1").fetchone():
+            raise ValueError("finish the training study and holdout first")
     screened = research(study, db_path, config=config, budget=0)
+    if screened["new_training_backtests"] or screened["new_holdout_backtests"]:
+        raise ValueError("validation must not run additional training or holdout evaluations")
     if screened["status"] != "screened":
         raise ValueError("finish the training study first")
+    audited_screening = audit_screening(study, db_path, config, screened) if audit_existing else 0
     selected = screened["holdout"]["selected_lookback"]
     if selected is None or selected == 20:
         raise ValueError("training did not nominate a distinct candidate")
@@ -270,6 +279,8 @@ def validate(
         "new_backtests": executed * 2,
         "audited_existing_pairs": audited,
         "audit_backtests": audited * 2,
+        "audit_screening_backtests": audited_screening,
+        "audit_total_backtests": audited_screening + audited * 2,
         "windows": [saved_rows[i] for i in sorted(saved_rows)],
         "cgk_performance": performance,
         # The raw CGK recommendation is diagnostic. Only a fully evaluated,

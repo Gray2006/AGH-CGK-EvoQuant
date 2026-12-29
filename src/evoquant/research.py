@@ -29,6 +29,68 @@ def subset(snapshot: Snapshot, start: int, stop: int) -> Snapshot:
     return parse(("\n".join(rows) + "\n").encode())
 
 
+def _select(trials: dict[int, dict]) -> int | None:
+    eligible = [k for k, v in trials.items() if v["passed"]]
+    return min(
+        eligible,
+        key=lambda k: (
+            -Decimal(trials[k]["metrics"]["net_return"]),
+            Decimal(trials[k]["metrics"]["max_drawdown"]),
+            k,
+        ),
+        default=None,
+    )
+
+
+def _screen_metrics(training: Snapshot, config: Config, lookback: int) -> dict:
+    metrics = run(training, config, Strategy("trend", lookback))["metrics"]
+    passed = not metrics["risk_stopped"] and Decimal(metrics["net_return"]) >= 0
+    return {"metrics": metrics, "passed": passed}
+
+
+def _holdout_metrics(snapshot: Snapshot, config: Config, selected: int | None) -> dict:
+    results = {name: run(snapshot, config, Strategy(name, 20))["metrics"] for name in ("cash", "hold", "trend")}
+    if selected is not None:
+        results["candidate"] = run(snapshot, config, Strategy("trend", selected))["metrics"]
+    return {
+        "selected_lookback": selected,
+        "metrics": results,
+        "status": "evaluated_not_approved",
+        "warning": "Single holdout; no statistical or real-market profitability claim.",
+    }
+
+
+def audit_screening(snapshot: Snapshot, db_path: Path, config: Config, screened: dict) -> int:
+    """Explicit deterministic full upstream replay. Never vote or overwrite stored results."""
+    from agh_cgk.experiments import Design
+
+    split = screened["identity"]["split"]
+    train, holdout = subset(snapshot, 0, split), subset(snapshot, split, len(snapshot.bars))
+    if (train.sha256, holdout.sha256) != (screened["identity"]["train_sha256"], screened["identity"]["holdout_sha256"]):
+        raise ValueError("screening snapshot identity mismatch")
+    trials = {k: _screen_metrics(train, config, k) for k in LOOKBACKS}
+    if {str(k): v for k, v in trials.items()} != screened["trials"]:
+        raise ValueError("recomputed screening training metrics differ")
+    # Verify the original pinned CGK receipt inputs and outcomes as well.
+    design = Design((("lookback", LOOKBACKS),))
+    expected = {
+        design.sample(train.sha256, {"lookback": k}): ("trend-screen-v1", None if v["passed"] else "experiment_failure")
+        for k, v in trials.items()
+    }
+    with closing(sqlite3.connect(db_path)) as db:
+        rows = db.execute(
+            "SELECT sample,strategy,problem FROM attempts WHERE project=? AND goal=?",
+            (screened["project"], "trend-parameter-screen"),
+        ).fetchall()
+    if {sample: (strategy, problem) for sample, strategy, problem in rows} != expected:
+        raise ValueError("screening CGK receipts differ from replay")
+    selected = _select(trials)
+    final = _holdout_metrics(holdout, config, selected)
+    if final != screened["holdout"]:
+        raise ValueError("recomputed screening holdout or selection differs")
+    return len(trials) + len(final["metrics"])
+
+
 def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONFIG, budget: int = 4) -> dict:
     try:
         from agh_cgk import __version__ as cgk_version
@@ -93,12 +155,10 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
             row = db.execute("SELECT summary FROM eq_trials WHERE lookback=?", (lookback,)).fetchone()
             if row is not None:
                 return json.loads(row[0])["passed"]
-            metrics = run(train, config, Strategy("trend", lookback))["metrics"]
-            passed = not metrics["risk_stopped"] and Decimal(metrics["net_return"]) >= 0
-            summary = {"metrics": metrics, "passed": passed}
+            summary = _screen_metrics(train, config, lookback)
             db.execute("INSERT INTO eq_trials VALUES(?,?)", (lookback, encoded(summary).decode()))
             executed += 1
-            return passed
+            return summary["passed"]
 
     design = Design((("lookback", LOOKBACKS),))
     effects = ledger.experiment(
@@ -110,33 +170,21 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
             raise ValueError("inconsistent experiment journal")
         complete = set(trials) == set(LOOKBACKS) and all(e.missing == 0 for e in effects)
         if complete and final is None:
-            eligible = [k for k, v in trials.items() if v["passed"]]
-            selected = min(
-                eligible,
-                key=lambda k: (
-                    -Decimal(trials[k]["metrics"]["net_return"]),
-                    Decimal(trials[k]["metrics"]["max_drawdown"]),
-                    k,
-                ),
-                default=None,
-            )
+            selected = _select(trials)
             # Never examine the holdout while selecting a candidate. Final is written once.
-            results = {name: run(holdout, config, Strategy(name, 20))["metrics"] for name in ("cash", "hold", "trend")}
-            holdout_runs = 3
-            if selected is not None:
-                holdout_runs += 1
-                results["candidate"] = run(holdout, config, Strategy("trend", selected))["metrics"]
-            holdout_result = {
-                "selected_lookback": selected,
-                "metrics": results,
-                "status": "evaluated_not_approved",
-                "warning": "Single holdout; no statistical or real-market profitability claim.",
-            }
+            holdout_result = _holdout_metrics(holdout, config, selected)
+            holdout_runs = len(holdout_result["metrics"])
             db.execute("INSERT INTO eq_final VALUES(1,?)", (encoded(holdout_result).decode(),))
         elif final is not None:
             if not complete:
                 raise ValueError("frozen final exists without complete discovery evidence")
             holdout_result = json.loads(final[0])
+            selected = _select(trials)
+            if holdout_result["selected_lookback"] != selected:
+                raise ValueError("stored candidate conflicts with frozen training ranking")
+            expected_keys = {"cash", "hold", "trend"} | ({"candidate"} if selected is not None else set())
+            if set(holdout_result["metrics"]) != expected_keys:
+                raise ValueError("stored holdout conflicts with selected candidate")
         else:
             holdout_result = None
     return {
