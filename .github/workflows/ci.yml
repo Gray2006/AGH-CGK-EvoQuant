@@ -42,3 +42,8 @@ jobs:
       - run: python -m evoquant research --db runs/research.sqlite --budget 2
       - run: python -m evoquant research --db runs/research.sqlite --budget 2
       - run: python -m evoquant research --db runs/research.sqlite --budget 0
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
+      - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing

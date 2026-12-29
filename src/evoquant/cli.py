@@ -36,6 +36,15 @@ def main(argv: list[str] | None = None) -> int:
     study.add_argument("--db", type=Path, required=True)
     study.add_argument("--csv", type=Path)
     study.add_argument("--budget", type=int, default=4)
+    check = actions.add_parser("validate", help="frozen CGK window review and degradation checks")
+    check.add_argument("--db", type=Path, required=True)
+    check.add_argument("--demo-fixture", action="store_true")
+    check.add_argument("--study-csv", type=Path)
+    check.add_argument("--review-csv", type=Path)
+    check.add_argument("--monitor-csv", type=Path)
+    check.add_argument("--window-size", type=int, default=60)
+    check.add_argument("--budget-windows", type=int, default=24)
+    check.add_argument("--audit-existing", action="store_true", help="recompute cached window metrics")
     try:
         args = p.parse_args(argv)
         if args.action == "replay":
@@ -46,6 +55,32 @@ def main(argv: list[str] | None = None) -> int:
             if args.csv and args.csv.resolve() == args.db.resolve():
                 raise ValueError("research database must not overwrite input CSV")
             result = research(load(args.csv) if args.csv else synthetic(), args.db, budget=args.budget)
+        elif args.action == "validate":
+            from .validation import mechanism_data, validate
+
+            paths = [args.study_csv, args.review_csv, args.monitor_csv]
+            if args.demo_fixture:
+                if any(paths):
+                    raise ValueError("demo fixture cannot be mixed with CSV inputs")
+                train, review, monitor = synthetic(), *mechanism_data()
+                source = "synthetic_mechanism"
+            else:
+                if not all(paths):
+                    raise ValueError("provide study, review and monitoring CSVs or --demo-fixture")
+                if any(path.resolve() == args.db.resolve() for path in paths):
+                    raise ValueError("database must not overwrite CSV")
+                train, review, monitor = (load(path) for path in paths)
+                source = "user_csv"
+            result = validate(
+                train,
+                review,
+                monitor,
+                args.db,
+                window_size=args.window_size,
+                budget_windows=args.budget_windows,
+                source=source,
+                audit_existing=args.audit_existing,
+            )
         else:
             config = Config(**{name: getattr(args, name) for name in Config.__dataclass_fields__})
             snapshot = synthetic() if args.action == "demo" else load(args.csv)

@@ -69,6 +69,24 @@ python -m evoquant research --db runs/research.sqlite --budget 0
 布尔判分只用于 CGK 记录与对照，完整连续指标保留在宿主日志。
 这是基础研究实验，不是统计显著性验证或 CGK 自动生成金融策略。
 
+### 验证与失效监测
+
+候选通过首次保留区后，还可用全新的八个不重叠时序窗口做两轮 CGK 配对验收，
+再在后续窗口监测退化。数据、窗口边界、策略版本与判分门槛在开始前固定，
+记录每个窗口的真实模拟指标，并支持恢复和重新计算。
+
+```bash
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 2
+python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+```
+
+该人工回归夹具**故意构建先通过、后退化的场景**，验证实际 CGK 投票、暂停及回滚机制，
+不用于评估策略盈利能力。真实数据可改用 `--study-csv`、`--review-csv`、`--monitor-csv`；
+三份数据严格按照时间顺序分离。系统拒绝替换冻结后的输入或重复窗口，旧策略仅作为待复验的参考。
+
+
 ## 架构
 
 ```mermaid
