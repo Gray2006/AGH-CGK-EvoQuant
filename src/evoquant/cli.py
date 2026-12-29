@@ -150,7 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     live_import.add_argument("--db", type=Path, required=True)
     live_import.add_argument("--input", type=Path, required=True)
     live_import.add_argument("--create", action="store_true")
-    for action, spec_name in (("strategy-backtest", "--spec"), ("strategy-study", "--grid")):
+    for action, spec_name in (
+        ("strategy-backtest", "--spec"),
+        ("strategy-study", "--grid"),
+        ("strategy-family", "--catalog"),
+    ):
         strategy_parser = actions.add_parser(action, help="bounded causal expression research; simulated only")
         strategy_parser.add_argument(spec_name, type=Path, required=True)
         strategy_parser.add_argument("--csv", type=Path)
@@ -158,19 +162,62 @@ def main(argv: list[str] | None = None) -> int:
         strategy_parser.add_argument("--out", type=Path, required=True)
         for field in Config.__dataclass_fields__:
             strategy_parser.add_argument("--" + field.replace("_", "-"), default=getattr(Config(), field))
-        if action == "strategy-study":
+        if action in {"strategy-study", "strategy-family"}:
             strategy_parser.add_argument("--min-train", type=int, default=80)
             strategy_parser.add_argument("--test-size", type=int, default=60)
             strategy_parser.add_argument("--gap", type=int, default=1)
-            strategy_parser.add_argument("--robust", action="store_true", help="require interior parameter plateaus")
+            if action == "strategy-study":
+                strategy_parser.add_argument(
+                    "--robust", action="store_true", help="require interior parameter plateaus"
+                )
     strategy_check = actions.add_parser("verify-strategy", help="recompute an exact expression research report")
     strategy_check.add_argument("report", type=Path)
     strategy_check.add_argument("--csv", type=Path)
     strategy_check.add_argument("--profile", type=Path)
+    factor_learn = actions.add_parser("factor-learn", help="explicit CGK training-only receipts")
+    factor_learn.add_argument("report", type=Path)
+    factor_learn.add_argument("--csv", type=Path)
+    factor_learn.add_argument("--profile", type=Path)
+    factor_learn.add_argument("--db", type=Path, required=True)
+    factor_learn.add_argument("--budget", type=int, default=32)
+    external = actions.add_parser("external-validate", help="fixed independent external episode validation")
+    external.add_argument("--manifest", type=Path, required=True)
+    external.add_argument("--out", type=Path, required=True)
+    external_verify = actions.add_parser("verify-external", help="recompute external validation")
+    external_verify.add_argument("report", type=Path)
+    external_verify.add_argument("--manifest", type=Path, required=True)
+    external_demo = actions.add_parser("external-demo", help="create artificial descriptive validation example")
+    external_demo.add_argument("--out", type=Path, required=True)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"strategy-backtest", "strategy-study", "verify-strategy"}:
+        if args.action in {"external-validate", "verify-external", "external-demo"}:
+            from .independent_validation import validation_report, verify_validation, write_demo
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            if args.action == "external-demo":
+                manifest = write_demo(args.out)
+                result = {"status": "CREATED_ARTIFICIAL_DESCRIPTIVE_FIXTURE", "manifest": str(manifest)}
+            elif args.action == "external-validate":
+                report = validation_report(args.manifest)
+                write_report(args.out, report)
+                result = {
+                    "status": "SIMULATED",
+                    "schema": report["schema"],
+                    "statistical_status": report["statistical_status"],
+                }
+            else:
+                report = read_object(args.report, REPORT_LIMIT)
+                if not verify_validation(args.manifest, report):
+                    raise ValueError("external validation report recomputation differs")
+                result = {"status": "VERIFIED", "schema": report["schema"]}
+        elif args.action in {
+            "strategy-backtest",
+            "strategy-study",
+            "strategy-family",
+            "verify-strategy",
+            "factor-learn",
+        }:
             from dataclasses import replace
 
             from .market import load_market, load_profile
@@ -189,7 +236,16 @@ def main(argv: list[str] | None = None) -> int:
             market_data = load_market(args.csv, load_profile(args.profile)) if args.profile else None
             snapshot = market_data.snapshot if market_data else load(args.csv) if args.csv else synthetic()
             source = "market_profile" if market_data else "user_csv" if args.csv else "synthetic"
-            if args.action == "verify-strategy":
+            if args.action == "factor-learn":
+                from .factor_learning import learn_family_training
+
+                report = read_object(args.report, REPORT_LIMIT)
+                if report.get("source") != source:
+                    raise ValueError("report data source mismatch")
+                if args.db.resolve() in {p.resolve() for p in (args.report, args.csv, args.profile) if p is not None}:
+                    raise ValueError("journal must not overwrite research inputs")
+                result = learn_family_training(snapshot, report, args.db, market=market_data, budget=args.budget)
+            elif args.action == "verify-strategy":
                 report = read_object(args.report, REPORT_LIMIT)
                 if report.get("source") != source or not verify_expression(snapshot, report, market_data):
                     raise ValueError("strategy report recomputation differs")
@@ -211,14 +267,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     report = expression_study(
                         snapshot,
-                        read_object(args.grid),
+                        read_object(args.catalog if args.action == "strategy-family" else args.grid),
                         config,
                         source=source,
                         market=market_data,
                         min_train=args.min_train,
                         test_size=args.test_size,
                         gap=args.gap,
-                        robust=args.robust,
+                        robust=args.action == "strategy-family" or args.robust,
+                        family=args.action == "strategy-family",
                     )
                 write_report(args.out, report)
                 result = {"status": "SIMULATED", "schema": report["schema"], "report": str(args.out)}

@@ -247,19 +247,24 @@ def strategy_experiment(
     *,
     study: bool = False,
     robust: bool = False,
+    family_catalog_json: str | None = None,
     train: int = 100,
     test: int = 60,
     gap: int = 1,
 ) -> dict:
     """Freeze local source and exact spec, then compute through CLI and independently replay."""
+    from .factor_family import catalog_candidates
     from .strategy_dsl import MAX_EXPRESSION, SCHEMA, ExpressionStrategy
     from .strategy_research import GRID_SCHEMA, candidates, read_object
 
+    family = family_catalog_json is not None
+    if family and (not study or not robust):
+        raise ValueError("多因子策略族需要稳健性研究模式")
     if robust and not study:
         raise ValueError("稳健性研究需要参数网格")
     if profile and not csv:
         raise ValueError("市场规则必须配套行情 CSV")
-    if len(expression) > MAX_EXPRESSION or len(parameters_json) > 4096:
+    if len(expression) > MAX_EXPRESSION or len(parameters_json) > 4096 or (family and len(family_catalog_json) > 16384):
         raise ValueError("表达式或参数超过长度限制")
 
     def unique(pairs):
@@ -271,11 +276,13 @@ def strategy_experiment(
         return obj
 
     try:
-        params = json.loads(parameters_json, object_pairs_hook=unique)
+        params = json.loads(family_catalog_json if family else parameters_json, object_pairs_hook=unique)
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("参数必须是合法 JSON 对象") from exc
     spec = {"schema": GRID_SCHEMA if study else SCHEMA, "expression": expression, "parameters": params}
-    if study:
+    if family:
+        spec, _ = catalog_candidates(params)
+    elif study:
         spec, _ = candidates(spec)
     else:
         spec = ExpressionStrategy.from_spec(spec).spec()
@@ -293,15 +300,22 @@ def strategy_experiment(
     elif csv:
         (out / "market.csv").write_bytes(data.raw)
         args += ["--csv", out / "market.csv"]
-    action = "strategy-study" if study else "strategy-backtest"
-    options = [action, "--grid" if study else "--spec", out / "spec.json", "--out", out / "report.json", *args]
+    action = "strategy-family" if family else "strategy-study" if study else "strategy-backtest"
+    options = [
+        action,
+        "--catalog" if family else "--grid" if study else "--spec",
+        out / "spec.json",
+        "--out",
+        out / "report.json",
+        *args,
+    ]
     for field in Config.__dataclass_fields__:
         if profile and field in {"fee_fixed", "fee_bps"}:
             continue
         options.extend(["--" + field.replace("_", "-"), getattr(config, field)])
     if study:
         options.extend(["--min-train", train, "--test-size", test, "--gap", gap])
-        if robust:
+        if robust and not family:
             options.append("--robust")
     invoke(*options)
     invoke("verify-strategy", out / "report.json", *args)
@@ -310,6 +324,7 @@ def strategy_experiment(
 
 
 def reopen_strategy(path: Path) -> dict:
+    from .factor_family import FAMILY_SCHEMA
     from .strategy_research import REPORT_LIMIT, ROBUST_SCHEMA, RUN_SCHEMA, STUDY_SCHEMA, read_object
 
     if path.is_symlink() or not path.is_dir():
@@ -328,6 +343,8 @@ def reopen_strategy(path: Path) -> dict:
     expected = (
         report["strategy"]["spec"]
         if report["schema"] == RUN_SCHEMA
+        else report["catalog"]
+        if report["schema"] == FAMILY_SCHEMA
         else report["grid"]
         if report["schema"] in {STUDY_SCHEMA, ROBUST_SCHEMA}
         else None
@@ -336,3 +353,71 @@ def reopen_strategy(path: Path) -> dict:
         raise ValueError("策略原始配置与报告不一致")
     invoke("verify-strategy", path / "report.json", *inputs)
     return {"path": path, "report": report, "verified": True}
+
+
+def learn_family(workspace: Path, path: Path, budget: int = 32) -> dict:
+    from .factor_family import FAMILY_SCHEMA
+
+    verified = reopen_strategy(path)
+    report = verified["report"]
+    if report["schema"] != FAMILY_SCHEMA:
+        raise ValueError("请选择已复验的多因子策略族报告")
+    args = []
+    if report["source"] in {"market_profile", "user_csv"}:
+        args += ["--csv", path / "market.csv"]
+    if report["source"] == "market_profile":
+        args += ["--profile", path / "profile.json"]
+    workspace.mkdir(parents=True, exist_ok=True)
+    db = workspace / "factor-training.sqlite"
+    receipt = invoke("factor-learn", path / "report.json", "--db", db, "--budget", budget, *args)
+    return {"path": db, "report": receipt, "verified": True}
+
+
+def external_experiment(workspace: Path, manifest_path: Path) -> dict:
+    from .independent_validation import MANIFEST_SCHEMA, MAX_INPUT_BYTES, MAX_UNITS, _contained, _identifier
+    from .strategy_research import read_object
+
+    manifest = read_object(manifest_path)
+    episodes = manifest.get("episodes")
+    if manifest.get("schema") != MANIFEST_SCHEMA or type(episodes) is not list or not 2 <= len(episodes) <= MAX_UNITS:
+        raise ValueError("外部验证目录必须声明 2..64 个本地样本")
+    out = new_run(workspace, "external")
+    out.mkdir()
+    (out / "episodes").mkdir()
+    (out / "original-manifest.json").write_bytes(encoded(manifest))
+    root = manifest_path.resolve().parent
+    names = set()
+    input_bytes = 0
+    for entry in episodes:
+        if type(entry) is not dict:
+            raise ValueError("外部验证样本格式无效")
+        name = _identifier(entry["id"])
+        if name in names:
+            raise ValueError("样本名称重复")
+        names.add(name)
+        for field, checksum, extension, limit in (
+            ("csv", "sha256", ".csv", 32 * 1024 * 1024),
+            ("profile", "profile_sha256", "-profile.json", 64 * 1024),
+        ):
+            if field not in entry:
+                continue
+            original = _contained(root, entry[field], entry[checksum], limit)
+            input_bytes += original.stat().st_size
+            if input_bytes > MAX_INPUT_BYTES:
+                raise ValueError("外部样本合计超过大小限制")
+            local = "episodes/" + name + extension
+            with original.open("rb") as source, (out / local).open("xb") as target:
+                target.write(source.read(limit + 1))
+            entry[field] = local
+    (out / "manifest.json").write_bytes(encoded(manifest))
+    invoke("external-validate", "--manifest", out / "manifest.json", "--out", out / "report.json")
+    return reopen_external(out)
+
+
+def reopen_external(path: Path) -> dict:
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择外部验证运行目录")
+    invoke("verify-external", path / "report.json", "--manifest", path / "manifest.json")
+    return {"path": path, "report": read_object(path / "report.json", REPORT_LIMIT), "verified": True}

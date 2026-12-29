@@ -1,0 +1,47 @@
+{
+  "families": [
+    {
+      "grid": {
+        "expression": "close > sma(p_period) and momentum(5) > 0",
+        "parameters": {
+          "p_period": [
+            5,
+            10,
+            20
+          ]
+        },
+        "schema": "evoquant.expression-grid/1"
+      },
+      "name": "momentum_confirmation"
+    },
+    {
+      "grid": {
+        "expression": "close > sma(p_period) and rsi(5) < 80",
+        "parameters": {
+          "p_period": [
+            5,
+            10,
+            20
+          ]
+        },
+        "schema": "evoquant.expression-grid/1"
+      },
+      "name": "rsi_filter"
+    },
+    {
+      "grid": {
+        "expression": "close > ema(p_period) and volatility(5) < 0.02",
+        "parameters": {
+          "p_period": [
+            5,
+            10,
+            20
+          ]
+        },
+        "schema": "evoquant.expression-grid/1"
+      },
+      "name": "volatility_filter"
+    }
+  ],
+  "schema": "evoquant.factor-catalog/1"
+}

@@ -72,3 +72,40 @@ python -m evoquant verify-strategy runs/plateau.json
 每个变化参数轴都必须有紧邻的较大、较小候选值；边界值不入选。中心和全部单轴紧邻候选都须通过训练阶段的成交、非负收益与双成本风控规则，且邻域最差情景收益的最大差距不超过 **5 个百分点**。选择邻域最差情景收益最高的平台中心，其次考虑离散程度、回撤和确定性身份。如果不存在完整合格平台，保持现金，不退回最高收益点。每个参数轴只有两个值时没有内部点；建议为需要研究的轴声明至少三个值。这是离散网格敏感性检查，不是连续参数空间保证。
 
 测试数据不参与选参。对每折固定策略和趋势 20 对照按同一日期配对每日模拟净权益简单收益，现金和预热日也保留。基准与双倍成本分列，每折独立按 10 日不重叠区块描述，区块不会跨越折、隔离期或现金重置。至少 4 折及 12 个完整区块才展示区块均值、范围和正收益块数量；不足则明确标为证据不足。即使达标也不代表统计独立性、显著性、置信区间或多重比较控制，不批准真实交易。旧版普通研究报告不改变，新的稳健性报告同样整份复算。
+
+## 多因子策略族与训练回执（下一版开发候选）
+
+桌面「10 策略工坊」的「多因子策略族」或命令行：
+
+```bash
+python -m evoquant strategy-family --catalog examples/factor-catalog.json --out runs/family.json
+python -m evoquant verify-strategy runs/family.json
+```
+
+目录提前声明 2–4 个命名策略族、合计最多 16 个不同白名单绑定表达式；每个变化参数轴至少三个值。示例是趋势与动量确认、RSI 过滤、有限窗 EMA 与波动率过滤共三个族。各族只在本折训练区筛选收益离散不超过 5 个百分点且中心与紧邻策略都通过双成本、成交、风控条件的平台中心；全局仅使用训练平台最差收益、离散、回撤和确定身份挑选一个胜者，无合格才保持现金。只评估胜者/现金及固定对照的本折留出，不对各族逐个看留出再选。目录示例和结果不是投资建议。
+
+可选 CGK（安装项目 `.[cgk]`）可从已完整复验的报告学习训练门禁回执：
+
+```bash
+python -m evoquant factor-learn runs/family.json --db runs/factor-training.sqlite --budget 3
+python -m evoquant factor-learn runs/family.json --db runs/factor-training.sqlite --budget 32
+python -m evoquant factor-learn runs/family.json --db runs/factor-training.sqlite --budget 0
+```
+
+训练身份单独绑定该折历史前缀、已声明市场限制、目录及配置，不包含当前留出数据摘要。宿主完整复验后，CGK 只接收训练身份、候选摘要和布尔训练门禁，不输入行情、当前留出盈亏、生成代码或订单；每次最多指定预算条新实验回执、跨进程续接、重复不计票、有冲突拒绝。扩展训练可包含更早已经结束的历史窗口，但不用于回头修改先前的选择。零预算审计现有账本不添加新实验。桌面可从已复验策略族报告显式点击「CGK 学习本次训练（可选）」，每次最多 32 条。此阶段是受控训练证据学习，不代表自主发现盈利策略；不改变选参或部署。
+
+## 外部样本统计验证（下一版开发候选）
+
+需要预先固定候选表达式及独立样本目录，不能把滚动折、逐日收益或同一市场的相关数据当作独立试验。先用人工样本了解流程：
+
+```bash
+python -m evoquant external-demo --out runs/external-input
+python -m evoquant external-validate --manifest runs/external-input/manifest.json --out runs/external-report.json
+python -m evoquant verify-external runs/external-report.json --manifest runs/external-input/manifest.json
+```
+
+清单 `evoquant.external-validation-input/1` 包含全部模拟配置、声明训练截止日（所有样本需严格晚于该日）、1–8 个命名固定表达式、2–64 个有限本地 CSV 样本（附原始 SHA-256，声明市场需要另附 profile 文件与 SHA-256），及 `independence: {mode,basis}`。程序拒绝绝对路径、逃逸路径、符号链接、篡改文件、重复策略/样本和仅改日期的同一价格路径。每个样本独立现金起步、完整预热，分别对照趋势 20 和双倍成本；不进行选参或排除不利样本。桌面可选清单后冻结完整副本，历史记录可复验。
+
+默认 `mode: descriptive` 仅描述。即使设定 `declared_independent`，不足12个样本、日期范围重叠、独立依据过短或某假设不足12个非平局单位时也不给该假设统计推断。双倍成本下每个外部样本的相对区间净收益正负构成一个配对符号，单侧精确二项尾概率；平局不计入有效单位，无成交和风控停止不能从评估样本剔除。对所有提前声明的假设执行 Holm 校正（无结果假设也占分母），固定 0.05 家族错误率条件阈值。分别保留无成交、风险停机与胜负，概率用精确分数表示。基准成本不作为额外显著性检验。算法依据：[NIST Sign Test](https://itl.nist.gov/div898/software/dataplot/refman1/auxillar/signtest.htm) 与 [Holm (1979)](https://doi.org/10.2307/4615733)。
+
+**独立性及事前注册不是软件可认证的事实。** 非重叠日期和文件哈希只能提供部分隔离证据；条件 p 值必须依赖调用者确实具有外部独立抽样依据。人工夹具仅演示统计机制，不是金融收益或模型质量证据；没有充分独立样本就保持描述性结果，不批准部署。

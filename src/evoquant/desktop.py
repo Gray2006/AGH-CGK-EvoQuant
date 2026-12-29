@@ -608,13 +608,14 @@ class Workbench:
             ("rolling-*", "滚动研究"),
             ("transfer-*", "跨市场"),
             ("strategy-*", "表达式研究"),
+            ("external-*", "外部统计验证"),
         ):
             rows.extend(
                 (p.name, kind)
                 for p in self.workspace.glob(pattern)
                 if p.is_dir()
                 and not p.is_symlink()
-                and (not pattern.startswith("strategy-") or (p / "report.json").is_file())
+                and (not pattern.startswith(("strategy-", "external-")) or (p / "report.json").is_file())
             )
         self.fill(self.history_table, sorted(rows))
 
@@ -627,6 +628,8 @@ class Workbench:
         path = self.workspace / name
         if name.startswith("rolling-"):
             self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("external-"):
+            self.start("外部统计验证重放", lambda: svc.reopen_external(path), self.show_external)
         elif name.startswith("strategy-"):
             self.start("表达式研究重放", lambda: svc.reopen_strategy(path), self.show_strategy)
         elif name.startswith("transfer-"):
@@ -995,6 +998,8 @@ class Workbench:
         self.fill(self.live_table, rows)
 
     def make_strategy(self):
+        from .factor_family import default_catalog
+
         p = self.strategy_tab
         self.title(
             p,
@@ -1004,12 +1009,14 @@ class Workbench:
         self.dsl_expression = tk.StringVar(value="close > sma(p_period) and momentum(5) > 0")
         self.dsl_params = tk.StringVar(value='{"p_period":10}')
         self.dsl_grid = tk.StringVar(value='{"p_period":[5,10,20]}')
+        self.dsl_catalog = tk.StringVar(value=json.dumps(default_catalog(), separators=(",", ":")))
         self.dsl_info = tk.StringVar(value="使用 01 页行情、02 页风控、03 页训练/测试窗口；默认人工数据示例。")
         self.dsl_result = None
         for label, variable in (
             ("策略表达式", self.dsl_expression),
             ("单次参数 JSON", self.dsl_params),
             ("候选网格 JSON", self.dsl_grid),
+            ("多因子目录 JSON", self.dsl_catalog),
         ):
             row = ttk.Frame(p)
             row.pack(fill="x", pady=4)
@@ -1026,6 +1033,14 @@ class Workbench:
         self.button(row, "表达式回测并复验", self.run_strategy, side="left")
         self.button(row, "训练选参与双成本样本外复验", lambda: self.run_strategy(study=True), side="left", padx=8)
         self.button(row, "参数平台稳健性", lambda: self.run_strategy(study=True, robust=True), side="left")
+        self.button(
+            row, "多因子策略族", lambda: self.run_strategy(study=True, robust=True, family=True), side="left", padx=8
+        )
+        learning_row = ttk.Frame(p)
+        learning_row.pack(fill="x", pady=3)
+        self.button(learning_row, "CGK 学习本次训练（可选）", self.learn_factor_family, side="left")
+        ttk.Label(learning_row, text="每次最多 32 条新训练回执，从不学习本折留出结果。").pack(side="left", padx=8)
+        self.button(learning_row, "独立样本统计验证…", self.choose_external, side="left", padx=8)
         ttk.Label(p, textvariable=self.dsl_info, wraplength=950).pack(anchor="w", pady=8)
         self.dsl_table = self.table(
             p,
@@ -1042,13 +1057,14 @@ class Workbench:
         self.dsl_table.column("name", width=170)
         self.dsl_table.column("strategy", width=170)
 
-    def run_strategy(self, *, study=False, robust=False):
+    def run_strategy(self, *, study=False, robust=False, family=False):
         try:
             csv, profile = self.source()
             config = Config(**{key: var.get() for key, var in self.params.items()})
             train, test, gap = (int(x.get()) for x in (self.train, self.test, self.gap))
             expression = self.dsl_expression.get()
             params = self.dsl_grid.get() if study else self.dsl_params.get()
+            catalog = self.dsl_catalog.get() if family else None
         except ValueError as exc:
             self.status.set(str(exc))
             return
@@ -1063,6 +1079,7 @@ class Workbench:
                 config,
                 study=study,
                 robust=robust,
+                family_catalog_json=catalog,
                 train=train,
                 test=test,
                 gap=gap,
@@ -1070,8 +1087,73 @@ class Workbench:
             self.show_strategy,
         )
 
+    def choose_external(self):
+        manifest = filedialog.askopenfilename(title="选择已冻结的外部验证 JSON 目录", filetypes=[("JSON", "*.json")])
+        if manifest:
+            self.run_external(Path(manifest))
+
+    def run_external(self, manifest):
+        self.start("外部统计验证", lambda: svc.external_experiment(self.workspace, manifest), self.show_external)
+
+    def show_external(self, result):
+        self.external_result = result
+        self.refresh_history()
+        self.tabs.select(self.strategy_tab)
+        self.dsl_result = None
+        report = result["report"]
+        for key, label in (
+            ("name", "假设"),
+            ("strategy", "Holm 条件检验"),
+            ("return", "胜"),
+            ("drawdown", "负"),
+            ("fills", "无成交样本"),
+            ("risk", "风控停止样本"),
+        ):
+            self.dsl_table.heading(key, text=label)
+        self.dsl_info.set(
+            f"外部样本复验通过 · {len(report['episodes'])} 个样本 · {report['statistical_status']} · 独立性未由软件认证；未批准部署。\n{result['path']}"
+        )
+        rows = []
+        for name, info in report["summary"].items():
+            p = info["conditional_holm_p"]
+            p_label = f"条件校正 p={p['numerator']}/{p['denominator']}" if p else "证据不足/仅描述"
+            rows.append(
+                (
+                    name,
+                    p_label,
+                    f"胜 {info['wins']}",
+                    f"负 {info['losses']}",
+                    info["no_fill_episodes"],
+                    info["risk_stopped_episodes"],
+                )
+            )
+        self.fill(self.dsl_table, rows)
+
+    def learn_factor_family(self):
+        if not self.dsl_result or self.dsl_result["report"]["schema"] != "evoquant.factor-family-study/1":
+            self.status.set("请先运行或打开已复验的多因子策略族")
+            return
+        path = self.dsl_result["path"]
+        self.start("CGK 因子训练学习", lambda: svc.learn_family(self.workspace, path), self.show_factor_learning)
+
+    def show_factor_learning(self, result):
+        self.dsl_learning_result = result
+        r = result["report"]
+        self.dsl_info.set(
+            f"CGK 训练回执：新增 {r['new_training_receipts']} 条 · {'已完成' if r['complete'] else '可继续学习'} · 不摄入留出结果，不调用模型。\n{result['path']}"
+        )
+
     def show_strategy(self, result):
         self.dsl_result = result
+        for key, label in (
+            ("name", "样本 / 情景"),
+            ("strategy", "策略"),
+            ("return", "模拟收益率"),
+            ("drawdown", "回撤"),
+            ("fills", "成交笔数"),
+            ("risk", "风控停止"),
+        ):
+            self.dsl_table.heading(key, text=label)
         self.refresh_history()
         self.tabs.select(self.strategy_tab)
         report = result["report"]
@@ -1107,11 +1189,21 @@ class Workbench:
                 self.dsl_info.set(
                     f"复验通过 · 参数平台 {count}/{len(report['folds'])} 折入选 · 双成本配对区块 {evidence.get('complete_blocks', 0)} 个 · 描述性证据，不代表统计显著。\n{result['path']}"
                 )
+            if "family_protocol" in report:
+                family_count = report["family_protocol"]["families"]
+                n = report["family_protocol"]["total_declared_candidates"]
+                self.dsl_info.set(
+                    f"复验通过 · {family_count} 策略族 / {n} 候选 · 同折只评估一个训练胜者或现金 · 无显著性推断。\n{result['path']}"
+                )
             for i, fold in enumerate(report["folds"], 1):
                 for regime in ("base", "double_cost"):
                     label = f"折 {i} · {'双倍成本' if regime == 'double_cost' else '基准成本'}"
                     selected = fold["selected_candidate"]
-                    row(label, selected[:10] if selected else "现金（未选中）", fold["holdout"][regime]["candidate"])
+                    row(
+                        label,
+                        (fold.get("selected_family") or selected[:10]) if selected else "现金（未选中）",
+                        fold["holdout"][regime]["candidate"],
+                    )
                     row(label, "趋势 20 对照", fold["holdout"][regime]["trend20"])
         self.fill(self.dsl_table, rows)
 
@@ -1363,6 +1455,26 @@ def main(argv=None):
             )
             assert app.dsl_result["verified"]
             assert "robust_protocol" in app.dsl_result["report"]
+            wait_for(
+                lambda: app.dsl_result["report"]["schema"] == "evoquant.factor-family-study/1",
+                lambda: app.run_strategy(study=True, robust=True, family=True),
+            )
+            assert app.dsl_result["verified"]
+            assert app.dsl_result["report"]["family_protocol"]["families"] == 3
+            if args.with_cgk:
+                wait_for(lambda: getattr(app, "dsl_learning_result", None) is not None, app.learn_factor_family)
+                assert app.dsl_learning_result["report"]["new_training_receipts"] == 18
+                wait_for(
+                    lambda: app.dsl_learning_result["report"]["new_training_receipts"] == 0, app.learn_factor_family
+                )
+            from .independent_validation import write_demo
+
+            external_manifest = write_demo(app.workspace / "external-input-fixture")
+            wait_for(
+                lambda: getattr(app, "external_result", None) is not None, lambda: app.run_external(external_manifest)
+            )
+            assert app.external_result["verified"]
+            assert app.external_result["report"]["statistical_status"] == "descriptive_only"
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -1481,7 +1593,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay\n",
                     encoding="utf-8",
                 )
             return 0

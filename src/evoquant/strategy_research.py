@@ -11,6 +11,7 @@ from pathlib import Path
 from . import ENGINE_CONTRACT_VERSION
 from .data import Snapshot, synthetic
 from .engine import Config, Strategy, run
+from .factor_family import FAMILY_SCHEMA, catalog_candidates, select_family, training_evidence, training_scope
 from .market import MarketData
 from .report import digest, encoded
 from .strategy_dsl import MAX_PARAMS, SCHEMA, ExpressionStrategy, _decimal
@@ -226,13 +227,19 @@ def expression_study(
     test_size: int = 60,
     gap: int = 1,
     robust: bool = False,
+    family: bool = False,
 ) -> dict:
-    if type(robust) is not bool:
-        raise ValueError("robust must be boolean")
+    if type(robust) is not bool or type(family) is not bool or (family and not robust):
+        raise ValueError("invalid study mode; factor families require robust selection")
     from .robustness import block_summary, paired_excess, plateau
 
     identity = _identity(snapshot, config, source, market)
-    normalized_grid, variants = candidates(grid)
+    groups = ()
+    if family:
+        normalized_grid, groups = catalog_candidates(grid)
+        variants = tuple(v for group in groups for v in group.variants)
+    else:
+        normalized_grid, variants = candidates(grid)
     warmup = max(max(s.compiled().warmup for s in variants), 20)
     plan = _plan(len(snapshot.bars), warmup, min_train, test_size, gap)
     work = sum(2 * len(variants) * f.train_end + 8 * (f.test_end - f.test_start) for f in plan)
@@ -290,7 +297,9 @@ def expression_study(
             ),
             default=None,
         )
-        if robust:
+        if family:
+            index, family_records = select_family(groups, trials)
+        elif robust:
             index, plateau_records = plateau(normalized_grid, variants, trials)
         selected = variants[index] if index is not None else Strategy("cash")
         results = {}
@@ -330,8 +339,18 @@ def expression_study(
                 },
             }
         )
-        if robust:
+        if family:
+            folds[-1]["family_training"] = family_records
+            selected_id = folds[-1]["selected_candidate"]
+            scope = training_scope(train, config, market, normalized_grid, source)
+            folds[-1]["training_scope_sha256"] = scope
+            folds[-1]["training_evidence_sha256"] = training_evidence(scope, trials, family_records, selected_id)
+            folds[-1]["selected_family"] = next(
+                (g.name for g in groups if any(v.compiled().identity == selected_id for v in g.variants)), None
+            )
+        elif robust:
             folds[-1]["plateau"] = plateau_records
+        if robust:
             folds[-1]["paired_daily_excess_vs_trend20"] = paired
     summary = {}
     for regime in ("base", "double_cost"):
@@ -352,7 +371,7 @@ def expression_study(
             "risk_stops": sum(x["candidate"]["risk_stopped"] for x in summaries),
         }
     result = {
-        "schema": ROBUST_SCHEMA if robust else STUDY_SCHEMA,
+        "schema": FAMILY_SCHEMA if family else ROBUST_SCHEMA if robust else STUDY_SCHEMA,
         "engine_version": ENGINE_CONTRACT_VERSION,
         **identity,
         "grid": normalized_grid,
@@ -392,6 +411,21 @@ def expression_study(
         result["warning"] += (
             " Interior plateaus only; every immediate neighbour must pass training gates. Paired blocks are descriptive, not confidence intervals or multiple-testing control."
         )
+    if family:
+        result["catalog"] = result.pop("grid")
+        result["catalog_sha256"] = result.pop("grid_sha256")
+        result["family_protocol"] = {
+            "selection": "global_training_only_competition_across_local_plateau_winners",
+            "families": len(groups),
+            "total_declared_candidates": len(variants),
+            "evaluated_holdout_candidate_policies_per_fold": 1,
+            "multiplicity_status": "not_inferred_from_dependent_chronological_folds",
+            "training_receipts": "training content and selection only; no holdout content, no CGK write",
+            "automatic_deployment": False,
+        }
+        result["warning"] += (
+            " Multiple predeclared families compete only in training. Each holdout evaluates the single selected policy or cash; not independent hypotheses or corrected statistical significance."
+        )
     return result
 
 
@@ -405,14 +439,15 @@ def verify_expression(snapshot: Snapshot, report: dict, market: MarketData | Non
             source=report["source"],
             market=market,
         )
-    elif report["schema"] in {STUDY_SCHEMA, ROBUST_SCHEMA}:
+    elif report["schema"] in {STUDY_SCHEMA, ROBUST_SCHEMA, FAMILY_SCHEMA}:
         rebuilt = expression_study(
             snapshot,
-            report["grid"],
+            report["catalog"] if report["schema"] == FAMILY_SCHEMA else report["grid"],
             config,
             source=report["source"],
             market=market,
-            robust=report["schema"] == ROBUST_SCHEMA,
+            robust=report["schema"] in {ROBUST_SCHEMA, FAMILY_SCHEMA},
+            family=report["schema"] == FAMILY_SCHEMA,
             **report["parameters"],
         )
     else:
