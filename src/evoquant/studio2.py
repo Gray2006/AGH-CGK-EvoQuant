@@ -441,7 +441,9 @@ def _capture_native_webview(window, path: Path):
         stream.Dispose()
 
 
-def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list, with_cgk=False) -> None:
+def _webview_smoke(
+    window, receipt: Path, screenshot: Path | None, result: list, bridge: Studio2, with_cgk=False
+) -> None:
     """Real native WebView2 test, not a browser-rendered mock."""
 
     def expect_js(script, seconds=45):
@@ -487,11 +489,15 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list,
             _capture_native_webview(window, screenshot)
         # Actual unified operations run through JS -> allowlisted bridge, not subprocess.
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[1].click(); true')
-        expect_js('selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null')
+        expect_js(
+            'selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null && document.querySelectorAll("nav [data-subtool]").length===2'
+        )
         window.evaluate_js('document.querySelector(".runbar button[data-action=preview]").click(); true')
         expect_js("!busy && toolResults.preview && toolResults.preview.ok && toolResults.preview.result.rows.length>0")
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[3].click(); true')
-        expect_js('selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null')
+        expect_js(
+            'selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null && document.querySelectorAll("nav [data-subtool]").length===6 && !document.querySelector("#subnav-1")'
+        )
         window.evaluate_js(
             'let x=document.querySelector("input[data-field=lookback]"); x.value="12"; x.dispatchEvent(new Event("input")); true'
         )
@@ -502,6 +508,11 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list,
             '!busy && selectedTool==="simulation" && toolResults.backtest && toolResults.backtest.ok && toolResults.backtest.result.data.verified===true'
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        expect_js('document.querySelector("[data-curve-point=backtest]")!==null')
+        window.evaluate_js(
+            'let slider=document.querySelector("[data-curve-point=backtest]"); slider.value="0"; slider.dispatchEvent(new Event("input")); true'
+        )
+        expect_js('document.querySelector("#curve-reading").textContent.includes("原始第 1 点")')
         if screenshot:
             _capture_native_webview(window, screenshot.with_name(screenshot.stem + "-workspace.png"))
         # Verify primary modules in the same actual rendered work area.
@@ -519,6 +530,23 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list,
             window.evaluate_js(f'document.querySelector(".runbar button[data-action={action}]").click(); true')
             expect_js(f'!busy && toolResults["{action}"] && toolResults["{action}"].ok', 120)
             expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        # Synthetic local input uses a host-issued test picker token; no external account or OS chooser.
+        from .account_reconcile import demo as demo_account
+
+        fixture = demo_account(bridge._workspace / f"native-account-fixture-{uuid4().hex}")
+        token = bridge._tools._register_selection("vps-reconcile", "account_manifest", Path(fixture["manifest"]))[
+            "token"
+        ]
+        window.evaluate_js('showTool("vps"); selectAction("vps-reconcile"); true')
+        expect_js('document.querySelector(".runbar button[data-action=vps-reconcile]")!==null')
+        window.evaluate_js(f'writeDraft("vps-reconcile","account_manifest","{token}"); true')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=vps-reconcile]").click(); true')
+        expect_js(
+            '!busy && toolResults["vps-reconcile"]?.ok && toolResults["vps-reconcile"].result.data.status==="locally_reconciled" && '
+            'toolResults["vps-reconcile"].result.data.report.equity_change==="111" && '
+            'document.querySelector(".result-table").textContent.includes("外部净资金流")'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         if with_cgk:
             window.evaluate_js('showTool("cgk"); true')
             expect_js('selectedTool==="cgk" && document.querySelector("input[data-field=budget]")!==null')
@@ -551,7 +579,7 @@ def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list,
         )
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
-            "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, "
+            "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup zero model calls, " if with_cgk else "")
             + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
@@ -614,7 +642,7 @@ def main(argv=None):
     if args.self_test:
         result = []
         webview.start(
-            _webview_smoke, (window, args.receipt, args.screenshot, result, args.with_cgk), gui=gui, debug=False
+            _webview_smoke, (window, args.receipt, args.screenshot, result, bridge, args.with_cgk), gui=gui, debug=False
         )
         return result[0] if result else 1
     webview.start(gui=gui, debug=False)

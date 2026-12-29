@@ -491,6 +491,12 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .result-table td,.result-table th {max-width:250px;white-space:normal;overflow-wrap:anywhere;min-width:80px;text-align:left;padding:9px 10px;font-size:12px}
 .result-table {margin-top:12px}
 .tool-result {margin-top:16px}
+.verified-chart {margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.verified-chart svg {display:block;width:100%;height:160px;background:#0c141f;border-radius:6px;margin-top:8px}
+.verified-chart input[type=range] {width:100%;margin:8px 0}
+.verified-chart select {max-width:100%;width:auto}
+.chart-reading {min-height:20px;overflow-wrap:anywhere;font-size:12px;color:var(--mint)}
+
 .tool-busy {color:#efb568}
 @media (max-width:1000px){.tool-head {display:block}.tool-head select {max-width:none;margin-top:10px}.tool-form{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}}
 </style></head>
@@ -557,8 +563,9 @@ let timer=null;
 function message(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,6000);}
 function go(i){
   if(childNav[i]){
-    if(page===i && expandedNav.has(i)) expandedNav.delete(i); else expandedNav.add(i);
-  }
+    if(page===i && expandedNav.has(i)) expandedNav.delete(i);
+    else if(!allExpanded()) expandedNav=new Set([i]);
+  }else if(!allExpanded()) expandedNav=new Set();
   page=i;selectedTool=i===7?"settings":childNav[i]?.[0]?.[0]||null;render();if(i===6)refreshReports();
 }
 function switchScope(k){if(!scopes.find(x=>x[0]===k))return;market=k;render();}
@@ -648,7 +655,7 @@ function toolbar(s){
 function showTool(key){
   if(!(key in toolNames))return;
   const group=Object.keys(childNav).find(i=>childNav[i].some(pair=>pair[0]===key));
-  page=Number(group);selectedTool=key;expandedNav.add(page);render();
+  page=Number(group);selectedTool=key;if(!allExpanded())expandedNav=new Set([page]);render();
 }
 function groupTabs(){
   return '<div class="tool-tabs">'+(childNav[page]||[]).map(([k,t])=>'<button class="'+(k===selectedTool?'on':'')+'" data-key="'+k+'" onclick="showTool(this.dataset.key)">'+esc(t)+'</button>').join("")+'</div>';
@@ -679,17 +686,39 @@ function inputHtml(id,f){
 const advancedKeys=new Set(["initial_cash","fee_fixed","fee_bps","slippage_bps","max_allocation","max_drawdown","max_volume_fraction","rebalance_every","max_asset_weight","training"]);
 function selectAction(id){if(catalog[id]){currentAction[selectedTool]=id;render();}}
 function safeCell(x){return esc(x&&typeof x==="object"?JSON.stringify(x):x);}
+const curveSelections={};
+function curveDisplay(id,series){
+  const selection=curveSelections[id]||{series:0,point:-1}, n=Math.min(selection.series,series.length-1);
+  const c=series[n], p=c.points, index=selection.point<0?p.length-1:Math.min(selection.point,p.length-1);
+  const q=p[index], coords=p.map(x=>(25+x.x*.95)+","+(155-x.y*.13)).join(" ");
+  return '<div class="verified-chart"><div class="row"><strong>模拟权益 · 已复验观察点</strong><select aria-label="权益情景" data-curve-series="'+esc(id)+'" onchange="chooseCurve(this.dataset.curveSeries,this.value)">'+
+    series.map((x,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
+    '<small>'+esc(c.unit)+' · '+p.length+'/'+c.total+' 个观察点（长序列保留分段极值） · 非实盘</small>'+
+    '<svg viewBox="0 0 1000 185" preserveAspectRatio="none" role="img" aria-label="已复验模拟权益曲线"><path d="M25 25V155H975" stroke="#435265" fill="none"/><polyline points="'+coords+'" stroke="#5addb7" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line id="curve-marker" x1="'+(25+q.x*.95)+'" x2="'+(25+q.x*.95)+'" y1="25" y2="155" stroke="#d3a75d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+
+    '<input aria-label="查看观察点" data-curve-point="'+esc(id)+'" type="range" min="0" max="'+(p.length-1)+'" step="1" value="'+index+'" oninput="inspectCurve(this.dataset.curvePoint,this.value)">'+
+    '<div class="chart-reading" id="curve-reading">'+esc(q.at)+' · 权益 '+esc(q.equity)+' · 原始第 '+(q.index+1)+' 点</div><small>区间最小 '+esc(c.low)+' / 最大 '+esc(c.high)+'；横轴为观察顺序，连接线不代表区间成交。</small></div>';
+}
+function chooseCurve(id,value){curveSelections[id]={series:Number(value),point:-1};render();}
+function inspectCurve(id,value){
+  const series=toolResults[id]?.result?.curves;if(!series?.length)return;
+  const state=curveSelections[id]||{series:0,point:-1}, c=series[Math.min(state.series,series.length-1)], q=c.points[Number(value)];
+  if(!q)return;curveSelections[id]={series:state.series,point:Number(value)};
+  $("curve-reading").textContent=q.at+" · 权益 "+q.equity+" · 原始第 "+(q.index+1)+" 点";
+  const x=25+q.x*.95,$m=$("curve-marker");$m.setAttribute("x1",x);$m.setAttribute("x2",x);
+}
 function actualResult(id){
   const result=toolResults[id];
   if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
   let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  if(d['对账结论'])h+='<p class="note">'+esc(d['对账结论'])+'</p>';
   if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';
   if(rows.length){
     const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];
     h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
   }
+  if(Array.isArray(v.curves)&&v.curves.length) h+=curveDisplay(id,v.curves);
   h+='<details class="result-json" '+(rows.length?'':'open')+'><summary>实际结果与验证证据</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
   return h;
 }
@@ -735,7 +764,7 @@ async function runTool(id,automated=false){
   const submitted={...formDraft(id)};
   if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
   busy=true;render();
-  try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;
+  try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
     if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}
       else if(!automated)message("本地操作完成")}
     else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}

@@ -8,7 +8,7 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, replace
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from uuid import uuid4
 
@@ -323,6 +323,17 @@ add(
         file("provenance", "来源 JSON（可选）", ".json"),
         decimal("initial_equity", "初始权益（可选）", "", False),
     ),
+)
+add(
+    "vps-reconcile",
+    "账户权益与资金流对账",
+    "vps",
+    "仅限显式选择的本地单 USDT 线性账户清单及其目录内授权导出文件。复验不等于外部真实性认证，无账户连接。",
+    (
+        file("account_manifest", "本地账户资料清单 JSON", ".json", required=True),
+        file("account_report", "既有对账报告（留空＝新建）", ".json"),
+    ),
+    advanced=True,
 )
 add(
     "batch-create",
@@ -720,6 +731,29 @@ class LocalTools:
             return svc.vps_spot_experiment(w, a["history"], a["plan"], a["receipt"])
         if action == "vps-audit":
             return svc.vps_audit_experiment(w, a["fills"], a["contracts"], a["provenance"], a["initial_equity"] or "")
+        if action == "vps-reconcile":
+            from .account_reconcile import run
+
+            source, prior = a["account_manifest"], a.get("account_report")
+            target = prior or self._owned_path("reconcile", uuid4().hex, ".json")
+            if prior is None:
+                run(source, target)
+            run(source, target, verify=True)
+            report = svc.read_json(target)
+            conclusion = {
+                "locally_reconciled": "本地声明的金额已对平；并未认证外部真实性",
+                "unexplained_difference": "声明证据完整但存在未解释差额或仓位差异",
+                "insufficient_evidence": "仅计算已知分量；证据不足，不可认定完成对账",
+            }
+            return {
+                "path": target,
+                "verified": True,
+                "status": report["status"],
+                "对账结论": conclusion[report["status"]],
+                "all_monetary_evidence_declared_complete": report["all_monetary_evidence_declared_complete"],
+                "full_review_evidence_declared_complete": report["full_review_evidence_declared_complete"],
+                "report": report,
+            }
         if action.startswith("batch-"):
             db = self._owned_path("batch", a["alias"])
             if action == "batch-create":
@@ -829,6 +863,89 @@ class LocalTools:
         raise ValueError("操作未实现")
 
 
+def verified_curve_series(value):
+    """Bounded, exact observation samples from *verified* simulation reports only."""
+    if not isinstance(value, dict) or value.get("verified") is not True:
+        return []
+    report = value.get("report", value)
+    if not isinstance(report, dict):
+        return []
+    results = report.get("results", {})
+    candidates = list(results.items())[:8] if isinstance(results, dict) else []
+    if isinstance(report.get("result"), dict):
+        candidates = [("候选策略", report["result"])] + candidates[:7]
+    series = []
+    for name, result in candidates:
+        curve = result.get("curve") if isinstance(result, dict) else None
+        if not isinstance(curve, list) or not curve:
+            continue
+        rows = []
+        # Never invent missing timestamps or equity; unknown contracts have no chart.
+        minor = all(isinstance(row, dict) and "equity_minor" in row for row in curve)
+        key = "equity_minor" if minor else "equity"
+        for row in curve:
+            if not isinstance(row, dict):
+                break
+            at = row.get("date", row.get("at"))
+            amount = row.get(key)
+            if not isinstance(at, str) or not 1 <= len(at) <= 64 or amount is None:
+                break
+            try:
+                raw = str(amount)
+                if len(raw) > 80:
+                    break
+                equity = D(raw)
+                if not equity.is_finite() or abs(equity.as_tuple().exponent) > 100:
+                    break
+                if minor:
+                    with localcontext() as context:
+                        context.prec = 100
+                        equity = equity / 100
+            except ArithmeticError:
+                break
+            if equity.copy_abs() > D("1e30"):
+                break
+            rows.append((at, equity))
+        if len(rows) != len(curve):
+            continue
+        low = min(x[1] for x in rows)
+        high = max(x[1] for x in rows)
+        # Keep endpoints and the observed low/high in every bucket; not an interpolation.
+        if len(rows) <= 240:
+            indices = list(range(len(rows)))
+        else:
+            width = (len(rows) + 117) // 118
+            keep = {0, len(rows) - 1}
+            for start in range(0, len(rows), width):
+                bucket = range(start, min(start + width, len(rows)))
+                keep.add(min(bucket, key=lambda i: rows[i][1]))
+                keep.add(max(bucket, key=lambda i: rows[i][1]))
+            indices = sorted(keep)
+        with localcontext() as context:
+            context.prec = 160
+            points = [
+                {
+                    "index": i,
+                    "at": rows[i][0],
+                    "equity": format(rows[i][1], "f"),
+                    "x": i * 1000 // max(1, len(rows) - 1),
+                    "y": int((rows[i][1] - low) * 1000 / (high - low)) if high != low else 500,
+                }
+                for i in indices
+            ]
+        series.append(
+            {
+                "name": str(name)[:80],
+                "total": len(rows),
+                "points": points,
+                "unit": "报告金额单位（分转主单位）" if minor else "报告金额单位",
+                "low": format(low, "f"),
+                "high": format(high, "f"),
+            }
+        )
+    return series
+
+
 def visible_result(value):
     """Bound DOM payload; all omitted values remain in existing engine artifacts."""
     truncated = False
@@ -913,6 +1030,52 @@ def visible_result(value):
                         "执行口径问题": "—",
                     }
                 )
+        if data.get("schema") == "evoquant.vps-account-reconcile/1":
+            labels = {
+                "external_scope_cashflows": "外部净资金流",
+                "gross_realized_fill_pnl": "已实现成交毛盈亏",
+                "signed_trading_fees": "交易费用（带符号）",
+                "signed_funding": "资金费（带符号）",
+                "explicit_other_equity_adjustments": "其他已声明调整",
+                "unrealized_pnl_change": "未实现盈亏变化",
+                "equity_delta_minus_known_components": "权益变化减已知分量",
+                "wallet_delta_minus_known_components": "钱包变化减已知分量",
+                "opening_equity_minus_wallet_and_upnl": "期初权益与钱包及未实现盈亏差额",
+                "closing_equity_minus_wallet_and_upnl": "期末权益与钱包及未实现盈亏差额",
+                "opening_snapshot_upnl_minus_declared_positions": "期初快照与声明持仓未实现盈亏差额",
+                "closing_snapshot_upnl_minus_declared_positions": "期末快照与声明持仓未实现盈亏差额",
+                "opening_snapshot_upnl_minus_calculated_positions": "期初快照与计算持仓未实现盈亏差额",
+                "closing_snapshot_upnl_minus_calculated_positions": "期末快照与计算持仓未实现盈亏差额",
+            }
+            for key, amount in (
+                ("实际声明权益变化", data["equity_change"]),
+                ("实际声明钱包变化", data["wallet_change"]),
+                *data["known_components"].items(),
+                *data["differences"].items(),
+            ):
+                is_diff = key in data["differences"]
+                table.append(
+                    {
+                        "项目": labels.get(key, key),
+                        "金额（USDT）": amount,
+                        "说明": "未知或未提供"
+                        if amount is None
+                        else (
+                            "与已知证据有差额"
+                            if is_diff and D(amount) != 0
+                            else "与已知证据一致，不代表完整"
+                            if is_diff
+                            else "本地声明 / 计算值"
+                        ),
+                    }
+                )
+            for field in (
+                "missing_or_incomplete_monetary_streams",
+                "missing_snapshot_fields",
+                "missing_contract_specifications",
+            ):
+                for item in data[field]:
+                    table.append({"项目": item, "金额（USDT）": None, "说明": "缺失或不完整证据"})
         for name, result in data.get("results", {}).items() if isinstance(data.get("results"), dict) else ():
             metric(name, result)
         if isinstance(data.get("result"), dict):
@@ -973,6 +1136,9 @@ def visible_result(value):
                 "stream",
                 "eligible_for_generic_portfolio",
                 "local_integrity_and_alignment_pass",
+                "all_monetary_evidence_declared_complete",
+                "full_review_evidence_declared_complete",
+                "对账结论",
             )
             if k in value
         }
@@ -986,4 +1152,4 @@ def visible_result(value):
             summary["verified"] = critical["verified"]
     else:
         summary = project(value)
-    return {"data": summary, "rows": rows, "truncated": truncated}
+    return {"data": summary, "rows": rows, "truncated": truncated, "curves": verified_curve_series(value)}

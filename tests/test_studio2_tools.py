@@ -33,6 +33,12 @@ def test_major_real_workbench_actions(tmp_path):
     run = b.state()["snapshots"]["GENERIC"]["run"]
     result = b.run_action("replay", {"run": run})
     assert result["ok"] and result["result"]["data"]["verified"] is True
+    curves = result["result"]["curves"]
+    assert (
+        curves
+        and curves[0]["points"][-1]["equity"]
+        == svc.reopen(tmp_path / run)["results"][curves[0]["name"]]["curve"][-1]["equity"]
+    )
     out = b.run_action("export-fills", {"run": run})
     assert out["ok"] and (tmp_path / "studio2-managed" / out["result"]["data"]["path"]).is_file()
     assert not b.native("paper")["ok"]
@@ -146,3 +152,59 @@ def test_data_quality_audit_is_advanced_local_and_replayable(tmp_path):
     blocked = b.run_action("data-audit", {"audit_manifest": token2})
     assert blocked["ok"] and blocked["result"]["data"]["status"] == "blocked"
     assert blocked["result"]["data"]["eligible_for_generic_portfolio"] is False
+
+
+def test_verified_curve_bounds_and_exact_extrema():
+    from evoquant.studio2_tools import verified_curve_series
+
+    curve = [{"date": f"point-{i}", "equity_minor": i * 100} for i in range(1000)]
+    curve[41]["equity_minor"] = -12345
+    curve[49]["equity_minor"] = 987654
+    report = {"verified": True, "report": {"results": {"base": {"curve": curve}}}}
+    chart = verified_curve_series(report)[0]
+    by_index = {p["index"]: p for p in chart["points"]}
+    assert len(by_index) <= 240 and chart["total"] == 1000
+    assert {0, 41, 49, 999} <= set(by_index)
+    assert chart["low"] == "-123.45" and chart["high"] == "9876.54"
+    assert by_index[41]["y"] == 0 and by_index[49]["y"] == 1000
+    assert by_index[0]["x"] == 0 and by_index[999]["x"] == 1000
+    assert by_index[49]["at"] == "point-49"
+    assert verified_curve_series({**report, "verified": False}) == []
+    curve[33]["equity_minor"] = "NaN"
+    assert verified_curve_series(report) == []
+
+
+def test_vps_account_reconciliation_in_existing_workspace(tmp_path):
+    import json
+    from pathlib import Path
+
+    from evoquant.account_reconcile import demo
+
+    manifest = Path(demo(tmp_path / "input")["manifest"])
+    b = Studio2(tmp_path / "work")
+    assert ACTIONS["vps-reconcile"].tool == "vps" and ACTIONS["vps-reconcile"].advanced
+    assert not b.run_action("vps-reconcile", {"account_manifest": str(manifest)})["ok"]
+    t = b._tools._register_selection("vps-reconcile", "account_manifest", manifest)["token"]
+    result = b.run_action("vps-reconcile", {"account_manifest": t})
+    assert result["ok"], result
+    payload = result["result"]
+    assert payload["data"]["verified"] is True and payload["data"]["status"] == "locally_reconciled"
+    assert payload["data"]["report"]["equity_change"] == "111"
+    assert payload["data"]["report"]["account_reconstruction_certified"] is False
+    assert any(r["项目"] == "外部净资金流" and r["金额（USDT）"] == "80" for r in payload["rows"])
+    saved = tmp_path / "work" / "studio2-managed" / payload["data"]["path"]
+    original = saved.read_bytes()
+    report_token = b._tools._register_selection("vps-reconcile", "account_report", saved)["token"]
+    replay = b.run_action("vps-reconcile", {"account_manifest": t, "account_report": report_token})
+    assert replay["ok"] and saved.read_bytes() == original
+    # Missing funding is not zero; it makes the overall conclusion insufficient.
+    partial = json.loads(manifest.read_bytes())
+    del partial["inputs"]["funding"]
+    manifest.write_bytes(encoded(partial))
+    t = b._tools._register_selection("vps-reconcile", "account_manifest", manifest)["token"]
+    result = b.run_action("vps-reconcile", {"account_manifest": t})
+    assert result["ok"] and result["result"]["data"]["status"] == "insufficient_evidence"
+    assert not result["result"]["data"]["all_monetary_evidence_declared_complete"]
+    assert "证据不足" in result["result"]["data"]["对账结论"]
+    assert not b.run_action("vps-reconcile", {"account_manifest": t, "account_report": report_token})["ok"]
+    assert saved.read_bytes() == original
