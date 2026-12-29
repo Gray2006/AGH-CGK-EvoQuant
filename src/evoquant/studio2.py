@@ -618,7 +618,7 @@ def _webview_smoke(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="EvoQuant Studio 2 独立视觉工作台（未发布）")
+    parser = argparse.ArgumentParser(description="EvoQuant Studio 2 量化研究工作台")
     parser.add_argument("--workspace", type=Path, default=Path.home() / ".evoquant" / "runs")
     parser.add_argument("--native-page", choices=PAGES)
     parser.add_argument("--native-self-test", action="store_true", help="离线检查此前原版回滚运行时（只用于验收）")
@@ -656,9 +656,9 @@ def main(argv=None):
     try:
         import webview
     except ImportError:
-        parser.error("Studio 2 预览需要 pywebview；原版 Tk 不需要此依赖")
+        parser.error("Studio 2 需要 pywebview；原版 Tk 不需要此依赖")
     window = webview.create_window(
-        "EvoQuant Studio 2 · 实际研究预览",
+        f"EvoQuant Studio 2 · v{__version__}",
         html=_html(webview_runtime=True),
         js_api=bridge,
         width=1000 if args.self_test else 1440,

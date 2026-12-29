@@ -1,5 +1,7 @@
 # EvoQuant 桌面工作台
 
+**v0.9.0 默认启动 [Studio 2 单窗口工作台](STUDIO2_PREVIEW.md)**（七大类别、十四个按需展开的二级入口）。Windows 需要 Edge WebView2 Runtime；原版 Tk 工作台完整保留。使用 `EvoQuant.exe --native-page dashboard` 或从设置页明确打开原版。下文保留原版操作与更新设置说明，Studio 2 默认离线、联网功能需显式开启。
+
 以本地工作台方式呈现同一套确定性回测、风险约束、样本外验证与可选 CGK 实验。桌面客户端不另写成交或风险逻辑，不调用券商、交易所或模型接口；可选自动检查更新只读 GitHub 正式发行元数据。
 
 ## 启动

@@ -511,7 +511,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
     <button onclick="go(8)">ⓘ　关于 EvoQuant</button>
     <small style="margin:0" id="version">EvoQuant</small><br>
     <span class="up">●　离线模拟</span><br>
-    <small style="margin:0">独立 Studio 2 · 预览版</small>
+    <small style="margin:0">Studio 2 · 量化研究</small>
   </div>
 </aside>
 <main>
@@ -537,7 +537,7 @@ const icons = [
         "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
       ];
 const scopes = [["CN_A","A 股"],["US_EQUITY","美股"],["HK_EQUITY","港股"],["CRYPTO_SPOT","加密现货"],["GENERIC","通用"],["PORTFOLIO","组合"]];
-let state = initialState || {version:"0.8.0",snapshots:{},tasks:[]};
+let state = initialState || {version:"0.9.0",snapshots:{},tasks:[]};
 const childNav = {
   1:[["data","行情与规则"],["live","只读实时行情"]],
   2:[["paper","模拟账户"],["history-paper","历史模拟"]],
@@ -784,7 +784,7 @@ function render(){
   if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
   else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
   else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
-  else if(page===8)body='<section><h2>'+esc(names[page])+' · 独立预览</h2><p class="note">除明确公开行情/版本查询外均本地离线；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===8)body='<section><h2>'+esc(names[page])+' · 工作台</h2><p class="note">除明确公开行情/版本查询外均本地离线；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
   else if(selectedTool)body=groupTabs()+toolPage();
   $("view").innerHTML=body;
 }

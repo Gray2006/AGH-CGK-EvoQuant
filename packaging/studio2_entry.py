@@ -1,4 +1,4 @@
-"""Experimental standalone Studio 2 executable; original desktop entry stays intact."""
+"""Studio 2 executable; original desktop entry stays intact."""
 
 from evoquant.studio2 import main
 

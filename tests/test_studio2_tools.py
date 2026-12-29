@@ -1,7 +1,7 @@
 """Actual single-window bridge contracts; no paid services or online market data."""
 
+from evoquant import __version__, updates
 from evoquant import desktop_service as svc
-from evoquant import updates
 from evoquant.report import encoded
 from evoquant.studio2 import Studio2
 from evoquant.studio2_tools import ACTIONS
@@ -93,13 +93,13 @@ def test_offline_default_and_explicit_no_network_fixture(tmp_path, monkeypatch):
 
     def fetch(version):
         called.append(version)
-        return updates.UpdateResult("current", "v0.8.0", updates.RELEASES_URL + "/tag/v0.8.0", True)
+        return updates.UpdateResult("current", f"v{version}", updates.RELEASES_URL + f"/tag/v{version}", True)
 
     monkeypatch.setattr(updates, "fetch_update", fetch)
     assert not b.tool_catalog()["updates"]["automatic"]
     assert b.startup_update()["status"] == "skipped" and not called
     assert b.run_action("update-config", {"automatic": "开启"})["ok"]
-    assert b.startup_update()["status"] == "current" and called == ["0.8.0"]
+    assert b.startup_update()["status"] == "current" and called == [__version__]
     assert b.startup_update()["status"] == "skipped"
     assert b.run_action("update-check", {})["ok"] and len(called) == 2
     assert b.run_action("update-config", {"automatic": "关闭"})["ok"]
