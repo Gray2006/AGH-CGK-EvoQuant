@@ -203,10 +203,83 @@ def main(argv: list[str] | None = None) -> int:
         else:
             exp.add_argument("--manifest", type=Path, required=True)
             exp.add_argument("--out" if action == "factor-review" else "--report", type=Path, required=True)
+    for action in ("portfolio-demo", "portfolio-run", "portfolio-study", "verify-portfolio", "verify-portfolio-study"):
+        portfolio = actions.add_parser(action, help="offline synchronized portfolio configuration and study")
+        if action == "portfolio-demo":
+            portfolio.add_argument("--out", type=Path, required=True)
+        else:
+            portfolio.add_argument("--manifest", type=Path, required=True)
+            if action in {"portfolio-study", "verify-portfolio-study"}:
+                portfolio.add_argument("--study", type=Path)
+            portfolio.add_argument("--report" if action.startswith("verify-") else "--out", type=Path, required=True)
+    for action in ("factor-mine", "verify-mining"):
+        mining = actions.add_parser(action, help="bounded symbolic factor grammar mining on training only")
+        mining.add_argument("--csv", type=Path)
+        mining.add_argument("--profile", type=Path)
+        if action == "factor-mine":
+            mining.add_argument("--catalog", type=Path, required=True)
+            mining.add_argument("--out", type=Path, required=True)
+            for field in Config.__dataclass_fields__:
+                mining.add_argument("--" + field.replace("_", "-"), default=getattr(Config(), field))
+        else:
+            mining.add_argument("--report", type=Path, required=True)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"factor-explore", "factor-review", "verify-factor-review"}:
+        if args.action in {
+            "portfolio-demo",
+            "portfolio-run",
+            "portfolio-study",
+            "verify-portfolio",
+            "verify-portfolio-study",
+        }:
+            from .portfolio import default_study, portfolio_report, portfolio_study, write_demo
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            if args.action == "portfolio-demo":
+                manifest = write_demo(args.out)
+                result = {"status": "CREATED_ARTIFICIAL_FIXTURE", "manifest": str(manifest)}
+            else:
+                is_study = args.action in {"portfolio-study", "verify-portfolio-study"}
+                report = (
+                    portfolio_study(args.manifest, read_object(args.study) if args.study else default_study())
+                    if is_study
+                    else portfolio_report(args.manifest)
+                )
+                if args.action.startswith("verify-"):
+                    if report != read_object(args.report, REPORT_LIMIT):
+                        raise ValueError("portfolio report recomputation differs")
+                    result = {"status": "VERIFIED", "schema": report["schema"]}
+                else:
+                    write_report(args.out, report)
+                    result = {"status": "SIMULATED", "schema": report["schema"]}
+        elif args.action in {"factor-mine", "verify-mining"}:
+            from dataclasses import replace
+
+            from .factor_mining import mine, verify_mining
+            from .market import load_market, load_profile
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            if args.profile and not args.csv:
+                raise ValueError("market profile needs matching local training CSV")
+            market = load_market(args.csv, load_profile(args.profile)) if args.profile else None
+            snapshot = market.snapshot if market else load(args.csv) if args.csv else synthetic()
+            source = "market_profile" if market else "user_csv" if args.csv else "synthetic"
+            if args.action == "factor-mine":
+                config = Config(**{name: getattr(args, name) for name in Config.__dataclass_fields__})
+                if market:
+                    if args.fee_fixed != Config().fee_fixed or args.fee_bps != Config().fee_bps:
+                        raise ValueError("market fees come from the declared profile")
+                    config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+                report = mine(snapshot, read_object(args.catalog), config, source=source, market=market)
+                write_report(args.out, report)
+                result = {"status": "SIMULATED", "schema": report["schema"]}
+            else:
+                report = read_object(args.report, REPORT_LIMIT)
+                if report.get("source") != source or not verify_mining(snapshot, report, market=market):
+                    raise ValueError("mining report recomputation differs")
+                result = {"status": "VERIFIED", "schema": report["schema"]}
+        elif args.action in {"factor-explore", "factor-review", "verify-factor-review"}:
             from dataclasses import replace
 
             from .factor_exploration import explore, review

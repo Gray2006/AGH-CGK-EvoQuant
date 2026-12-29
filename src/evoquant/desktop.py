@@ -110,6 +110,7 @@ class Workbench:
         self.history_paper_tab = self.page("08  历史模拟")
         self.live_tab = self.page("09  实时行情")
         self.strategy_tab = self.page("10  策略工坊")
+        self.portfolio_tab = self.page("11  组合研究")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -121,6 +122,7 @@ class Workbench:
         self.make_history_paper()
         self.make_live()
         self.make_strategy()
+        self.make_portfolio()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -611,6 +613,8 @@ class Workbench:
             ("external-*", "外部统计验证"),
             ("explore-*", "CGK 主动探索"),
             ("sealed-review-*", "冻结候选外部验证"),
+            ("portfolio-*", "组合研究"),
+            ("mining-*", "策略结构挖掘"),
         ):
             rows.extend(
                 (p.name, kind)
@@ -618,7 +622,7 @@ class Workbench:
                 if p.is_dir()
                 and not p.is_symlink()
                 and (
-                    not pattern.startswith(("strategy-", "external-", "sealed-review-"))
+                    not pattern.startswith(("strategy-", "external-", "sealed-review-", "portfolio-", "mining-"))
                     or (p / "report.json").is_file()
                 )
                 and (not pattern.startswith("explore-") or (p / "training.sqlite").is_file())
@@ -634,6 +638,10 @@ class Workbench:
         path = self.workspace / name
         if name.startswith("rolling-"):
             self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("portfolio-"):
+            self.start("组合研究复验", lambda: svc.reopen_portfolio(path), self.show_portfolio)
+        elif name.startswith("mining-"):
+            self.start("策略结构挖掘复验", lambda: svc.reopen_mining(path), self.show_mining)
         elif name.startswith("sealed-review-"):
             self.start("封存候选复验", lambda: svc.reopen_exploration_review(path), self.show_exploration_review)
         elif name.startswith("explore-"):
@@ -1294,6 +1302,206 @@ class Workbench:
                     row(label, "趋势 20 对照", fold["holdout"][regime]["trend20"])
         self.fill(self.dsl_table, rows)
 
+    def make_portfolio(self):
+        p = self.portfolio_tab
+        self.title(
+            p,
+            "多资产、多策略组合与结构挖掘",
+            "同币种共享现金、动态权重、先卖后买、组合级风控。留空使用人工数据。挖掘只使用 01 页训练行情。",
+        )
+        self.portfolio_manifest = tk.StringVar()
+        self.portfolio_study = tk.StringVar()
+        self.mining_catalog = tk.StringVar()
+        self.chooser(p, "组合清单 JSON", self.portfolio_manifest, ".json")
+        self.chooser(p, "配置研究 JSON（可选）", self.portfolio_study, ".json")
+        self.chooser(p, "因子语法 JSON（可选）", self.mining_catalog, ".json")
+        controls = ttk.Frame(p)
+        controls.pack(fill="x", pady=3)
+        self.portfolio_mode = tk.StringVar(value="清单原设置")
+        self.portfolio_interval = tk.StringVar()
+        self.portfolio_cap = tk.StringVar()
+        ttk.Label(controls, text="权重规则").pack(side="left")
+        ttk.Combobox(
+            controls,
+            textvariable=self.portfolio_mode,
+            values=("清单原设置", "fixed", "equal_active", "inverse_volatility", "greedy_min_variance"),
+            state="readonly",
+            width=22,
+        ).pack(side="left", padx=5)
+        for label, var in (("再平衡间隔", self.portfolio_interval), ("单资产上限(0–1)", self.portfolio_cap)):
+            ttk.Label(controls, text=label).pack(side="left", padx=4)
+            ttk.Entry(controls, textvariable=var, width=7).pack(side="left", padx=4)
+        bar = ttk.Frame(p)
+        bar.pack(fill="x", pady=4)
+        self.button(bar, "组合配置回测", self.run_portfolio, side="left")
+        self.button(bar, "训练优化与样本外", lambda: self.run_portfolio(study=True), side="left", padx=8)
+        self.button(bar, "自动挖掘策略结构", self.run_mining, side="left", padx=8)
+        self.portfolio_info = tk.StringVar(value="输入或选择冻结清单，或直接用人工演示；不连接券商。")
+        ttk.Label(p, textvariable=self.portfolio_info, wraplength=1050).pack(anchor="w", pady=5)
+        self.portfolio_canvas = tk.Canvas(p, height=112, bg=BG, highlightthickness=0)
+        self.portfolio_canvas.pack(fill="x", pady=4)
+        self.portfolio_table = self.table(
+            p, {"name": "项目", "kind": "配置", "ret": "净收益", "risk": "回撤", "fills": "成交", "status": "状态"}, 6
+        )
+        self.portfolio_table.column("kind", width=300)
+
+    def run_portfolio(self, *, study=False):
+        manifest = Path(self.portfolio_manifest.get()).expanduser() if self.portfolio_manifest.get().strip() else None
+        study_path = Path(self.portfolio_study.get()).expanduser() if self.portfolio_study.get().strip() else None
+        overrides = {}
+        try:
+            if self.portfolio_mode.get() != "清单原设置":
+                overrides["allocation_mode"] = self.portfolio_mode.get()
+            if self.portfolio_interval.get().strip():
+                overrides["rebalance_every"] = int(self.portfolio_interval.get())
+            if self.portfolio_cap.get().strip():
+                overrides["max_asset_weight"] = self.portfolio_cap.get().strip()
+        except ValueError:
+            self.status.set("再平衡间隔应为整数")
+            return
+        self.start(
+            "组合研究",
+            lambda: svc.portfolio_experiment(
+                self.workspace, manifest, study=study, study_path=study_path, overrides=overrides
+            ),
+            self.show_portfolio,
+        )
+
+    def show_portfolio(self, result):
+        self.portfolio_result = result
+        self.tabs.select(self.portfolio_tab)
+        self.refresh_history()
+        r = result["report"]
+        self.portfolio_canvas.delete("all")
+        rows = []
+        for key, label in (
+            ("name", "项目"),
+            ("kind", "配置"),
+            ("ret", "模拟净收益"),
+            ("risk", "回撤"),
+            ("fills", "成交"),
+            ("status", "状态"),
+        ):
+            self.portfolio_table.heading(key, text=label)
+        if "results" in r:
+            colors = {
+                "base": "#64d9bd",
+                "double_cost": "#e6b968",
+                "equal_hold_benchmark": "#a89de7",
+                "equal_hold_double_cost": "#93a6b8",
+            }
+            width = max(700, self.portfolio_canvas.winfo_width())
+            equity = [x["equity_minor"] for val in r["results"].values() for x in val["curve"]]
+            low, high = min(equity), max(equity)
+            span = max(1, high - low)
+            for name, val in r["results"].items():
+                m = val["metrics"]
+                rows.append(
+                    (
+                        name,
+                        r["manifest"]["allocation_mode"] if not name.startswith("equal_hold") else "等权持有",
+                        pct(m["net_return"]),
+                        pct(m["max_drawdown"]),
+                        m["fills"],
+                        "风控停止" if m["risk_stopped"] else f"标记超限 {m['marked_cap_breach_sessions']}",
+                    )
+                )
+                points = []
+                for i, x in enumerate(val["curve"]):
+                    points.extend(
+                        (
+                            15 + i * (width - 30) / max(1, len(val["curve"]) - 1),
+                            100 - (x["equity_minor"] - low) * 85 / span,
+                        )
+                    )
+                if len(points) >= 4:
+                    self.portfolio_canvas.create_line(*points, fill=colors[name], width=2)
+            self.portfolio_info.set(
+                f"复验通过 · {len(r['manifest']['assets'])} 资产 · {r['results']['base']['ledger_reconciled_sessions']} 日共享账本一致 · 青/金/紫/灰：原成本/双成本/等权/双成本等权。\n{result['path']}"
+            )
+        else:
+            for i, fold in enumerate(r["folds"], 1):
+                chosen = fold["selected"]
+                for key in (
+                    "candidate_base",
+                    "candidate_double_cost",
+                    "equal_hold_benchmark",
+                    "equal_hold_double_cost",
+                ):
+                    m = fold["holdout"][key]
+                    label = (
+                        chosen["mode"]
+                        if chosen and key.startswith("candidate")
+                        else "等权持有"
+                        if key.startswith("equal_hold")
+                        else "无候选，现金"
+                    )
+                    rows.append(
+                        (
+                            f"折 {i} {key}",
+                            label,
+                            pct(m["net_return"]) if m else "现金",
+                            pct(m["max_drawdown"]) if m else "0",
+                            m["fills"] if m else 0,
+                            "停止" if m and m["risk_stopped"] else "仅描述",
+                        )
+                    )
+            self.portfolio_canvas.create_text(
+                15, 35, text="时序独立留出保留对照；不从测试结果反选配置。", anchor="w", fill=MUTED
+            )
+            self.portfolio_info.set(
+                f"复验通过 · {len(r['folds'])} 折 · {r['train_trials']} 次训练配置试验 · 只作研究描述。\n{result['path']}"
+            )
+        self.fill(self.portfolio_table, rows)
+
+    def run_mining(self):
+        try:
+            csv, profile = self.source()
+            cfg = Config(**{k: v.get() for k, v in self.params.items()})
+            catalog = Path(self.mining_catalog.get()).expanduser() if self.mining_catalog.get().strip() else None
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "自动策略结构挖掘",
+            lambda: svc.mining_experiment(self.workspace, csv, profile, catalog, cfg),
+            self.show_mining,
+        )
+
+    def show_mining(self, result):
+        self.mining_result = result
+        self.tabs.select(self.portfolio_tab)
+        self.refresh_history()
+        self.portfolio_canvas.delete("all")
+        self.portfolio_canvas.create_text(
+            15, 35, text="白名单因子语法生成表达式；所有样本均训练，不声称样本外有效。", anchor="w", fill=MUTED
+        )
+        r = result["report"]
+        for key, label in (
+            ("name", "候选"),
+            ("kind", "表达式"),
+            ("ret", "最差训练收益"),
+            ("risk", "最差回撤"),
+            ("fills", "结构项"),
+            ("status", "训练门禁"),
+        ):
+            self.portfolio_table.heading(key, text=label)
+        rows = [
+            (
+                x["candidate"][:10],
+                x["spec"]["expression"],
+                pct(x["worst_training_return"]),
+                pct(x["worst_training_drawdown"]),
+                x["terms"],
+                "通过" if x["eligible"] else "拒绝",
+            )
+            for x in r["records"]
+        ]
+        self.fill(self.portfolio_table, rows)
+        self.portfolio_info.set(
+            f"复验通过 · {r['candidate_count']} 结构 · {r['training_backtests']} 次训练回测 · {'训练候选已选，待独立复验' if r['selected_candidate'] else '无合格候选'}。\n{result['path']}"
+        )
+
     def make_help(self):
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
@@ -1607,6 +1815,16 @@ def main(argv=None):
             )
             assert app.external_result["verified"]
             assert app.external_result["report"]["statistical_status"] == "descriptive_only"
+            wait_for(lambda: getattr(app, "portfolio_result", None) is not None, app.run_portfolio)
+            assert app.portfolio_result["verified"]
+            assert app.portfolio_result["report"]["results"]["base"]["ledger_reconciled_sessions"] == 240
+            wait_for(
+                lambda: app.portfolio_result["report"]["schema"] == "evoquant.portfolio-study/1",
+                lambda: app.run_portfolio(study=True),
+            )
+            assert app.portfolio_result["verified"]
+            wait_for(lambda: getattr(app, "mining_result", None) is not None, app.run_mining)
+            assert app.mining_result["verified"] and app.mining_result["report"]["candidate_count"] == 48
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -1725,7 +1943,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining\n",
                     encoding="utf-8",
                 )
             return 0

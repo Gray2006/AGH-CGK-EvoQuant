@@ -1,0 +1,31 @@
+{
+  "candidate_budget": 64,
+  "factors": [
+    {
+      "kind": "sma_above",
+      "window": 20
+    },
+    {
+      "kind": "momentum_above",
+      "threshold": "0",
+      "window": 5
+    },
+    {
+      "kind": "rsi_below",
+      "threshold": "80",
+      "window": 5
+    },
+    {
+      "kind": "volatility_below",
+      "threshold": "0.02",
+      "window": 5
+    }
+  ],
+  "max_terms": 3,
+  "operators": [
+    "and",
+    "or"
+  ],
+  "schema": "evoquant.factor-mining-catalog/1",
+  "training_blocks": 2
+}

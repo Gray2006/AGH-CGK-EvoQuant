@@ -601,3 +601,124 @@ def reopen_exploration_review(path: Path) -> dict:
     if actual != report or ref.get("training_receipt_sha256") != actual["sealed_training"]["training_receipt_sha256"]:
         raise ValueError("冻结候选复验报告不一致")
     return {"path": path, "report": report, "verified": True}
+
+
+def portfolio_experiment(
+    workspace: Path,
+    manifest_path: Path | None,
+    *,
+    study: bool = False,
+    study_path: Path | None = None,
+    overrides: dict | None = None,
+) -> dict:
+    from .independent_validation import _contained
+    from .portfolio import MAX_ASSETS, SCHEMA, default_study, load_portfolio, write_demo
+    from .strategy_research import read_object
+
+    out = new_run(workspace, "portfolio")
+    if manifest_path is None:
+        manifest = write_demo(out)
+    else:
+        original = read_object(manifest_path)
+        entries = original.get("assets")
+        if original.get("schema") != SCHEMA or type(entries) is not list or not 2 <= len(entries) <= MAX_ASSETS:
+            raise ValueError("无效组合清单")
+        # Validate all original files before freezing only authorized inputs.
+        load_portfolio(manifest_path)
+        out.mkdir()
+        (out / "original-manifest.json").write_bytes(encoded(original))
+        root = manifest_path.resolve().parent
+        for i, entry in enumerate(entries):
+            source = _contained(root, entry["csv"], entry["sha256"], 32 * 1024 * 1024)
+            local = f"asset-{i}.csv"
+            (out / local).write_bytes(source.read_bytes())
+            entry["csv"] = local
+        manifest = out / "manifest.json"
+        manifest.write_bytes(encoded(original))
+    if overrides:
+        if set(overrides) - {"allocation_mode", "rebalance_every", "max_asset_weight", "risk_lookback"}:
+            raise ValueError("未知组合设置")
+        obj = read_object(manifest)
+        (out / "before-ui-overrides.json").write_bytes(encoded(obj))
+        obj.update(overrides)
+        manifest.write_bytes(encoded(obj))
+        load_portfolio(manifest)
+    if study:
+        spec = read_object(study_path) if study_path else default_study()
+        (out / "study.json").write_bytes(encoded(spec))
+        invoke("portfolio-study", "--manifest", manifest, "--study", out / "study.json", "--out", out / "report.json")
+    else:
+        invoke("portfolio-run", "--manifest", manifest, "--out", out / "report.json")
+    return reopen_portfolio(out)
+
+
+def reopen_portfolio(path: Path) -> dict:
+    from .portfolio import REPORT_SCHEMA, STUDY_SCHEMA
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择组合研究运行目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    if report["schema"] == STUDY_SCHEMA:
+        invoke(
+            "verify-portfolio-study",
+            "--manifest",
+            path / "manifest.json",
+            "--study",
+            path / "study.json",
+            "--report",
+            path / "report.json",
+        )
+    elif report["schema"] == REPORT_SCHEMA:
+        invoke("verify-portfolio", "--manifest", path / "manifest.json", "--report", path / "report.json")
+    else:
+        raise ValueError("未知组合研究格式")
+    return {"path": path, "report": report, "verified": True}
+
+
+def mining_experiment(
+    workspace: Path, csv: Path | None, profile: Path | None, catalog_path: Path | None, config: Config
+) -> dict:
+    from .factor_mining import default_mining_catalog, enumerate_candidates
+    from .strategy_research import read_object
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套训练行情 CSV")
+    catalog = read_object(catalog_path) if catalog_path else default_mining_catalog()
+    normalized, _ = enumerate_candidates(catalog)
+    data = load_market(csv, load_profile(profile)) if profile else load(csv) if csv else None
+    out = new_run(workspace, "mining")
+    out.mkdir()
+    (out / "catalog.json").write_bytes(encoded(normalized))
+    args = []
+    if profile:
+        (out / "training.csv").write_bytes(data.snapshot.raw)
+        (out / "profile.json").write_bytes(encoded(data.profile.__dict__))
+        args.extend(["--csv", out / "training.csv", "--profile", out / "profile.json"])
+    elif csv:
+        (out / "training.csv").write_bytes(data.raw)
+        args.extend(["--csv", out / "training.csv"])
+    options = ["factor-mine", "--catalog", out / "catalog.json", "--out", out / "report.json", *args]
+    for field in Config.__dataclass_fields__:
+        if profile and field in {"fee_fixed", "fee_bps"}:
+            continue
+        options.extend(["--" + field.replace("_", "-"), getattr(config, field)])
+    invoke(*options)
+    return reopen_mining(out)
+
+
+def reopen_mining(path: Path) -> dict:
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择策略结构挖掘运行目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    args = []
+    if report["source"] in {"market_profile", "user_csv"}:
+        args.extend(["--csv", path / "training.csv"])
+    if report["source"] == "market_profile":
+        args.extend(["--profile", path / "profile.json"])
+    if read_object(path / "catalog.json") != report["catalog"]:
+        raise ValueError("挖掘目录与报告不一致")
+    invoke("verify-mining", "--report", path / "report.json", *args)
+    return {"path": path, "report": report, "verified": True}
