@@ -162,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
             strategy_parser.add_argument("--min-train", type=int, default=80)
             strategy_parser.add_argument("--test-size", type=int, default=60)
             strategy_parser.add_argument("--gap", type=int, default=1)
+            strategy_parser.add_argument("--robust", action="store_true", help="require interior parameter plateaus")
     strategy_check = actions.add_parser("verify-strategy", help="recompute an exact expression research report")
     strategy_check.add_argument("report", type=Path)
     strategy_check.add_argument("--csv", type=Path)
@@ -217,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
                         min_train=args.min_train,
                         test_size=args.test_size,
                         gap=args.gap,
+                        robust=args.robust,
                     )
                 write_report(args.out, report)
                 result = {"status": "SIMULATED", "schema": report["schema"], "report": str(args.out)}

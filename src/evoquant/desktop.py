@@ -1025,6 +1025,7 @@ class Workbench:
         row.pack(fill="x", pady=4)
         self.button(row, "表达式回测并复验", self.run_strategy, side="left")
         self.button(row, "训练选参与双成本样本外复验", lambda: self.run_strategy(study=True), side="left", padx=8)
+        self.button(row, "参数平台稳健性", lambda: self.run_strategy(study=True, robust=True), side="left")
         ttk.Label(p, textvariable=self.dsl_info, wraplength=950).pack(anchor="w", pady=8)
         self.dsl_table = self.table(
             p,
@@ -1041,7 +1042,7 @@ class Workbench:
         self.dsl_table.column("name", width=170)
         self.dsl_table.column("strategy", width=170)
 
-    def run_strategy(self, *, study=False):
+    def run_strategy(self, *, study=False, robust=False):
         try:
             csv, profile = self.source()
             config = Config(**{key: var.get() for key, var in self.params.items()})
@@ -1054,7 +1055,17 @@ class Workbench:
         self.start(
             "策略表达式研究",
             lambda: svc.strategy_experiment(
-                self.workspace, csv, profile, expression, params, config, study=study, train=train, test=test, gap=gap
+                self.workspace,
+                csv,
+                profile,
+                expression,
+                params,
+                config,
+                study=study,
+                robust=robust,
+                train=train,
+                test=test,
+                gap=gap,
             ),
             self.show_strategy,
         )
@@ -1090,6 +1101,12 @@ class Workbench:
             self.dsl_info.set(
                 f"复验通过 · {len(report['folds'])} 折 · {report['training_trials']} 次训练 / 成本试验；无合格候选保持现金。\n{result['path']}"
             )
+            if "robust_protocol" in report:
+                evidence = report["robust_protocol"]["paired_block_evidence"]["double_cost"]
+                count = sum(f["selected_candidate"] is not None for f in report["folds"])
+                self.dsl_info.set(
+                    f"复验通过 · 参数平台 {count}/{len(report['folds'])} 折入选 · 双成本配对区块 {evidence.get('complete_blocks', 0)} 个 · 描述性证据，不代表统计显著。\n{result['path']}"
+                )
             for i, fold in enumerate(report["folds"], 1):
                 for regime in ("base", "double_cost"):
                     label = f"折 {i} · {'双倍成本' if regime == 'double_cost' else '基准成本'}"
@@ -1340,6 +1357,12 @@ def main(argv=None):
                 lambda: app.run_strategy(study=True),
             )
             assert app.dsl_result["verified"] and len(app.dsl_result["report"]["folds"]) == 2
+            wait_for(
+                lambda: app.dsl_result["report"]["schema"] == "evoquant.expression-robust-study/1",
+                lambda: app.run_strategy(study=True, robust=True),
+            )
+            assert app.dsl_result["verified"]
+            assert "robust_protocol" in app.dsl_result["report"]
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -1458,7 +1481,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay\n",
                     encoding="utf-8",
                 )
             return 0

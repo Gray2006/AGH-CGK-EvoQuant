@@ -20,6 +20,7 @@ D = Decimal
 GRID_SCHEMA = "evoquant.expression-grid/1"
 RUN_SCHEMA = "evoquant.expression-run/1"
 STUDY_SCHEMA = "evoquant.expression-study/1"
+ROBUST_SCHEMA = "evoquant.expression-robust-study/1"
 MAX_CANDIDATES = 16
 MAX_WORK = 1_500_000
 MAX_FACTOR_WORK = 20_000_000
@@ -224,7 +225,12 @@ def expression_study(
     min_train: int = 80,
     test_size: int = 60,
     gap: int = 1,
+    robust: bool = False,
 ) -> dict:
+    if type(robust) is not bool:
+        raise ValueError("robust must be boolean")
+    from .robustness import block_summary, paired_excess, plateau
+
     identity = _identity(snapshot, config, source, market)
     normalized_grid, variants = candidates(grid)
     warmup = max(max(s.compiled().warmup for s in variants), 20)
@@ -284,13 +290,16 @@ def expression_study(
             ),
             default=None,
         )
+        if robust:
+            index, plateau_records = plateau(normalized_grid, variants, trials)
         selected = variants[index] if index is not None else Strategy("cash")
         results = {}
+        paired = {}
         test, test_policy = segment(fold.test_start, fold.test_end)
         _, test_stress_policy = segment(fold.test_start, fold.test_end, True)
         for label, c, policy in (("base", config, test_policy), ("double_cost", stressed, test_stress_policy)):
-            results[label] = {
-                name: run(test, c, strategy, execution=policy)["metrics"]
+            runs = {
+                name: run(test, c, strategy, execution=policy)
                 for name, strategy in (
                     ("candidate", selected),
                     ("cash", Strategy("cash")),
@@ -298,6 +307,9 @@ def expression_study(
                     ("trend20", Strategy("trend", 20)),
                 )
             }
+            results[label] = {name: result["metrics"] for name, result in runs.items()}
+            if robust:
+                paired[label] = paired_excess(runs["candidate"], runs["trend20"], c.initial_cash)
         folds.append(
             {
                 **asdict(fold),
@@ -318,6 +330,9 @@ def expression_study(
                 },
             }
         )
+        if robust:
+            folds[-1]["plateau"] = plateau_records
+            folds[-1]["paired_daily_excess_vs_trend20"] = paired
     summary = {}
     for regime in ("base", "double_cost"):
         summaries = [f["holdout"][regime] for f in folds]
@@ -336,8 +351,8 @@ def expression_study(
             ),
             "risk_stops": sum(x["candidate"]["risk_stopped"] for x in summaries),
         }
-    return {
-        "schema": STUDY_SCHEMA,
+    result = {
+        "schema": ROBUST_SCHEMA if robust else STUDY_SCHEMA,
         "engine_version": ENGINE_CONTRACT_VERSION,
         **identity,
         "grid": normalized_grid,
@@ -359,6 +374,26 @@ def expression_study(
         "not independent statistical samples, multiplicity correction, market profitability or deployment approval.",
     }
 
+    if robust:
+        result["robust_protocol"] = {
+            "selection": "interior_neighbourhood_worst_cost_return",
+            "maximum_local_return_spread": "0.05",
+            "baseline": "trend20",
+            "pairing": "same-session simple net equity returns including cash and warmup",
+            "policy_selected_folds": sum(f["selected_candidate"] is not None for f in folds),
+            "policy_cash_fallback_folds": sum(f["selected_candidate"] is None for f in folds),
+            "paired_block_evidence": {
+                regime: block_summary([f["paired_daily_excess_vs_trend20"][regime] for f in folds])
+                for regime in ("base", "double_cost")
+            },
+            "statistical_inference": False,
+            "deployment_approved": False,
+        }
+        result["warning"] += (
+            " Interior plateaus only; every immediate neighbour must pass training gates. Paired blocks are descriptive, not confidence intervals or multiple-testing control."
+        )
+    return result
+
 
 def verify_expression(snapshot: Snapshot, report: dict, market: MarketData | None = None) -> bool:
     config = Config(**report["config"])
@@ -370,9 +405,15 @@ def verify_expression(snapshot: Snapshot, report: dict, market: MarketData | Non
             source=report["source"],
             market=market,
         )
-    elif report["schema"] == STUDY_SCHEMA:
+    elif report["schema"] in {STUDY_SCHEMA, ROBUST_SCHEMA}:
         rebuilt = expression_study(
-            snapshot, report["grid"], config, source=report["source"], market=market, **report["parameters"]
+            snapshot,
+            report["grid"],
+            config,
+            source=report["source"],
+            market=market,
+            robust=report["schema"] == ROBUST_SCHEMA,
+            **report["parameters"],
         )
     else:
         return False

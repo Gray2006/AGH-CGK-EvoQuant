@@ -134,3 +134,19 @@ def test_desktop_expression_study_freezes_inputs_and_replays(tmp_path):
         svc.strategy_experiment(tmp_path, None, None, "__import__('os')", "{}", Config())
     with pytest.raises(ValueError, match="重复"):
         svc.strategy_experiment(tmp_path, None, None, expression, '{"p_period":5,"p_period":10}', Config())
+
+
+def test_desktop_robust_plateau_reopens(tmp_path):
+    study = svc.strategy_experiment(
+        tmp_path,
+        None,
+        None,
+        "close > sma(p_period)",
+        '{"p_period":[5,10,20]}',
+        Config(),
+        study=True,
+        robust=True,
+    )
+    assert study["verified"]
+    assert study["report"]["schema"] == "evoquant.expression-robust-study/1"
+    assert svc.reopen_strategy(study["path"]) == study

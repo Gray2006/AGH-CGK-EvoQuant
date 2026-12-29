@@ -246,6 +246,7 @@ def strategy_experiment(
     config: Config,
     *,
     study: bool = False,
+    robust: bool = False,
     train: int = 100,
     test: int = 60,
     gap: int = 1,
@@ -254,6 +255,8 @@ def strategy_experiment(
     from .strategy_dsl import MAX_EXPRESSION, SCHEMA, ExpressionStrategy
     from .strategy_research import GRID_SCHEMA, candidates, read_object
 
+    if robust and not study:
+        raise ValueError("稳健性研究需要参数网格")
     if profile and not csv:
         raise ValueError("市场规则必须配套行情 CSV")
     if len(expression) > MAX_EXPRESSION or len(parameters_json) > 4096:
@@ -298,6 +301,8 @@ def strategy_experiment(
         options.extend(["--" + field.replace("_", "-"), getattr(config, field)])
     if study:
         options.extend(["--min-train", train, "--test-size", test, "--gap", gap])
+        if robust:
+            options.append("--robust")
     invoke(*options)
     invoke("verify-strategy", out / "report.json", *args)
     result = read_object(out / "report.json", 64 * 1024 * 1024)
@@ -305,7 +310,7 @@ def strategy_experiment(
 
 
 def reopen_strategy(path: Path) -> dict:
-    from .strategy_research import REPORT_LIMIT, RUN_SCHEMA, STUDY_SCHEMA, read_object
+    from .strategy_research import REPORT_LIMIT, ROBUST_SCHEMA, RUN_SCHEMA, STUDY_SCHEMA, read_object
 
     if path.is_symlink() or not path.is_dir():
         raise ValueError("请选择本地策略研究目录")
@@ -324,7 +329,7 @@ def reopen_strategy(path: Path) -> dict:
         report["strategy"]["spec"]
         if report["schema"] == RUN_SCHEMA
         else report["grid"]
-        if report["schema"] == STUDY_SCHEMA
+        if report["schema"] in {STUDY_SCHEMA, ROBUST_SCHEMA}
         else None
     )
     if spec != expected:
