@@ -14,6 +14,7 @@ from .data import FIELDS, Snapshot, load
 from .engine import Config
 from .independent_validation import _contained
 from .ledger import Order, PaperLedger
+from .portfolio_integrity import CONTRACT, LEGACY_CONTRACT, EconomicPaths, report_contract
 from .report import digest, encoded
 from .strategy_dsl import SCHEMA as DSL_SCHEMA
 from .strategy_dsl import ExpressionStrategy
@@ -63,7 +64,7 @@ def _identifier(value):
     return value
 
 
-def load_portfolio(path: Path):
+def load_portfolio(path: Path, *, legacy=False):
     m = read_object(path)
     if (
         set(m)
@@ -149,7 +150,22 @@ def load_portfolio(path: Path):
         or any(a.weight > cap for a in assets)
     ):
         raise ValueError("fixed weights exceed declared exposure or indicator work budget")
+    if not legacy:
+        _integrity(assets)
     return m, tuple(sorted(assets, key=lambda a: a.symbol)), c, cap
+
+
+def _integrity(assets):
+    paths = EconomicPaths()
+    for a in assets:
+        paths.add(a.symbol, a.snapshot)
+    return paths.declaration()
+
+
+def _legacy(contract):
+    if contract not in {CONTRACT, LEGACY_CONTRACT}:
+        raise ValueError("unsupported portfolio research contract")
+    return contract == LEGACY_CONTRACT
 
 
 def covariance(histories, lookback):
@@ -240,7 +256,7 @@ def _votes(assets, histories):
     return out
 
 
-def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False):
+def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy=False):
     with localcontext() as ctx:
         ctx.prec = 40
         names = [a.symbol for a in assets]
@@ -340,7 +356,15 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False):
                                     after_cash >= 0
                                     and after_equity > 0
                                     and D(after_gross) <= D(after_equity) * gross_cap
-                                    and D((holdings[n] + q) * open_marks[n]) <= D(after_equity) * cap
+                                    and (
+                                        D((holdings[n] + q) * open_marks[n]) <= D(after_equity) * cap
+                                        if legacy
+                                        else all(
+                                            D((holdings[k] + (q if k == n else 0)) * open_marks[k])
+                                            <= D(after_equity) * cap
+                                            for k in names
+                                        )
+                                    )
                                 )
 
                             lo, hi = 0, qty
@@ -367,8 +391,28 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False):
                                 or min(holdings.values()) < 0
                             ):
                                 raise ValueError("portfolio paper ledger reconciliation failed")
+                            opening_evidence = {}
+                            if not legacy:
+                                open_equity = book.equity(open_marks)
+                                open_gross = sum(holdings[k] * open_marks[k] for k in names)
+                                cap_ok = (
+                                    open_equity > 0
+                                    and D(open_gross) <= D(open_equity) * gross_cap
+                                    and all(D(holdings[k] * open_marks[k]) <= D(open_equity) * cap for k in names)
+                                )
+                                if side == "buy" and not cap_ok:
+                                    raise ValueError("post-buy portfolio open cap reconciliation failed")
+                                opening_evidence = {
+                                    "open_equity_after_minor": open_equity,
+                                    "open_gross_after_minor": open_gross,
+                                    "open_marked_asset_values_after_minor": {
+                                        k: holdings[k] * open_marks[k] for k in names
+                                    },
+                                    "open_caps_satisfied_after_fill": cap_ok,
+                                }
                             fills.append(
                                 {
+                                    **opening_evidence,
                                     "date": day,
                                     "signal_date": str(previous.day),
                                     "symbol": n,
@@ -445,6 +489,15 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False):
                 "fees_minor": sum(f["fee_minor"] for f in fills),
                 "slippage_minor": sum(f["slippage_minor"] for f in fills),
                 "fills": len(fills),
+                **(
+                    {}
+                    if legacy
+                    else {
+                        "post_buy_cap_breach_fills": sum(
+                            f["side"] == "buy" and not f["open_caps_satisfied_after_fill"] for f in fills
+                        ),
+                    }
+                ),
                 "risk_stopped": stopped,
                 "daily_net_equity_volatility": str(variance.sqrt()),
                 "annualized_volatility_252_assumption": str((variance * 252).sqrt()),
@@ -465,13 +518,28 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False):
         }
 
 
-def portfolio_report(path: Path):
-    m, assets, c, cap = load_portfolio(path)
-    result = _simulate(m, assets, c, cap)
-    stressed = _simulate(m, assets, c, cap, stress=True)
-    benchmark = _simulate(m, assets, c, cap, benchmark=True)
-    benchmark_cost = _simulate(m, assets, c, cap, benchmark=True, stress=True)
+def portfolio_report(path: Path, *, contract=CONTRACT):
+    legacy = _legacy(contract)
+    m, assets, c, cap = load_portfolio(path, legacy=legacy)
+    result = _simulate(m, assets, c, cap, legacy=legacy)
+    stressed = _simulate(m, assets, c, cap, stress=True, legacy=legacy)
+    benchmark = _simulate(m, assets, c, cap, benchmark=True, legacy=legacy)
+    benchmark_cost = _simulate(m, assets, c, cap, benchmark=True, stress=True, legacy=legacy)
     return {
+        **(
+            {}
+            if legacy
+            else {
+                "research_contract": CONTRACT,
+                "data_integrity": _integrity(assets),
+                "execution_integrity": {
+                    "all_asset_caps_after_each_buy": True,
+                    "opening_cap_evidence_per_fill": True,
+                    "sell_and_price_drift_may_breach_caps": True,
+                    "portfolio_risk_stop_observed_at_open_and_close_not_intrabar": True,
+                },
+            }
+        ),
         "schema": REPORT_SCHEMA,
         "engine_version": ENGINE_CONTRACT_VERSION,
         "manifest_sha256": digest(encoded(m)),
@@ -490,7 +558,7 @@ def portfolio_report(path: Path):
 
 
 def verify_portfolio(path, report):
-    return encoded(portfolio_report(path)) == encoded(report)
+    return encoded(portfolio_report(path, contract=report_contract(report))) == encoded(report)
 
 
 def write_demo(root: Path):
@@ -558,12 +626,13 @@ def default_study():
     }
 
 
-def portfolio_study(path: Path, study: dict):
+def portfolio_study(path: Path, study: dict, *, contract=CONTRACT):
     """Fixed training-only allocator competition, independent chronological cash-start tests."""
     import itertools
     from dataclasses import replace
 
-    m, assets, c, cap = load_portfolio(path)
+    legacy = _legacy(contract)
+    m, assets, c, cap = load_portfolio(path, legacy=legacy)
     if (
         type(study) is not dict
         or set(study) != {"schema", "modes", "rebalance_intervals", "min_train", "test_size", "gap"}
@@ -617,8 +686,8 @@ def portfolio_study(path: Path, study: dict):
         trials = []
         for mode, interval in variants:
             cfg = config(mode, interval)
-            base = _simulate(cfg, training, c, cap)["metrics"]
-            cost = _simulate(cfg, training, c, cap, stress=True)["metrics"]
+            base = _simulate(cfg, training, c, cap, legacy=legacy)["metrics"]
+            cost = _simulate(cfg, training, c, cap, stress=True, legacy=legacy)["metrics"]
             trials.append(
                 {
                     "mode": mode,
@@ -644,13 +713,15 @@ def portfolio_study(path: Path, study: dict):
         outcomes = {}
         if chosen:
             cfg = config(chosen["mode"], chosen["rebalance_every"])
-            outcomes["candidate_base"] = _simulate(cfg, hold, c, cap)["metrics"]
-            outcomes["candidate_double_cost"] = _simulate(cfg, hold, c, cap, stress=True)["metrics"]
+            outcomes["candidate_base"] = _simulate(cfg, hold, c, cap, legacy=legacy)["metrics"]
+            outcomes["candidate_double_cost"] = _simulate(cfg, hold, c, cap, stress=True, legacy=legacy)["metrics"]
         else:
             outcomes["candidate_base"] = None
             outcomes["candidate_double_cost"] = None
-        outcomes["equal_hold_benchmark"] = _simulate(m, hold, c, cap, benchmark=True)["metrics"]
-        outcomes["equal_hold_double_cost"] = _simulate(m, hold, c, cap, benchmark=True, stress=True)["metrics"]
+        outcomes["equal_hold_benchmark"] = _simulate(m, hold, c, cap, benchmark=True, legacy=legacy)["metrics"]
+        outcomes["equal_hold_double_cost"] = _simulate(m, hold, c, cap, benchmark=True, stress=True, legacy=legacy)[
+            "metrics"
+        ]
         reports.append(
             {
                 "train_end": end,
@@ -667,6 +738,20 @@ def portfolio_study(path: Path, study: dict):
             }
         )
     return {
+        **(
+            {}
+            if legacy
+            else {
+                "research_contract": CONTRACT,
+                "data_integrity": _integrity(assets),
+                "execution_integrity": {
+                    "all_asset_caps_after_each_buy": True,
+                    "opening_cap_evidence_per_fill": True,
+                    "sell_and_price_drift_may_breach_caps": True,
+                    "portfolio_risk_stop_observed_at_open_and_close_not_intrabar": True,
+                },
+            }
+        ),
         "schema": STUDY_SCHEMA,
         "engine_version": ENGINE_CONTRACT_VERSION,
         "manifest_sha256": digest(encoded(m)),

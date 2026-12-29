@@ -260,3 +260,88 @@ jobs:
           cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
           gh release edit v0.8.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
           gh release view v0.8.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+
+  studio2-validation:
+    if: github.ref != 'refs/heads/preview/studio-webview'
+    uses: ./.github/workflows/studio2-preview.yml
+
+  studio2-frozen:
+    if: github.ref != 'refs/heads/preview/studio-webview'
+    uses: ./.github/workflows/studio2-package-preview.yml
+
+  release-v090:
+    # Only the maintainer-approved v0.9.0 main commit; candidate branches never publish.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.9.0]')
+    needs: [offline, cgk, package, desktop-windows, studio2-validation, studio2-frozen]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: evoquant-python-distributions
+          path: release/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio2-window-package
+          path: release/windows
+      - name: Validate exact version, both runtimes, and uploaded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.9.0"
+          mkdir -p release/verified
+          cp release/python/agh_cgk_evoquant-0.9.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.9.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.9.0-windows-x64.zip release/verified/
+          (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
+          python - <<'PYTHON'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from tarfile import open as taropen
+          from hashlib import sha256
+          with ZipFile("release/verified/EvoQuant-0.9.0-windows-x64.zip") as archive:
+              assert archive.testzip() is None
+              assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
+              assert sha256(archive.read("EvoQuant/Studio.html")).hexdigest() == sha256(Path("docs/studio.html").read_bytes()).hexdigest()
+              assert b"Copyright (c) 2026 Gray2006" in archive.read("EvoQuant/VPS-REFERENCE-LICENSE.txt")
+              native = archive.read("EvoQuant/studio2-frozen.txt")
+              assert b"Studio2 native bridge PASS:" in native and b"actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls" in native
+              assert b"7 icons and all 14 child tools" in native
+              old = archive.read("EvoQuant/studio2-fallback.txt")
+              assert b"GUI PASS:" in old and b"/dashboard-native-scroll-market/vps-batch-resume-export" in old
+              assert not any('/PIL/' in n or '/numpy/' in n for n in archive.namelist())
+          with ZipFile("release/verified/agh_cgk_evoquant-0.9.0-py3-none-any.whl") as wheel:
+              assert wheel.testzip() is None
+              assert wheel.read("evoquant/studio2.html") == Path("src/evoquant/studio2.html").read_bytes()
+          with taropen("release/verified/agh_cgk_evoquant-0.9.0.tar.gz") as source:
+              html = next(m for m in source.getmembers() if m.name.endswith('/src/evoquant/studio2.html'))
+              assert source.extractfile(html).read() == Path("src/evoquant/studio2.html").read_bytes()
+          assert len(list(Path("release/verified").iterdir())) == 3
+          PYTHON
+          (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
+          cp docs/releases/v0.9.0.md release/notes.md
+          printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
+      - name: Publish only the validated exact v0.9.0 commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -z "$(git ls-remote --tags origin refs/tags/v0.9.0)"
+          if gh release view v0.9.0 >/dev/null 2>&1; then
+            echo "Existing release; refusing to overwrite"; exit 1
+          fi
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          gh release create v0.9.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.9.0" --notes-file release/notes.md
+          mkdir release/redownload
+          gh release download v0.9.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          (cd release/redownload && sha256sum -c SHA256SUMS.txt)
+          cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
+          gh release edit v0.9.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.9.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
+          PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.8.0"); assert r.state=="available" and r.latest=="v0.9.0" and r.desktop_asset; print(r)'

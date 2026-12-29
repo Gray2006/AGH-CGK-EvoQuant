@@ -10,3 +10,6 @@ recursive-include src/evoquant/assets *.png
 recursive-include examples *.py
 
 recursive-include src/evoquant/vps_reference LICENSE.txt
+
+# Additive Studio 2 package data; original desktop entry stays intact.
+include src/evoquant/studio2.html

@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvoQuant Studio 2 · 已复验模拟研究</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b1019;
+      color: #edf3ff;
+      font:
+        14px Arial,
+        "Microsoft YaHei",
+        "Noto Sans CJK SC",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+      --line: #253040;
+      --mint: #44dfbe;
+      --muted: #93a3ba;
+      min-width: 1000px;
+    }
+    aside {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 202px;
+      background: #101722;
+      border-right: 1px solid var(--line);
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    main {
+      margin-left: 202px;
+      padding: 0 30px 24px;
+      max-width: 1750px;
+    }
+    header,
+    .row,
+    button,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+    }
+    header {
+      height: 69px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 24px;
+    }
+    .brand {
+      font-size: 21px;
+      font-weight: bold;
+      padding-left: 9px;
+      letter-spacing: -0.6px;
+    }
+    .brand img {
+      width: 32px;
+      height: 32px;
+    }
+    small,
+    .muted,
+    time {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    aside small {
+      margin: 40px 12px 14px;
+      font-size: 11px;
+      letter-spacing: 2px;
+    }
+    button {
+      background: none;
+      color: #adbbcf;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      cursor: pointer;
+      font: inherit;
+      padding: 8px 12px;
+    }
+    button:hover {
+      background: #243042;
+      color: white;
+    }
+    aside button {
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 13px;
+    }
+    button svg {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+    .on,
+    .badge {
+      color: var(--mint);
+      background: #14332f;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 5px;
+    }
+    .foot {
+      margin-top: auto;
+      border-top: 1px solid var(--line);
+      padding: 20px 10px 0;
+      line-height: 2;
+    }
+    .primary {
+      background: var(--mint);
+      color: #08231e;
+      font-weight: bold;
+    }
+    .primary:hover {
+      background: #81efd6;
+      color: #08231e;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 20px;
+    }
+    h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .cards,
+    .grid {
+      display: grid;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .cards {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    section {
+      background: #121b28;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 20px;
+      min-width: 0;
+    }
+    .value {
+      font-size: clamp(22px, 2vw, 32px);
+      font-weight: 600;
+      letter-spacing: -0.6px;
+      margin: 12px 0 8px;
+    }
+    .up {
+      color: var(--mint);
+    }
+    .down {
+      color: #ff8494;
+    }
+    .cards svg {
+      width: 32%;
+      height: 28px;
+    }
+    .grid {
+      grid-template-columns: minmax(0, 2.1fr) minmax(295px, 1fr);
+    }
+    .tabs {
+      display: flex;
+      gap: 3px;
+    }
+    .tabs button {
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    .legend {
+      margin: 16px 0 6px;
+      color: #acbdd2;
+      font-size: 12px;
+    }
+    .legend b {
+      margin-right: 6px;
+    }
+    .plot {
+      width: 100%;
+      height: 226px;
+      display: block;
+    }
+    .task {
+      padding: 19px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .task:last-child {
+      border: 0;
+      padding-bottom: 0;
+    }
+    .task p {
+      margin: 7px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .track {
+      background: #293546;
+      height: 5px;
+      border-radius: 5px;
+      margin: 13px 0 9px;
+      overflow: hidden;
+    }
+    .track div {
+      background: var(--mint);
+      height: 100%;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+    td,
+    th {
+      text-align: right;
+      padding: 13px 4px;
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    td {
+      border-top: 1px solid var(--line);
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    td:first-child {
+      font-weight: bold;
+    }
+    .link {
+      font-size: 13px;
+      color: var(--mint);
+      padding: 4px;
+    }
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 7px;
+    }
+    .risk {
+      margin-top: 22px;
+      font-size: 13px;
+    }
+    .risk .track {
+      height: 7px;
+    }
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.8;
+      margin-top: 18px;
+    }
+    dialog {
+      background: #152030;
+      color: white;
+      border: 1px solid #354258;
+      border-radius: 14px;
+      padding: 28px;
+      width: 420px;
+    }
+    dialog::backdrop {
+      background: #050914bb;
+    }
+    select,
+    input {
+      display: block;
+      width: 100%;
+      margin: 8px 0 20px;
+      background: #0e1622;
+      color: white;
+      border: 1px solid #37465b;
+      padding: 12px;
+      border-radius: 6px;
+    }
+    label {
+      display: block;
+      margin-top: 20px;
+    }
+    #tip {
+      position: fixed;
+      pointer-events: none;
+      background: #273448;
+      padding: 9px;
+      border-radius: 5px;
+      font-size: 12px;
+    }
+    @media (max-width: 1150px) {
+      aside {
+        width: 166px;
+        padding: 20px 8px;
+      }
+      main {
+        margin-left: 166px;
+        padding: 0 16px;
+      }
+      section {
+        padding: 15px;
+      }
+      .cards,
+      .grid {
+        gap: 10px;
+      }
+      .brand {
+        font-size: 18px;
+      }
+    }
+    #markets {
+      background: #121c29;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    #markets button {
+      padding: 7px 13px;
+    }
+    #markets .on {
+      background: #205149;
+    }
+    body.cn td.up,
+    body.cn .value + .row .up {
+      color: #ff8494;
+    }
+    body.cn td.down {
+      color: #44dfbe;
+    }
+    td small {
+      font-size: 11px;
+      margin-left: 6px;
+    }
+    .rules {
+      margin-bottom: 16px;
+      line-height: 2;
+    }
+    .rules select,
+    .rules input {
+      margin: 0;
+      width: 150px;
+    }
+    .rules .row {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
+    .rules p {
+      margin: 12px 0 0;
+    }
+    .rules button {
+      border-color: #33465a;
+    }
+    @media (max-width: 1200px) {
+      header time {
+        display: none;
+      }
+      #markets button {
+        padding: 6px;
+      }
+      td small {
+        display: block;
+      }
+    }
+  aside{overflow:auto}
+    .foot{padding:10px 0 0}
+    .foot button{padding:7px 0;margin:0}
+    @media(max-height:900px){aside button{padding:7px}nav small{margin:18px 10px 8px!important}}
+
+/* Additive responsive refinements; approved prototype file is not modified. */
+body {min-width: 850px}
+aside {overflow-y:auto; scrollbar-width:thin}
+header {min-height:69px;height:auto;padding:12px 0}
+header .row {gap:9px}
+nav {flex:1}
+aside small {display:block}
+.foot small {display:inline}
+.cards section {min-height:142px}
+.cards .row {gap:6px}
+.cards small {white-space:normal}
+.grid {grid-template-columns:minmax(0,2.1fr) minmax(270px,1fr)}
+.chart-panel {min-height:366px}
+.chart-panel .plot {height:240px}
+.research-panel {min-height:366px}
+.holdings-panel,.risk-panel {min-height:305px}
+.table-scroll {overflow-x:auto}
+.foot {padding-bottom:10px}
+button:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+button:disabled {opacity:.5;cursor:default}
+.empty {color:var(--muted);padding:30px 0;line-height:1.75;text-align:center}
+.tool-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:18px}
+.tool-grid button {border:1px solid var(--line);border-radius:8px;display:block;width:100%;text-align:left;padding:20px;background:#121b28}
+.tool-grid button b {display:block;color:#edf3ff;margin-bottom:8px}
+.status {position:fixed;bottom:15px;right:20px;background:#253448;color:#edf3ff;padding:12px 16px;border-radius:8px;max-width:45vw;box-shadow:0 6px 20px #0007;z-index:5}
+.tag {display:inline-block;font-size:12px;color:var(--muted)}
+.task .track {height:5px}
+.task {padding:19px 0}
+.task .track.indeterminate div {width:100%;height:100%;background:repeating-linear-gradient(45deg,#24473d,#24473d 8px,#44dfbe 8px,#44dfbe 13px)!important}
+.report-select {margin:8px 0;padding:16px; max-width:100%; overflow-wrap:anywhere; display:flex;gap:12px;flex-wrap:wrap}
+.report-select select {flex:1;margin:0;min-width:200px}
+nav {min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#293546 transparent}
+nav .main-nav {justify-content:flex-start}
+nav .main-nav .nav-meta {margin-left:auto;font-size:10px;color:var(--muted);white-space:nowrap;letter-spacing:0}
+nav .main-nav.on .nav-meta {color:var(--mint)}
+nav .subnav {margin:-2px 6px 6px 24px;padding-left:9px;border-left:1px solid var(--line)}
+nav .subnav button {margin:1px 0;padding:7px 5px;text-align:left;font-size:12px;line-height:1.35;color:#9eafc5;justify-content:flex-start}
+nav .subnav button::before {content:"";width:4px;height:4px;border-radius:50%;background:#668098;flex:none}
+nav .subnav button:hover {color:var(--mint);background:#14332f}
+nav .subnav button:disabled {opacity:.85}
+.foot #nav-toggle {color:var(--mint);font-size:12px;padding:8px 0;justify-content:flex-start;margin:0}
+
+@media (max-width:1150px) {
+  aside small {margin-top:24px}
+  aside button {padding:11px 8px}
+  .cards section {min-height:118px}
+  .chart-panel,.research-panel {min-height:305px}
+  .chart-panel .plot {height:185px}
+  .holdings-panel,.risk-panel {min-height:260px}
+  #markets {flex-wrap:wrap;justify-content:flex-end;max-width:365px}
+  #markets button {padding:4px 8px}
+  .value {font-size:23px}
+  .grid {grid-template-columns:minmax(0,1.8fr) minmax(230px,1fr)}
+  .legend {margin-top:10px}
+  .cards svg {display:none}
+}
+@media (max-width:950px) {
+  .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid {grid-template-columns:1fr}
+  header {align-items:flex-start}
+  header .row:last-child {flex-wrap:wrap;justify-content:flex-end}
+  .chart-panel,.research-panel {min-height:260px}
+}
+
+/* Expanded mode is deliberately denser than the reference's seven-item menu.
+   Leave the collapsed normal-height design untouched; short displays keep the
+   complete primary hierarchy visible and secondary entries scroll independently. */
+body.nav-all aside .foot {padding-top:9px}
+body.nav-all nav small {margin:7px 8px 3px!important;font-size:10px}
+body.nav-all nav .main-nav {padding:5px 7px;margin:2px 0;font-size:12px;gap:8px;line-height:1.2}
+body.nav-all nav .main-nav svg {width:17px;height:17px}
+body.nav-all nav .subnav {margin:0 6px 4px 21px;padding-left:9px}
+body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-height:1.2}
+@media (max-height:820px) {
+  aside {padding:12px 8px 8px}
+  aside .brand {padding-left:6px;margin-bottom:4px}
+  aside nav small {margin:8px 8px 3px!important;font-size:10px;display:block}
+  aside nav .main-nav {padding:6px 6px;margin:2px 0;font-size:12px;gap:8px;line-height:1.2}
+  aside nav .main-nav svg {width:16px;height:16px}
+  aside .foot {padding:7px 4px 0;line-height:1.35;flex-shrink:0}
+  aside .foot button, aside .foot #nav-toggle {padding:5px 3px;margin:0;font-size:12px;line-height:1.2}
+  aside .foot small {font-size:10px;letter-spacing:1px}
+}
+
+
+/* Unified tools: one selected work area, normal actions first, advanced in selector. */
+.subnav button.selected-tool {background:#14332f;color:var(--mint);border-radius:5px}
+.tool-tabs {display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
+.tool-tabs button {border-color:var(--line);background:#121b28;padding:8px 12px}
+.tool-tabs button.on {background:#14332f}
+.tool-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.tool-head select {max-width:330px;margin:0}
+.tool-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px;margin-top:12px}
+.tool-field label {margin:0 0 6px;color:#acbdd2;font-size:13px;font-weight:600;display:block}
+.tool-field input,.tool-field select,.tool-field textarea {margin:0;width:100%;padding:9px 10px;border:1px solid #37465b;background:#0e1622;color:#edf3ff;border-radius:6px;min-width:0;font:inherit}
+.tool-field textarea {min-height:86px;resize:vertical}
+.tool-field .field-file {display:flex;gap:6px;align-items:center;min-height:39px}
+.field-file small {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.field-file button {padding:7px 8px;border-color:#37465b;flex-shrink:0}
+.advanced-form {grid-column:1/-1;border-top:1px solid var(--line);margin-top:5px;padding-top:10px}
+.advanced-form summary,.result-json summary {cursor:pointer;color:var(--mint);font-size:13px}
+.advanced-form .tool-form {margin-top:12px}
+.runbar {margin-top:18px;display:flex;gap:12px;align-items:center}
+.result-json {margin-top:15px}
+.result-json pre {padding:12px;background:#0c141f;border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;line-height:1.55;font:12px Consolas,monospace}
+.result-table td,.result-table th {max-width:250px;white-space:normal;overflow-wrap:anywhere;min-width:80px;text-align:left;padding:9px 10px;font-size:12px}
+.result-table {margin-top:12px}
+.tool-result {margin-top:16px}
+.verified-chart {margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.verified-chart svg {display:block;width:100%;height:160px;background:#0c141f;border-radius:6px;margin-top:8px}
+.verified-chart input[type=range] {width:100%;margin:8px 0}
+.verified-chart select {max-width:100%;width:auto}
+.chart-reading {min-height:20px;overflow-wrap:anywhere;font-size:12px;color:var(--mint)}
+
+.tool-busy {color:#efb568}
+@media (max-width:1000px){.tool-head {display:block}.tool-head select {max-width:none;margin-top:10px}.tool-form{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}}
+</style></head>
+<body>
+<aside>
+  <div class="brand"><img src="data:image/png;base64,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" width="32" height="32" alt=""> EvoQuant</div>
+  <nav id="nav" aria-label="工作区"></nav>
+  <div class="foot">
+    <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
+    <button onclick="go(7)">⚙　系统设置</button>
+    <button onclick="go(7)">↻　检查更新</button>
+    <button onclick="go(8)">ⓘ　关于 EvoQuant</button>
+    <small style="margin:0" id="version">EvoQuant</small><br>
+    <span class="up">●　离线模拟</span><br>
+    <small style="margin:0">Studio 2 · 量化研究</small>
+  </div>
+</aside>
+<main>
+<header>
+  <div class="row"><h1 id="title">工作台</h1><span class="badge">模拟账户</span></div>
+  <div class="row"><div class="tabs" id="markets" aria-label="报告市场"></div><time id="asof"></time>
+    <button class="primary" onclick="go(3)">＋ 新建研究</button>
+  </div>
+</header>
+<div id="view"></div></main>
+<div class="status" id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const initialState = /*STATE*/ null;
+const names = ["工作台","行情中心","模拟账户","策略实验室","CGK 进化","风险中心","审计记录","系统设置","关于 EvoQuant"];
+const icons = [
+        "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "M5 3v18M2 7h6v9H2zM13 2v17M10 5h6v7h-6zM21 7v15",
+        "M3 6l14-3v4M3 6v14h18V7H3M21 11h-7v5h7",
+        "M8 3h8M10 3v7L4 20h16l-6-10V3M8 14h8",
+        "M6 6l12 6-12 6zM6 3a3 3 0 1 0 .1 0M18 9a3 3 0 1 0 .1 0M6 15a3 3 0 1 0 .1 0",
+        "M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6",
+        "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
+      ];
+const scopes = [["CN_A","A 股"],["US_EQUITY","美股"],["HK_EQUITY","港股"],["CRYPTO_SPOT","加密现货"],["GENERIC","通用"],["PORTFOLIO","组合"]];
+let state = initialState || {version:"0.9.0",snapshots:{},tasks:[]};
+const childNav = {
+  1:[["data","行情与规则"],["live","只读实时行情"]],
+  2:[["paper","模拟账户"],["history-paper","历史模拟"]],
+  3:[["simulation","策略回测"],["strategy","策略工坊"],["portfolio","组合研究"],["rolling","样本外验证"],["transfer","跨市场迁移"],["swap","合约研究"]],
+  4:[["cgk","CGK 学习"],["batch","VPS 批量研究"]],
+  6:[["history","历史与审计"],["vps","VPS 复盘与归因"]],
+};
+let expandedNav=new Set();
+function allExpanded(){return Object.keys(childNav).every(i=>expandedNav.has(Number(i)))}
+function toggleAllNav(){
+  expandedNav=allExpanded()?new Set():new Set(Object.keys(childNav).map(Number));render();
+}
+let market = state.snapshots.PORTFOLIO ? "PORTFOLIO" : "CN_A", page=0, period=90, busy=false, history=[], ready=false;
+let selectedTool=null, catalog={}, runs=[], currentAction={}, drafts={}, fileNames={}, toolResults={}, updateStatus={}, sharedSource={}, autoQuote=false;
+const $ = id=>document.getElementById(id);
+const esc = v=>String(v ?? "—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = v=>v===null||v===undefined||!Number.isFinite(Number(v)) ? null : Number(v);
+const money = v=>num(v)===null?"—":num(v).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const percent = v=>num(v)===null?"—":(num(v)*100).toFixed(2)+"%";
+const scopeName = k=>scopes.find(x=>x[0]===k)?.[1] || "未声明";
+const S=()=>state.snapshots[market];
+let timer=null;
+function message(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,6000);}
+function go(i){
+  if(childNav[i]){
+    if(page===i && expandedNav.has(i)) expandedNav.delete(i);
+    else if(!allExpanded()) expandedNav=new Set([i]);
+  }else if(!allExpanded()) expandedNav=new Set();
+  page=i;selectedTool=i===7?"settings":childNav[i]?.[0]?.[0]||null;render();if(i===6)refreshReports();
+}
+function switchScope(k){if(!scopes.find(x=>x[0]===k))return;market=k;render();}
+function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';}
+function nav(){
+  return [[0,1,2],[3,4],[5,6]].map((g,j)=>"<small>"+["概览","研究","治理"][j]+"</small>"+
+   g.map(i=>{
+      const children=childNav[i]||[],opened=expandedNav.has(i);
+      let result='<button class="main-nav '+(page===i?"on":"")+'" '+(children.length?'aria-expanded="'+opened+'" aria-controls="subnav-'+i+'"':'')+' onclick="go('+i+')">'+svgIcon(i)+'<span>'+names[i]+'</span>'+
+        (children.length?'<span class="nav-meta">'+children.length+' '+(opened?"⌄":"›")+'</span>':'')+"</button>";
+      if(children.length && opened){
+        result+='<div id="subnav-'+i+'" class="subnav">'+children.map(([key,label])=>
+          '<button data-subtool="'+key+'" class="'+(selectedTool===key?'selected-tool':'')+'" onclick="showTool(this.dataset.subtool)">'+esc(label)+'</button>').join("")+'</div>';
+      }
+      return result;
+   }).join("")).join("");
+}
+function box(title,inner,klass="",target=null){
+  return '<section class="'+klass+'"><div class="row"><h2>'+esc(title)+'</h2>'+
+   (target===null?'':'<button class="link" onclick="go('+target+')">查看全部　›</button>')+'</div>'+inner+'</section>';
+}
+function action(label,fn,primary=false){
+  return '<button class="'+(primary?'primary':'link')+'" '+(ready&&!busy?'':'disabled')+' onclick="'+fn+'">'+esc(label)+'</button>';
+}
+function empty(text){return '<div class="empty">'+esc(text)+'</div>'}
+function samples(s,n=30){const a=s?.series?.[0]?.[1] || [];return a.slice(-n).map(p=>num(p[1])).filter(v=>v!==null)}
+function spark(values,color){
+  if(values.length<2)return '';
+  let lo=Math.min(...values),hi=Math.max(...values);if(hi===lo)hi=lo+1;
+  let points=values.map((v,i)=>[i*74/(values.length-1),23-(v-lo)*19/(hi-lo)].map(x=>x.toFixed(2)).join(",")).join(" ");
+  return '<svg viewBox="0 0 74 28" aria-hidden="true"><polyline fill="none" stroke="'+color+'" stroke-width="1.7" points="'+points+'"/></svg>';
+}
+function cards(s){
+  const cur=s?.currency||"未声明";
+  let data=[["模拟总净值 · "+cur,money(s?.equity),"已复验模拟","非实时账户"],
+   ["持仓市值 · "+cur,money(s?.holdings),percent(s?.exposure),"仓位"],
+   ["可用现金 · "+cur,money(s?.available),s&&num(s.equity)>0?percent(num(s.available)/num(s.equity)):"—","现金占比"],
+   ["历史最大回撤",percent(s?.drawdown),percent(s?.drawdown_limit),"风控上限"]];
+  return '<div class="cards">'+data.map(([a,b,c,d],i)=>'<section><small>'+esc(a)+'</small><div class="value">'+esc(b)+'</div><div class="row"><small><span class="'+(i===0?"up":"")+'">'+esc(c)+'</span>　'+esc(d)+'</small>'+spark((s?.sparks?.[i]||[]).map(num).filter(v=>v!==null),["#44dfbe","#799bff","#b69bff","#ff8494"][i])+'</div></section>').join("")+'</div>';
+}
+const labels={trend:"趋势研究",hold:"目标持有",base:"历史组合",equal_hold_benchmark:"等权持有基准"};
+function chartSvg(s){
+  if(!s?.series?.length)return empty("尚无已复验收益曲线。运行人工演示，或复验明确本地报告。");
+  const all=s.series[0][1];
+  // Period by actual dates, not a fixed number of observations; preserve non-trading gaps.
+  const finalDate=new Date(all[all.length-1][0]+"T00:00:00Z");
+  const minDate=new Date(finalDate);if(period)minDate.setUTCDate(minDate.getUTCDate()-period);
+  const last=period?all.filter(p=>Date.parse(p[0]+"T00:00:00Z")>=minDate.getTime()):all;
+  const days=last.map(x=>x[0]);const firstDate=Date.parse(days[0]+"T00:00:00Z");const indexes=new Map(days.map(d=>[d,(Date.parse(d+"T00:00:00Z")-firstDate)/86400000]));
+  const series=s.series.map(([key,points])=>[key,points.filter(p=>indexes.has(p[0])&&num(p[1])!==null).map(p=>[indexes.get(p[0]),num(p[1])*100])]).filter(x=>x[1].length);
+  const vals=series.flatMap(x=>x[1].map(p=>p[1]));if(!vals.length)return empty("无有效收益点");
+  let lo=Math.min(0,...vals),hi=Math.max(0,...vals),pad=Math.max((hi-lo)*.08,.08);lo-=pad;hi+=pad;
+  const pos=(i,v)=>(586*i/Math.max(1,indexes.get(days[days.length-1]))).toFixed(2)+","+(180*(hi-v)/(hi-lo)).toFixed(2);
+  const points=series.map(x=>x[1].map(p=>pos(...p)).join(" "));
+  const cols=["#44dfbe","#819eff"];
+  let html='<div class="legend">'+series.map(([key],i)=>'<b style="color:'+cols[i]+'">'+(i===0?"━━":"┄┄")+'</b>'+esc(labels[key]||key)+"　").join("")+'</div>';
+  html+='<svg class="plot" viewBox="-4 -10 650 222" preserveAspectRatio="none" role="img" aria-label="已复验模拟收益走势"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#36d6b7" stop-opacity=".24"/><stop offset="1" stop-color="#36d6b7" stop-opacity="0"/></linearGradient></defs>';
+  for(let i=0;i<5;i++){let tickDate=new Date(firstDate+(finalDate.getTime()-firstDate)*i/4).toISOString().slice(5,10),v=hi-(hi-lo)*i/4;html+='<path stroke="#283549" stroke-dasharray="3 4" d="M0 '+i*45+'h586"/><text x="600" y="'+(i*45+4)+'" fill="#91a2ba" font-size="12">'+v.toFixed(1)+'%</text><text x="'+i*146.5+'" text-anchor="'+(i===0?"start":i===4?"end":"middle")+'" y="205" font-size="12" fill="#91a2ba">'+esc(tickDate)+'</text>';}
+  if(points[0])html+='<polygon points="0,180 '+points[0]+' 586,180" fill="url(#g)"/>';
+  series.forEach(([,p],i)=>{html+='<polyline fill="none" stroke="'+cols[i]+'" stroke-width="'+(i===0?"2.4":"1.7")+'" '+(i===0?'':'stroke-dasharray="5 4"')+' points="'+points[i]+'"/>';if(i===0){const tail=pos(...p[p.length-1]).split(",");html+='<circle cx="'+tail[0]+'" cy="'+tail[1]+'" r="3.5" fill="#44dfbe"/>';}});
+  return html+'</svg>';
+}
+function chart(s){
+  return '<section class="chart-panel"><div class="row"><h2>历史收益走势 · 已复验模拟</h2><div class="tabs">'+[[30,"1 个月"],[90,"3 个月"],[180,"6 个月"],[0,"全部"]].map(([n,k])=>'<button class="'+(period===n?"on":"")+'" onclick="period='+n+';render()">'+k+'</button>').join("")+'</div></div>'+chartSvg(s)+'</section>';
+}
+function tasks(){
+  const list=state.tasks.slice(0,page===0?3:6);
+  return box("本次会话 · 研究任务",list.length?list.map((t,i)=>'<div class="task"><div class="row"><b>'+esc(t.title)+'</b><small class="'+(t.status==="失败"?"down":"up")+'">'+esc(t.status)+'</small></div><div class="track '+(t.status==="运行中"?"indeterminate":"")+'"><div style="width:'+(t.status==="运行中"?"100":"100")+'%;background:'+(t.status==="失败"?"#ff8494":i===1?"#819eff":"#44dfbe")+'"></div></div><small>'+esc(t.detail)+'</small></div>').join(""):empty("本次会话尚无运行任务"),"research-panel",4);
+}
+function holdings(s){
+  let body=s?.rows?.length?'<div class="table-scroll"><table><thead><tr>'+["标的","期末价","日涨跌","数量","市值","占总权益"].map(v=>"<th>"+v+"</th>").join("")+'</tr></thead><tbody>'+s.rows.map(([n,q,p,v,w],i)=>'<tr><td><i class="dot" style="background:'+["#44dfbe","#819eff","#b69bff","#f4be71"][i%4]+'"></i>'+esc(n)+'</td><td>'+money(p)+'</td><td class="'+(num(s.daily_changes?.[n])>=0?'up':'down')+'">'+percent(s.daily_changes?.[n])+'</td><td>'+esc(q)+'</td><td>'+money(v)+'</td><td>'+percent(w)+'</td></tr>').join("")+'</tbody></table></div>':empty(s?"该报告期末无持仓":"尚无已复验持仓");
+  return box(scopeName(market)+" · 回测期末持仓",body,"holdings-panel",2);
+}
+function risk(s){
+  let items=[["总仓位",s?.exposure,s?.gross_limit],["单标的集中度",s?.concentration,s?.single_limit],["最大回撤",s?.drawdown,s?.drawdown_limit]];
+  let body=items.map(([name,value,cap],i)=>{
+    let v=num(value),c=num(cap),p=v===null?0:c>0?Math.min(100,v/c*100):Math.min(100,v*100);
+    return '<div class="risk"><div class="row">'+name+'<span>'+percent(value)+' <small>/ '+percent(cap)+'</small></span></div><div class="track"><div style="width:'+Math.max(0,p)+'%;background:'+(c!==null&&v>c?"#ff8494":["#efb568","#819eff","#44dfbe"][i])+'"></div></div></div>';
+  }).join("");
+  return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>',"risk-panel",5);
+}
+const toolNames=Object.fromEntries(Object.values(childNav).flat().map(x=>[x[0],x[1]]));toolNames.settings="系统设置与更新";
+function toolbar(s){
+  const source=s?'来源 '+esc(s.source)+' · '+esc(s.date)+' · '+esc(s.currency)+' · 已复验模拟':'尚无已复验报告 · 不展示虚构账户余额';
+  return '<div class="row" style="margin-bottom:12px"><small>'+source+'</small><div class="row">'+action("人工演示","demo()",true)+action("复验历史记录","go(6)")+'</div></div>';
+}
+function showTool(key){
+  if(!(key in toolNames))return;
+  const group=Object.keys(childNav).find(i=>childNav[i].some(pair=>pair[0]===key));
+  page=Number(group);selectedTool=key;if(!allExpanded())expandedNav=new Set([page]);render();
+}
+function groupTabs(){
+  return '<div class="tool-tabs">'+(childNav[page]||[]).map(([k,t])=>'<button class="'+(k===selectedTool?'on':'')+'" data-key="'+k+'" onclick="showTool(this.dataset.key)">'+esc(t)+'</button>').join("")+'</div>';
+}
+function opts(f){
+  return f.kind==="run"?runs.filter(r=>!f.options.length||f.options.some(prefix=>r.startsWith(prefix))):f.options;
+}
+function formDraft(id){
+  if(!drafts[id]){drafts[id]=Object.fromEntries(catalog[id].fields.map(f=>[f.key,f.default]));if(id==="update-config")drafts[id].automatic=updateStatus.automatic?"开启":"关闭";}
+  return drafts[id];
+}
+function writeDraft(id,key,value){formDraft(id)[key]=value;}
+function inputHtml(id,f){
+  const v=formDraft(id)[f.key]??"",prefix='data-action="'+id+'" data-field="'+f.key+'"';
+  const update='oninput="writeDraft(this.dataset.action,this.dataset.field,this.value)"';
+  let inner="";
+  if(f.kind==="file"||f.kind==="folder"){
+    inner='<div class="field-file"><small>'+esc(fileNames[id+"|"+f.key]||"未选择")+'</small><button '+prefix+' onclick="pickFile(this.dataset.action,this.dataset.field)" '+(ready&&!busy?'':'disabled')+'>选择…</button>'+(!v&&sharedSource[f.key]?'<button '+prefix+' onclick="reuseSource(this.dataset.action,this.dataset.field)">沿用</button>':'')+(v?'<button '+prefix+' onclick="clearFile(this.dataset.action,this.dataset.field)">清除</button>':'')+'</div>';
+  }else if(f.kind==="choice"||f.kind==="run"){
+    inner='<select '+prefix+' '+update+'><option value="">请选择</option>'+opts(f).map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join("")+'</select>';
+  }else if(f.kind==="textarea"){
+    inner='<textarea '+prefix+' '+update+' rows="4">'+esc(v)+'</textarea>';
+  }else{
+    inner='<input type="text" '+prefix+' '+update+' value="'+esc(v)+'" '+(f.kind==="int"?'inputmode="numeric"':f.kind==="decimal"?'inputmode="decimal"':'')+'>';
+  }
+  return '<div class="tool-field"><label>'+esc(f.label)+(f.required?" *":"")+'</label>'+inner+'</div>';
+}
+const advancedKeys=new Set(["initial_cash","fee_fixed","fee_bps","slippage_bps","max_allocation","max_drawdown","max_volume_fraction","rebalance_every","max_asset_weight","training"]);
+function selectAction(id){if(catalog[id]){currentAction[selectedTool]=id;render();}}
+function safeCell(x){return esc(x&&typeof x==="object"?JSON.stringify(x):x);}
+const curveSelections={};
+function curveDisplay(id,series){
+  const selection=curveSelections[id]||{series:0,point:-1}, n=Math.min(selection.series,series.length-1);
+  const c=series[n], p=c.points, index=selection.point<0?p.length-1:Math.min(selection.point,p.length-1);
+  const q=p[index], coords=p.map(x=>(25+x.x*.95)+","+(155-x.y*.13)).join(" ");
+  return '<div class="verified-chart"><div class="row"><strong>模拟权益 · 已复验观察点</strong><select aria-label="权益情景" data-curve-series="'+esc(id)+'" onchange="chooseCurve(this.dataset.curveSeries,this.value)">'+
+    series.map((x,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
+    '<small>'+esc(c.unit)+' · '+p.length+'/'+c.total+' 个观察点（长序列保留分段极值） · 非实盘</small>'+
+    '<svg viewBox="0 0 1000 185" preserveAspectRatio="none" role="img" aria-label="已复验模拟权益曲线"><path d="M25 25V155H975" stroke="#435265" fill="none"/><polyline points="'+coords+'" stroke="#5addb7" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line id="curve-marker" x1="'+(25+q.x*.95)+'" x2="'+(25+q.x*.95)+'" y1="25" y2="155" stroke="#d3a75d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+
+    '<input aria-label="查看观察点" data-curve-point="'+esc(id)+'" type="range" min="0" max="'+(p.length-1)+'" step="1" value="'+index+'" oninput="inspectCurve(this.dataset.curvePoint,this.value)">'+
+    '<div class="chart-reading" id="curve-reading">'+esc(q.at)+' · 权益 '+esc(q.equity)+' · 原始第 '+(q.index+1)+' 点</div><small>区间最小 '+esc(c.low)+' / 最大 '+esc(c.high)+'；横轴为观察顺序，连接线不代表区间成交。</small></div>';
+}
+function chooseCurve(id,value){curveSelections[id]={series:Number(value),point:-1};render();}
+function inspectCurve(id,value){
+  const series=toolResults[id]?.result?.curves;if(!series?.length)return;
+  const state=curveSelections[id]||{series:0,point:-1}, c=series[Math.min(state.series,series.length-1)], q=c.points[Number(value)];
+  if(!q)return;curveSelections[id]={series:state.series,point:Number(value)};
+  $("curve-reading").textContent=q.at+" · 权益 "+q.equity+" · 原始第 "+(q.index+1)+" 点";
+  const x=25+q.x*.95,$m=$("curve-marker");$m.setAttribute("x1",x);$m.setAttribute("x2",x);
+}
+function actualResult(id){
+  const result=toolResults[id];
+  if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
+  if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
+  const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
+  let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  if(d['对账结论'])h+='<p class="note">'+esc(d['对账结论'])+'</p>';
+  if(d['训练诊断结论'])h+='<p class="note">'+esc(d['训练诊断结论'])+'；本次回执 '+esc(d.new_gate_receipts)+' · 剩余预算 '+esc(d.remaining_budget)+' · 模型调用 '+esc(d.model_calls)+'</p>';
+  if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';
+  if(rows.length){
+    const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+    h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+  }
+  if(Array.isArray(v.curves)&&v.curves.length) h+=curveDisplay(id,v.curves);
+  h+='<details class="result-json" '+(rows.length?'':'open')+'><summary>实际结果与验证证据</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
+  return h;
+}
+function toolPage(){
+  const actions=Object.entries(catalog).filter(([id,a])=>a.tool===selectedTool);
+  if(!actions.length)return '<section><h2>'+esc(toolNames[selectedTool]||"工作区")+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
+  let id=currentAction[selectedTool]||actions[0][0];if(!catalog[id])id=actions[0][0];currentAction[selectedTool]=id;
+  const a=catalog[id], normal=a.fields.filter(f=>!advancedKeys.has(f.key)), advanced=a.fields.filter(f=>advancedKeys.has(f.key));
+  let b='<section><div class="tool-head"><div><h2>'+esc(toolNames[selectedTool])+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="操作类型" onchange="selectAction(this.value)">';
+  for(const [label,isAdvanced] of [["常用操作",false],["高级研究 / 导出",true]]){
+    const entries=actions.filter(([,a])=>Boolean(a.advanced)===isAdvanced);
+    if(entries.length)b+='<optgroup label="'+label+'">'+entries.map(([key,item])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+esc(item.title)+'</option>').join("")+'</optgroup>';
+  }
+  b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
+  if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
+  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
+  return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
+}
+async function pickFile(id,key){
+  if(!ready||busy)return;
+  try{const r=await window.pywebview.api.choose_file(id,key);if(r.ok){writeDraft(id,key,r.token);fileNames[id+"|"+key]=r.name;if(key==="csv"||key==="profile")sharedSource[key]=r;render();}else if(!r.cancelled)message(r.error||"文件未选择");}
+  catch(e){message("本地文件选择器未响应")}
+}
+function reuseSource(id,key){const r=sharedSource[key];if(!r)return;writeDraft(id,key,r.token);fileNames[id+"|"+key]=r.name;render();}
+function clearFile(id,key){writeDraft(id,key,"");delete fileNames[id+"|"+key];render();}
+async function loadCatalog(){
+  if(!ready)return;
+  try{const x=await window.pywebview.api.tool_catalog();catalog=x.actions;runs=x.runs;updateStatus=x.updates||{};}catch(e){message("无法加载本地操作目录")}
+}
+function setQuoteAuto(enabled){
+  if(enabled&&!confirm("启用当前行情页面的公开 OKX 定时只读刷新？不连接账户、不交易、不用于学习；离开该页面即不请求。"))enabled=false;
+  autoQuote=enabled;render();
+}
+function quoteTick(){
+  if(!autoQuote||busy||selectedTool!=="live"||currentAction.live!=="quote-poll"||document.visibilityState!=="visible")return;
+  const d=formDraft("quote-poll");
+  if(!/^[A-Z0-9]{1,16}-[A-Z0-9]{1,16}$/.test(d.instrument||""))return;
+  runTool("quote-poll",true);
+}
+async function runTool(id,automated=false){
+  if(!ready||busy||!catalog[id])return;
+  const submitted={...formDraft(id)};
+  if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
+  busy=true;render();
+  try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
+    if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}
+      else if(!automated)message("本地操作完成")}
+    else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
+  }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
+  finally{busy=false;await loadCatalog();await refresh(true);}
+}
+function render(){
+  const s=S();
+  $("nav").innerHTML=nav();$("title").textContent=selectedTool?toolNames[selectedTool]:names[page];$("version").textContent="EvoQuant v"+state.version;
+  document.body.classList.toggle("nav-all",allExpanded());
+  $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
+  $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
+  $("asof").textContent=s?.date||"尚无报告";
+  $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
+  let body="";
+  if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
+  else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===8)body='<section><h2>'+esc(names[page])+' · 工作台</h2><p class="note">除明确公开行情/版本查询外均本地离线；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(selectedTool)body=groupTabs()+toolPage();
+  $("view").innerHTML=body;
+}
+async function refresh(force=false){if(!ready)return;try{state=await window.pywebview.api.state();if(force||!selectedTool)render()}catch(e){message("本地数据桥未响应")}}
+async function refreshReports(){if(!ready)return;await loadCatalog();if(page===6)render()}
+async function job(method,arg){
+  if(!ready||busy)return;busy=true;render();
+  try{const p=window.pywebview.api[method](arg);let tick=setInterval(()=>refresh(false),350);let result;
+    try{result=await p}finally{clearInterval(tick)}
+    if(result.ok){if(result.scope){market=result.scope;page=0;selectedTool=null;}message(result.message||"本地报告已复验")}else message(result.error||"任务失败");
+  }catch(e){message("本地引擎执行失败")}finally{busy=false;await loadCatalog();await refresh(true);}
+}
+function demo(){job("demo",market)}
+function rollback(){if(confirm("原版回滚会打开独立原生窗口。继续？"))job("native","dashboard")}
+for(const event of ["drop","dragover"]) document.addEventListener(event,e=>e.preventDefault());
+window.addEventListener("pywebviewready",async()=>{ready=true;await loadCatalog();await refresh(true);if(state.snapshots.PORTFOLIO){market="PORTFOLIO";render()}
+  if(updateStatus.automatic){try{const r=await window.pywebview.api.startup_update();if(r.status==="available")message("发现新的正式发行版 "+r.latest+" · 请在设置查看");}catch(e){message("公开版本检查未完成")}}
+});
+setInterval(quoteTick,5000);
+render();
+if(initialState)$("version").textContent+=" · 核验快照";
+</script></body></html>
