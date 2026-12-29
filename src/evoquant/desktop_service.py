@@ -722,3 +722,112 @@ def reopen_mining(path: Path) -> dict:
         raise ValueError("挖掘目录与报告不一致")
     invoke("verify-mining", "--report", path / "report.json", *args)
     return {"path": path, "report": report, "verified": True}
+
+
+def compose_portfolio_experiment(workspace: Path, plan_path: Path | None) -> dict:
+    out = new_run(workspace, "composed")
+    if plan_path is None:
+        plan = Path(invoke("portfolio-compose-demo", "--out", new_run(workspace, "composed-input"))["plan"])
+    else:
+        plan = plan_path
+    receipt = invoke("portfolio-compose", "--plan", plan, "--out", out)
+    return {"path": out, "commitment": receipt, "report": None, "verified": True}
+
+
+def run_composed_portfolio(path: Path) -> dict:
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    status = invoke("portfolio-compose-status", "--bundle", path)
+    receipt = invoke("portfolio-compose-run", "--bundle", path, "--commitment", status["commitment_sha256"])
+    invoke("verify-composed-portfolio", "--bundle", path, "--commitment", status["commitment_sha256"])
+    return {
+        "path": path,
+        "commitment": status,
+        "receipt": receipt,
+        "report": read_object(path / "result.json", REPORT_LIMIT),
+        "verified": True,
+    }
+
+
+def reopen_composed_portfolio(path: Path) -> dict:
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择已冻结的组合清单")
+    status = invoke("portfolio-compose-status", "--bundle", path)
+    report = None
+    if (path / "result.json").is_file():
+        invoke("verify-composed-portfolio", "--bundle", path, "--commitment", status["commitment_sha256"])
+        report = read_object(path / "result.json", REPORT_LIMIT)
+    return {"path": path, "commitment": status, "report": report, "verified": True}
+
+
+def _committed_training(path: Path):
+    import re
+
+    from .strategy_research import read_object
+
+    ref = path / "training-ref.json"
+    if not ref.exists():
+        return None
+    data = read_object(ref)
+    name = data.get("directory")
+    if type(name) is not str or not re.fullmatch(r"explore-[a-f0-9]{64}", name):
+        raise ValueError("无效冻结训练路径")
+    training = path.parent / name
+    report = reopen_exploration(training)["report"]
+    if report["sealed"] is None or report["sealed"]["training_receipt_sha256"] != data.get("training_receipt_sha256"):
+        raise ValueError("冻结训练回执不一致")
+    return report
+
+
+def commit_external_experiment(workspace: Path, manifest_path: Path, training: Path | None = None) -> dict:
+    from .external_commitment import create_commitment
+
+    trained = None
+    if training is not None:
+        if training.parent.resolve() != workspace.resolve() or training.is_symlink():
+            raise ValueError("请选择同一工作区内的冻结训练")
+        trained = reopen_exploration(training)["report"]
+        if not trained["sealed"] or not trained["sealed"]["review_hypothesis"]:
+            raise ValueError("需要合格冻结训练候选")
+    out = _freeze_external(workspace, manifest_path, kind="committed-external")
+    if trained is not None:
+        (out / "training-ref.json").write_bytes(
+            encoded(
+                {"directory": training.name, "training_receipt_sha256": trained["sealed"]["training_receipt_sha256"]}
+            )
+        )
+    commitment = create_commitment(out / "commitment.sqlite", out / "manifest.json", sealed_training=trained)
+    (out / "commitment.json").write_bytes(encoded(commitment))
+    return {"path": out, "commitment": commitment, "receipt": None, "verified": True}
+
+
+def reopen_committed_external(path: Path, *, evaluate=False) -> dict:
+    from .external_commitment import (
+        create_commitment,
+        evaluate_commitment,
+        read_commitment,
+        read_first_result,
+        verify_commitment,
+    )
+    from .strategy_research import read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择已冻结的外部验证目录")
+    db = path / "commitment.sqlite"
+    trained = _committed_training(path)
+    c = read_commitment(db)
+    if read_object(path / "commitment.json") != c:
+        raise ValueError("本地承诺文件和账本不一致")
+    if create_commitment(db, path / "manifest.json", sealed_training=trained) != c:
+        raise ValueError("冻结外部文件或训练证据不一致")
+    key = c["commitment_sha256"]
+    receipt = (
+        evaluate_commitment(db, path / "manifest.json", key, sealed_training=trained)
+        if evaluate
+        else read_first_result(db, key)
+    )
+    if receipt is not None and not verify_commitment(db, path / "manifest.json", key, sealed_training=trained):
+        raise ValueError("首次结果复验失败")
+    return {"path": path, "commitment": c, "receipt": receipt, "verified": True}

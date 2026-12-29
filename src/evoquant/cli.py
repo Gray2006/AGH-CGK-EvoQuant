@@ -188,7 +188,22 @@ def main(argv: list[str] | None = None) -> int:
     external_verify.add_argument("--manifest", type=Path, required=True)
     external_demo = actions.add_parser("external-demo", help="create artificial descriptive validation example")
     external_demo.add_argument("--out", type=Path, required=True)
-    for action in ("factor-explore", "factor-review", "verify-factor-review"):
+    for action in ("external-commit", "external-first-result", "verify-external-commitment"):
+        reg = actions.add_parser(action, help="freeze external panel before first result")
+        reg.add_argument("--manifest", type=Path, required=True)
+        reg.add_argument("--commit-db", type=Path, required=True)
+        if action != "external-commit":
+            reg.add_argument("--commitment", required=True)
+        if action == "external-first-result":
+            reg.add_argument("--out", type=Path)
+    for action in (
+        "factor-explore",
+        "factor-review",
+        "verify-factor-review",
+        "factor-review-register",
+        "factor-review-first",
+        "verify-factor-review-commitment",
+    ):
         exp = actions.add_parser(action, help="CGK training-only active experiment and independent fixed review")
         exp.add_argument("--catalog", type=Path, required=True)
         exp.add_argument("--db", type=Path, required=True)
@@ -202,7 +217,14 @@ def main(argv: list[str] | None = None) -> int:
             exp.add_argument("--audit", action="store_true")
         else:
             exp.add_argument("--manifest", type=Path, required=True)
-            exp.add_argument("--out" if action == "factor-review" else "--report", type=Path, required=True)
+            if action in {"factor-review", "verify-factor-review"}:
+                exp.add_argument("--out" if action == "factor-review" else "--report", type=Path, required=True)
+            else:
+                exp.add_argument("--commit-db", type=Path, required=True)
+                if action != "factor-review-register":
+                    exp.add_argument("--commitment", required=True)
+                if action == "factor-review-first":
+                    exp.add_argument("--out", type=Path)
     for action in ("portfolio-demo", "portfolio-run", "portfolio-study", "verify-portfolio", "verify-portfolio-study"):
         portfolio = actions.add_parser(action, help="offline synchronized portfolio configuration and study")
         if action == "portfolio-demo":
@@ -223,10 +245,55 @@ def main(argv: list[str] | None = None) -> int:
                 mining.add_argument("--" + field.replace("_", "-"), default=getattr(Config(), field))
         else:
             mining.add_argument("--report", type=Path, required=True)
+    for action in (
+        "portfolio-compose-demo",
+        "portfolio-compose",
+        "portfolio-compose-run",
+        "verify-composed-portfolio",
+        "portfolio-compose-status",
+    ):
+        cp = actions.add_parser(action, help="frozen mining-to-portfolio and single first result")
+        if action == "portfolio-compose-demo":
+            cp.add_argument("--out", type=Path, required=True)
+        elif action == "portfolio-compose":
+            cp.add_argument("--plan", type=Path, required=True)
+            cp.add_argument("--out", type=Path, required=True)
+        else:
+            cp.add_argument("--bundle", type=Path, required=True)
+            if action != "portfolio-compose-status":
+                cp.add_argument("--commitment", required=True)
     exit_code = 0
     try:
         args = p.parse_args(argv)
         if args.action in {
+            "portfolio-compose-demo",
+            "portfolio-compose",
+            "portfolio-compose-run",
+            "verify-composed-portfolio",
+            "portfolio-compose-status",
+        }:
+            from .portfolio_compose import (
+                commitment_status,
+                compose,
+                run_committed,
+                verify_committed,
+                write_compose_demo,
+            )
+
+            if args.action == "portfolio-compose-demo":
+                result = {"status": "CREATED_ARTIFICIAL_COMPOSITION_PLAN", "plan": str(write_compose_demo(args.out))}
+            elif args.action == "portfolio-compose":
+                result = compose(args.plan, args.out)
+            elif args.action == "portfolio-compose-status":
+                result = commitment_status(args.bundle)
+            elif args.action == "portfolio-compose-run":
+                receipt = run_committed(args.bundle, args.commitment)
+                result = {k: v for k, v in receipt.items() if k != "report"}
+            else:
+                if not verify_committed(args.bundle, args.commitment):
+                    raise ValueError("composed portfolio first result differs")
+                result = {"status": "VERIFIED", "commitment_sha256": args.commitment}
+        elif args.action in {
             "portfolio-demo",
             "portfolio-run",
             "portfolio-study",
@@ -279,7 +346,33 @@ def main(argv: list[str] | None = None) -> int:
                 if report.get("source") != source or not verify_mining(snapshot, report, market=market):
                     raise ValueError("mining report recomputation differs")
                 result = {"status": "VERIFIED", "schema": report["schema"]}
-        elif args.action in {"factor-explore", "factor-review", "verify-factor-review"}:
+        elif args.action in {"external-commit", "external-first-result", "verify-external-commitment"}:
+            from .external_commitment import create_commitment, evaluate_commitment, verify_commitment
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            if args.action == "external-commit":
+                result = create_commitment(args.commit_db, args.manifest)
+            elif args.action == "verify-external-commitment":
+                if not verify_commitment(args.commit_db, args.manifest, args.commitment):
+                    raise ValueError("committed external receipt differs")
+                result = {"status": "VERIFIED", "commitment_sha256": args.commitment}
+            else:
+                receipt = evaluate_commitment(args.commit_db, args.manifest, args.commitment)
+                if args.out:
+                    if args.out.exists():
+                        if read_object(args.out, REPORT_LIMIT) != receipt:
+                            raise ValueError("existing receipt differs")
+                    else:
+                        write_report(args.out, receipt)
+                result = {k: v for k, v in receipt.items() if k != "validation"}
+        elif args.action in {
+            "factor-explore",
+            "factor-review",
+            "verify-factor-review",
+            "factor-review-register",
+            "factor-review-first",
+            "verify-factor-review-commitment",
+        }:
             from dataclasses import replace
 
             from .factor_exploration import explore, review
@@ -293,7 +386,21 @@ def main(argv: list[str] | None = None) -> int:
             source = "market_profile" if market_data else "user_csv" if args.csv else "synthetic"
             paths = [args.catalog, args.csv, args.profile]
             if args.action != "factor-explore":
-                paths.extend([args.manifest, args.out if args.action == "factor-review" else args.report])
+                paths.extend(
+                    [
+                        args.manifest,
+                        getattr(args, "out", None),
+                        getattr(args, "report", None),
+                        getattr(args, "commit_db", None),
+                    ]
+                )
+            if getattr(args, "commit_db", None) and args.commit_db.resolve() in {
+                p.resolve()
+                for p in (args.catalog, args.csv, args.profile, args.manifest, getattr(args, "out", None))
+                if p is not None
+            }:
+                raise ValueError("external commitment journal cannot overwrite inputs")
+
             if args.db.resolve() in {p.resolve() for p in paths if p is not None}:
                 raise ValueError("journal must not overwrite training or external inputs")
             config = Config(**{name: getattr(args, name) for name in Config.__dataclass_fields__})
@@ -314,6 +421,29 @@ def main(argv: list[str] | None = None) -> int:
                     seal=args.seal,
                     audit=args.audit,
                 )
+            elif args.action in {"factor-review-register", "factor-review-first", "verify-factor-review-commitment"}:
+                from .external_commitment import create_commitment, evaluate_commitment, verify_commitment
+
+                trained = explore(
+                    snapshot, catalog, args.db, config, source=source, market=market_data, budget=0, audit=True
+                )
+                if args.action == "factor-review-register":
+                    result = create_commitment(args.commit_db, args.manifest, sealed_training=trained)
+                elif args.action == "verify-factor-review-commitment":
+                    if not verify_commitment(args.commit_db, args.manifest, args.commitment, sealed_training=trained):
+                        raise ValueError("committed sealed external receipt differs")
+                    result = {"status": "VERIFIED", "commitment_sha256": args.commitment}
+                else:
+                    receipt = evaluate_commitment(
+                        args.commit_db, args.manifest, args.commitment, sealed_training=trained
+                    )
+                    if args.out:
+                        if args.out.exists():
+                            if read_object(args.out, REPORT_LIMIT) != receipt:
+                                raise ValueError("existing receipt differs")
+                        else:
+                            write_report(args.out, receipt)
+                    result = {k: v for k, v in receipt.items() if k != "validation"}
             else:
                 report = review(snapshot, catalog, args.db, args.manifest, config, source=source, market=market_data)
                 if args.action == "factor-review":

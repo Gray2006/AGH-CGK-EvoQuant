@@ -7,8 +7,9 @@ conditional p-values; all ordinary reports remain descriptive.
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -17,9 +18,9 @@ from math import comb
 from pathlib import Path
 
 from . import ENGINE_CONTRACT_VERSION
-from .data import load
+from .data import Snapshot, parse
 from .engine import Config, Strategy, run
-from .market import load_market, load_profile
+from .market import MarketData, MarketProfile, MarketProfileV2, parse_market
 from .report import digest, encoded
 from .strategy_dsl import ExpressionStrategy
 from .strategy_research import MAX_FACTOR_WORK, MAX_WORK, _factor_work, read_object
@@ -32,6 +33,39 @@ MAX_UNITS = 64
 MAX_HYPOTHESES = 8
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 ALPHA = Fraction(1, 20)
+PRIMARY_TEST = "one-sided sign test of double-cost episode net-return excess versus trend20; ties excluded"
+MULTIPLICITY = "Holm FWER, all declared hypotheses retained; unavailable tests count as p=1 for adjustment"
+
+
+def validation_protocol() -> dict:
+    """Fixed method declaration; no outcome access."""
+    return {
+        "report_schema": REPORT_SCHEMA,
+        "engine_version": ENGINE_CONTRACT_VERSION,
+        "primary_test": PRIMARY_TEST,
+        "multiplicity": MULTIPLICITY,
+        "alpha": {"numerator": ALPHA.numerator, "denominator": ALPHA.denominator},
+        "baseline": {"kind": "trend", "lookback": 20},
+        "cost_regimes": {"base": "descriptive", "double_cost": "primary"},
+        "cost_multiplier": 2,
+        "episode_start": "cash_with_independent_warmup_after_declared_training_cutoff",
+        "minimum_non_tied_units": MIN_UNITS,
+        "conditional_tests_require": "declared_independent_mode_basis_at_least_20_characters_nonoverlapping_dates_and_minimum_units",
+        "unavailable_tests": "retained_in_Holm_denominator",
+        "independence_verified": False,
+    }
+
+
+@dataclass(frozen=True)
+class PreparedValidation:
+    manifest: dict
+    config: Config
+    strategies: dict[str, ExpressionStrategy]
+    data: dict[str, tuple[Snapshot, MarketData | None, str]]
+    cutoff_text: str
+    declared: dict
+    overlapping: bool
+    independent: bool
 
 
 def sign_pvalue(wins: int, losses: int) -> Fraction | None:
@@ -88,7 +122,46 @@ def _fraction(value):
     return None if value is None else {"numerator": value.numerator, "denominator": value.denominator}
 
 
-def validation_report(manifest_path: Path) -> dict:
+def _verified_bytes(path: Path, expected_hash: str, limit: int) -> bytes:
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit or digest(raw) != expected_hash:
+        raise ValueError("external validation input changed while reading")
+    return raw
+
+
+def _profile_from_verified_bytes(raw: bytes) -> MarketProfile:
+    # Parse the same bytes whose digest is checked. Preserve existing profile
+    # field and schema rules rather than reopening an unbound pathname.
+    obj = json.loads(raw)
+    if not isinstance(obj, dict):
+        raise TypeError("expected profile object")
+    cls = MarketProfileV2 if obj.get("schema") == "evoquant.market-profile/2" else MarketProfile
+    if set(obj) != set(cls.__dataclass_fields__):
+        raise ValueError("expected all declared profile fields; implicit rules are not supported")
+    profile = cls(**obj)
+    profile.values()
+    return profile
+
+
+def _conditions(config: Config, snapshot: Snapshot, market: MarketData | None):
+    c = config
+    policy = market.execution if market else None
+    if market:
+        if config.fee_fixed != Config().fee_fixed or config.fee_bps != Config().fee_bps:
+            raise ValueError("market profiles supply their fees")
+        c = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+    stress = stress_config(c)
+    stress_policy = (
+        replace(policy, buy_fee_bps=policy.buy_fee_bps * 2, sell_fee_bps=policy.sell_fee_bps * 2) if policy else None
+    )
+    if stress_policy:
+        stress_policy.validate(len(snapshot.bars))
+    return c, policy, stress, stress_policy
+
+
+def prepare_validation(manifest_path: Path) -> PreparedValidation:
+    """Validate all bound local inputs and method assumptions, before any outcomes."""
     manifest = read_object(manifest_path)
     if (
         set(manifest) != {"schema", "independence", "training_cutoff", "hypotheses", "episodes", "config"}
@@ -151,17 +224,17 @@ def validation_report(manifest_path: Path) -> dict:
             raise ValueError("invalid external episode")
         name = _identifier(entry["id"])
         csv = _contained(root, entry["csv"], entry["sha256"], 32 * 1024 * 1024)
-        input_bytes += csv.stat().st_size
+        raw = _verified_bytes(csv, entry["sha256"], 32 * 1024 * 1024)
+        input_bytes += len(raw)
         market = None
         if "profile" in entry:
             profile = _contained(root, entry["profile"], entry["profile_sha256"], 64 * 1024)
-            input_bytes += profile.stat().st_size
-            market = load_market(csv, load_profile(profile))
-            if digest(profile.read_bytes()) != entry["profile_sha256"]:
-                raise ValueError("market profile changed while reading")
+            profile_raw = _verified_bytes(profile, entry["profile_sha256"], 64 * 1024)
+            input_bytes += len(profile_raw)
+            market = parse_market(raw, _profile_from_verified_bytes(profile_raw))
             snapshot = market.snapshot
         else:
-            snapshot = load(csv)
+            snapshot = parse(raw)
         if input_bytes > MAX_INPUT_BYTES:
             raise ValueError("external validation exceeds aggregate input size limit")
         if digest(snapshot.raw) != entry["sha256"]:
@@ -184,6 +257,7 @@ def validation_report(manifest_path: Path) -> dict:
         hashes.add(entry["sha256"])
         fingerprints.add(fingerprint)
         ranges.append((snapshot.bars[0].day, snapshot.bars[-1].day))
+        _conditions(config, snapshot, market)
         data[name] = (snapshot, market, fingerprint)
     # This is deliberately conservative; separated dates still DO NOT establish independence.
     ordered = sorted(ranges)
@@ -191,20 +265,22 @@ def validation_report(manifest_path: Path) -> dict:
     independent = (
         declared["mode"] == "declared_independent" and len(basis) >= 20 and not overlapping and len(data) >= MIN_UNITS
     )
+    return PreparedValidation(manifest, config, strategies, data, cutoff_text, declared, overlapping, independent)
+
+
+def validation_report_prepared(prepared: PreparedValidation) -> dict:
+    # Outcome phase: pass only an internally prepared object, not user-supplied
+    # deserialized state.
+    manifest, config, strategies = prepared.manifest, prepared.config, prepared.strategies
+    cutoff_text, declared, overlapping, independent = (
+        prepared.cutoff_text,
+        prepared.declared,
+        prepared.overlapping,
+        prepared.independent,
+    )
     results = []
-    for name, (snapshot, market, fingerprint) in sorted(data.items()):
-        c = config
-        policy = market.execution if market else None
-        if market:
-            if config.fee_fixed != Config().fee_fixed or config.fee_bps != Config().fee_bps:
-                raise ValueError("market profiles supply their fees")
-            c = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
-        stress = stress_config(c)
-        stress_policy = (
-            replace(policy, buy_fee_bps=policy.buy_fee_bps * 2, sell_fee_bps=policy.sell_fee_bps * 2)
-            if policy
-            else None
-        )
+    for name, (snapshot, market, fingerprint) in sorted(prepared.data.items()):
+        c, policy, stress, stress_policy = _conditions(config, snapshot, market)
         outcomes = {}
         for regime, cfg, execution in (("base", c, policy), ("double_cost", stress, stress_policy)):
             baseline = run(snapshot, cfg, Strategy("trend", 20), execution=execution)["metrics"]
@@ -260,8 +336,8 @@ def validation_report(manifest_path: Path) -> dict:
         "independence_verified": False,
         "date_ranges_overlap": overlapping,
         "statistical_status": "conditional_on_external_independence" if independent else "descriptive_only",
-        "primary_test": "one-sided sign test of double-cost episode net-return excess versus trend20; ties excluded",
-        "multiplicity": "Holm FWER, all declared hypotheses retained; unavailable tests count as p=1 for adjustment",
+        "primary_test": PRIMARY_TEST,
+        "multiplicity": MULTIPLICITY,
         "hypotheses": {
             k: {"bound_expression_sha256": v.compiled().identity, "spec": v.spec()} for k, v in strategies.items()
         },
@@ -271,6 +347,10 @@ def validation_report(manifest_path: Path) -> dict:
         "automatic_deployment": False,
         "warning": "File hashes and nonoverlapping dates cannot certify independence or prior registration. Conditional p-values require the externally declared sampling assumption; no claim of market profitability or deployment.",
     }
+
+
+def validation_report(manifest_path: Path) -> dict:
+    return validation_report_prepared(prepare_validation(manifest_path))
 
 
 def verify_validation(manifest_path: Path, report: dict) -> bool:

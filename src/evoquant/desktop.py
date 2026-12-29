@@ -615,6 +615,8 @@ class Workbench:
             ("sealed-review-*", "冻结候选外部验证"),
             ("portfolio-*", "组合研究"),
             ("mining-*", "策略结构挖掘"),
+            ("composed-*", "冻结组合闭环"),
+            ("committed-external-*", "外部预登记承诺"),
         ):
             rows.extend(
                 (p.name, kind)
@@ -626,6 +628,9 @@ class Workbench:
                     or (p / "report.json").is_file()
                 )
                 and (not pattern.startswith("explore-") or (p / "training.sqlite").is_file())
+                and (
+                    not pattern.startswith(("composed-", "committed-external-")) or (p / "commitment.sqlite").is_file()
+                )
             )
         self.fill(self.history_table, sorted(rows))
 
@@ -638,6 +643,12 @@ class Workbench:
         path = self.workspace / name
         if name.startswith("rolling-"):
             self.start("滚动研究重放", lambda: svc.reopen_rolling(path), self.history_rolling)
+        elif name.startswith("committed-external-"):
+            self.start(
+                "外部预登记与首次结果复验", lambda: svc.reopen_committed_external(path), self.show_external_commitment
+            )
+        elif name.startswith("composed-"):
+            self.start("冻结组合复验", lambda: svc.reopen_composed_portfolio(path), self.show_composed)
         elif name.startswith("portfolio-"):
             self.start("组合研究复验", lambda: svc.reopen_portfolio(path), self.show_portfolio)
         elif name.startswith("mining-"):
@@ -1058,13 +1069,19 @@ class Workbench:
         learning_row.pack(fill="x", pady=3)
         self.button(learning_row, "CGK 学习本次训练（可选）", self.learn_factor_family, side="left")
         ttk.Label(learning_row, text="每次最多 32 条新训练回执，从不学习本折留出结果。").pack(side="left", padx=8)
-        self.button(learning_row, "独立样本统计验证…", self.choose_external, side="left", padx=8)
+        self.button(learning_row, "探索性外部验证…", self.choose_external, side="left", padx=8)
         explore_row = ttk.Frame(p)
         explore_row.pack(fill="x", pady=3)
         self.button(explore_row, "CGK 主动探索 4 次", self.run_exploration, side="left")
         self.button(explore_row, "复验并冻结训练候选", lambda: self.run_exploration(seal=True), side="left", padx=8)
-        self.button(explore_row, "冻结候选外部复验…", self.choose_exploration_review, side="left", padx=8)
+        self.button(explore_row, "探索性候选复验…", self.choose_exploration_review, side="left", padx=8)
         ttk.Label(explore_row, text="01 页行情全为训练。").pack(side="left", padx=8)
+        commit_row = ttk.Frame(p)
+        commit_row.pack(fill="x", pady=3)
+        self.bind_sealed_training = tk.BooleanVar(value=False)
+        self.button(commit_row, "预登记外部样本…", self.choose_external_commitment, side="left")
+        ttk.Checkbutton(commit_row, text="绑定已冻结训练", variable=self.bind_sealed_training).pack(side="left", padx=6)
+        self.button(commit_row, "首次结果 / 复验", self.run_external_first, side="left", padx=5)
         ttk.Label(p, textvariable=self.dsl_info, wraplength=950).pack(anchor="w", pady=8)
         self.dsl_table = self.table(
             p,
@@ -1181,6 +1198,54 @@ class Workbench:
         self.explore_review_result = result
         self.show_external({**result, "report": result["report"]["validation"]})
         self.dsl_info.set("已冻结候选，外部验证未输入CGK · " + self.dsl_info.get())
+
+    def choose_external_commitment(self):
+        manifest = filedialog.askopenfilename(
+            parent=self.root, title="选择尚未查看结果的固定外部样本清单", filetypes=[("JSON", "*.json")]
+        )
+        if not manifest:
+            return
+        training = None
+        if self.bind_sealed_training.get():
+            result = getattr(self, "explore_result", None)
+            if not result or not result["report"]["sealed"] or not result["report"]["sealed"]["review_hypothesis"]:
+                self.status.set("先冻结合格训练候选")
+                return
+            training = result["path"]
+        self.run_external_commitment(Path(manifest), training=training)
+
+    def run_external_commitment(self, manifest, *, training=None):
+        self.start(
+            "外部样本预登记",
+            lambda: svc.commit_external_experiment(self.workspace, manifest, training),
+            self.show_external_commitment,
+        )
+
+    def run_external_first(self):
+        result = getattr(self, "external_commit_result", None)
+        if not result:
+            self.status.set("先预登记外部样本")
+            return
+        self.start(
+            "外部首次结果",
+            lambda: svc.reopen_committed_external(result["path"], evaluate=True),
+            self.show_external_commitment,
+        )
+
+    def show_external_commitment(self, result):
+        self.external_commit_result = result
+        c = result["commitment"]
+        if result["receipt"] is not None:
+            self.show_external({**result, "report": result["receipt"]["validation"]})
+            self.dsl_info.set("本地首次结果已锁定，只能原承诺复验；不代表外部独立认证 · " + self.dsl_info.get())
+            return
+        self.tabs.select(self.strategy_tab)
+        self.refresh_history()
+        self.dsl_result = None
+        self.fill(self.dsl_table, [])
+        self.dsl_info.set(
+            f"外部样本预登记已锁定 · 承诺摘要 {c['commitment_sha256'][:16]} · 尚未计算结果；本地承诺不等于外部独立证明。\n{result['path']}"
+        )
 
     def choose_external(self):
         manifest = filedialog.askopenfilename(title="选择已冻结的外部验证 JSON 目录", filetypes=[("JSON", "*.json")])
@@ -1336,6 +1401,14 @@ class Workbench:
         self.button(bar, "组合配置回测", self.run_portfolio, side="left")
         self.button(bar, "训练优化与样本外", lambda: self.run_portfolio(study=True), side="left", padx=8)
         self.button(bar, "自动挖掘策略结构", self.run_mining, side="left", padx=8)
+        self.compose_plan = tk.StringVar()
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=3)
+        ttk.Label(row, text="挖掘→组合计划").pack(side="left")
+        ttk.Entry(row, textvariable=self.compose_plan).pack(side="left", fill="x", expand=True, padx=5)
+        self.button(row, "浏览…", self.choose_compose_plan, side="left")
+        self.button(row, "冻结组合", self.run_compose, side="left", padx=5)
+        self.button(row, "首次结果 / 复验", self.run_composed_result, side="left", padx=5)
         self.portfolio_info = tk.StringVar(value="输入或选择冻结清单，或直接用人工演示；不连接券商。")
         ttk.Label(p, textvariable=self.portfolio_info, wraplength=1050).pack(anchor="w", pady=5)
         self.portfolio_canvas = tk.Canvas(p, height=112, bg=BG, highlightthickness=0)
@@ -1344,6 +1417,60 @@ class Workbench:
             p, {"name": "项目", "kind": "配置", "ret": "净收益", "risk": "回撤", "fills": "成交", "status": "状态"}, 6
         )
         self.portfolio_table.column("kind", width=300)
+
+    def choose_compose_plan(self):
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("JSON", "*.json")])
+        if path:
+            self.compose_plan.set(path)
+
+    def run_compose(self):
+        plan = Path(self.compose_plan.get()).expanduser() if self.compose_plan.get().strip() else None
+        self.start(
+            "冻结挖掘→组合计划", lambda: svc.compose_portfolio_experiment(self.workspace, plan), self.show_composed
+        )
+
+    def run_composed_result(self):
+        result = getattr(self, "composed_result", None)
+        if not result:
+            self.status.set("先冻结挖掘组合计划")
+            return
+        self.start("冻结组合首次评估", lambda: svc.run_composed_portfolio(result["path"]), self.show_composed)
+
+    def show_composed(self, result):
+        self.composed_result = result
+        if result["report"] is not None:
+            self.show_portfolio({**result, "report": result["report"]["portfolio"]})
+            self.portfolio_info.set("已锁定组合首次结果，只能按同一清单复验 · " + self.portfolio_info.get())
+            return
+        self.tabs.select(self.portfolio_tab)
+        self.refresh_history()
+        self.portfolio_canvas.delete("all")
+        c = result["commitment"]["commitment"]
+        self.portfolio_canvas.create_text(15, 35, text="组合和样本已冻结；尚未计算外部收益。", anchor="w", fill=MUTED)
+        for key, label in (
+            ("name", "资产"),
+            ("kind", "策略袖套"),
+            ("ret", "合格数量"),
+            ("risk", "训练截止"),
+            ("fills", "配置"),
+            ("status", "状态"),
+        ):
+            self.portfolio_table.heading(key, text=label)
+        rows = [
+            (
+                a["symbol"],
+                " / ".join(s["spec"]["expression"] for s in a["sleeves"]),
+                len(a["selected_candidates"]),
+                a["training_cutoff"],
+                len(a["sleeves"]),
+                "现金" if a["cash_only"] else "已锁定",
+            )
+            for a in c["assets"]
+        ]
+        self.fill(self.portfolio_table, rows)
+        self.portfolio_info.set(
+            f"冻结通过 · {len(c['assets'])} 资产 · 截止 {c['training_cutoff']} · 摘要 {result['commitment']['commitment_sha256'][:16]} · 未计算结果。\n{result['path']}"
+        )
 
     def run_portfolio(self, *, study=False):
         manifest = Path(self.portfolio_manifest.get()).expanduser() if self.portfolio_manifest.get().strip() else None
@@ -1815,6 +1942,14 @@ def main(argv=None):
             )
             assert app.external_result["verified"]
             assert app.external_result["report"]["statistical_status"] == "descriptive_only"
+            committed_input = write_demo(app.workspace / "committed-external-input-fixture")
+            wait_for(
+                lambda: getattr(app, "external_commit_result", None) is not None,
+                lambda: app.run_external_commitment(committed_input),
+            )
+            assert app.external_commit_result["receipt"] is None
+            wait_for(lambda: app.external_commit_result["receipt"] is not None, app.run_external_first)
+            assert app.external_commit_result["verified"]
             wait_for(lambda: getattr(app, "portfolio_result", None) is not None, app.run_portfolio)
             assert app.portfolio_result["verified"]
             assert app.portfolio_result["report"]["results"]["base"]["ledger_reconciled_sessions"] == 240
@@ -1825,6 +1960,11 @@ def main(argv=None):
             assert app.portfolio_result["verified"]
             wait_for(lambda: getattr(app, "mining_result", None) is not None, app.run_mining)
             assert app.mining_result["verified"] and app.mining_result["report"]["candidate_count"] == 48
+            wait_for(lambda: getattr(app, "composed_result", None) is not None, app.run_compose)
+            assert app.composed_result["report"] is None
+            wait_for(lambda: app.composed_result["report"] is not None, app.run_composed_result)
+            assert app.composed_result["verified"]
+            assert app.composed_result["report"]["portfolio"]["results"]["base"]["ledger_reconciled_sessions"] == 120
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -1943,7 +2083,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result\n",
                     encoding="utf-8",
                 )
             return 0
