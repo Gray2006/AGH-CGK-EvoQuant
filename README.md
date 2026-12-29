@@ -87,6 +87,22 @@ python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-wi
 三份数据严格按照时间顺序分离。系统拒绝替换冻结后的输入或重复窗口，旧策略仅作为待复验的参考。
 
 
+### 滚动样本外与成本压力
+
+默认核心也支持无 CGK 的扩展训练窗口：只在各折训练区选择策略，
+隔开至少一个交易记录，测试范围互不重叠。每折从现金重新开始，
+比较固定趋势、候选、现金、目标仓位持有，并在同一窗口将手续费和滑点加倍重新模拟。
+
+```bash
+python -m evoquant walkforward --out runs/rolling.json
+python -m evoquant verify-walkforward runs/rolling.json
+```
+
+可指定 `--csv` 自有日线，用 `--min-train`、`--test-size`、`--gap` 固定计划。
+Python 接口允许授权的本地工具提供拆分边界，EVO 独立检查时序、隔离期和重复窗口。
+导出的对照收益序列可交给独立本地统计验证器；不自动导入第三方策略、不连接交易账户。
+窗口统计是描述性研究，不构成真实市场或显著性验证。
+
 ## 架构
 
 ```mermaid

@@ -29,6 +29,8 @@ jobs:
       - run: python -m pytest -q
       - run: python -m evoquant demo --offline --out runs/demo
       - run: python -m evoquant replay runs/demo/manifest.json
+      - run: python -m evoquant walkforward --out runs/rolling.json
+      - run: python -m evoquant verify-walkforward runs/rolling.json
   cgk:
     runs-on: ubuntu-latest
     steps:

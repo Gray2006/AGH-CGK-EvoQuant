@@ -45,10 +45,47 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--window-size", type=int, default=60)
     check.add_argument("--budget-windows", type=int, default=24)
     check.add_argument("--audit-existing", action="store_true", help="recompute cached window metrics")
+    rolling = actions.add_parser("walkforward", help="chronological rolling research and doubled cost stress")
+    rolling.add_argument("--csv", type=Path)
+    rolling.add_argument("--out", type=Path, required=True)
+    rolling.add_argument("--min-train", type=int, default=100)
+    rolling.add_argument("--test-size", type=int, default=60)
+    rolling.add_argument("--gap", type=int, default=1)
+    rollcheck = actions.add_parser("verify-walkforward", help="recompute an existing frozen rolling report")
+    rollcheck.add_argument("report", type=Path)
+    rollcheck.add_argument("--csv", type=Path)
     try:
         args = p.parse_args(argv)
         if args.action == "replay":
             result = replay(args.manifest)
+        elif args.action in {"walkforward", "verify-walkforward"}:
+            from .report import encoded
+            from .walkforward import verify_walkforward, walkforward
+
+            snapshot = load(args.csv) if args.csv else synthetic()
+            if args.action == "walkforward":
+                report = walkforward(
+                    snapshot,
+                    min_train=args.min_train,
+                    test_size=args.test_size,
+                    gap=args.gap,
+                    source="user_csv" if args.csv else "synthetic",
+                )
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                with args.out.open("xb") as f:
+                    f.write(encoded(report))
+                result = {"status": "SIMULATED", "folds": len(report["folds"]), "report": str(args.out)}
+            else:
+                if (
+                    args.report.is_symlink()
+                    or not args.report.is_file()
+                    or args.report.stat().st_size > 32 * 1024 * 1024
+                ):
+                    raise ValueError("rolling report must be a regular file of at most 32 MiB")
+                report = json.loads(args.report.read_bytes())
+                if not isinstance(report, dict) or not verify_walkforward(snapshot, report):
+                    raise ValueError("rolling report recomputation differs")
+                result = {"status": "VERIFIED", "folds": len(report["folds"])}
         elif args.action == "research":
             from .research import research
 
