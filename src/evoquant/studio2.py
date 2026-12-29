@@ -1,0 +1,438 @@
+"""Experimental, additive HTML Studio; keeps the original desktop and prototype untouched."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from collections import deque
+from dataclasses import asdict, dataclass, replace
+from datetime import date, timedelta
+from decimal import Decimal as D
+from pathlib import Path
+from uuid import uuid4
+
+from . import __version__
+from . import desktop_service as svc
+from .dashboard import MARKETS, Snapshot, backtest_snapshot, portfolio_snapshot
+from .data import FIELDS
+from .engine import Config
+from .market import mechanism_fixtures
+from .portfolio import DSL_SCHEMA, SCHEMA, load_portfolio
+from .report import digest, encoded
+
+PAGES = {
+    "dashboard": "dashboard_tab",
+    "data": "data_tab",
+    "live": "live_tab",
+    "paper": "paper_tab",
+    "history-paper": "history_paper_tab",
+    "simulation": "sim_tab",
+    "strategy": "strategy_tab",
+    "portfolio": "portfolio_tab",
+    "rolling": "rolling_tab",
+    "transfer": "transfer_tab",
+    "cgk": "cgk_tab",
+    "swap": "swap_tab",
+    "vps": "vps_tab",
+    "batch": "batch_tab",
+    "history": "history_tab",
+    "settings": "help_tab",
+}
+RUN_ID = re.compile(r"(?:backtest|portfolio)-[0-9a-f]{32}\Z")
+HTML_PATH = Path(__file__).with_name("studio2.html")
+
+
+def _safe_scope(scope: str) -> str:
+    if scope not in MARKETS:
+        raise ValueError("未知报告市场")
+    return scope
+
+
+def _write_demo_portfolio(folder: Path) -> Path:
+    """Four plainly synthetic, synchronized assets; all prices are exact cents.
+
+    Not tied to any security, market-specific rules or profitability expectation.
+    """
+    folder.mkdir(parents=True, exist_ok=False)
+    assets = []
+    for j in range(4):
+        rows = [",".join(FIELDS)]
+        price = D(55 + j * 25)
+        for i in range(180):
+            day = date(2020, 1, 1) + timedelta(days=i)
+            # Fixed deterministic paths with distinct phases and a final active spell.
+            delta = D(((i // (8 + j) + j) % 4 - 1) * (j + 1) + i % 3 - 1) / 20
+            if i >= 165:
+                delta = D(j + 1) / 20
+            closing = max(D(10), (price + delta).quantize(D("0.01")))
+            rows.append(f"{day},{price},{closing},100000,1")
+            price = closing
+        path = folder / f"demo-{j}.csv"
+        raw = ("\n".join(rows) + "\n").encode()
+        path.write_bytes(raw)
+        assets.append(
+            {
+                "symbol": f"DEMO-{chr(65 + j)}",
+                "csv": path.name,
+                "sha256": digest(raw),
+                "weight": "0.20",
+                "strategies": [
+                    {"weight": "1", "spec": {"schema": DSL_SCHEMA, "expression": "close > sma(5)", "parameters": {}}}
+                ],
+            }
+        )
+    manifest = folder / "manifest.json"
+    manifest.write_bytes(
+        encoded(
+            {
+                "schema": SCHEMA,
+                "currency": "CNY",
+                "config": asdict(Config(initial_cash="100000", max_allocation="0.85", max_drawdown="0.10")),
+                "max_asset_weight": "0.25",
+                "rebalance_every": 1,
+                "risk_lookback": 20,
+                "allocation_mode": "fixed",
+                "assets": assets,
+            }
+        )
+    )
+    return manifest
+
+
+@dataclass(frozen=True)
+class StudioRecord:
+    snapshot: Snapshot
+    changes: dict
+    sparks: tuple
+
+
+def _sparks(curve, portfolio=False):
+    points = curve[-32:]
+    series = [[], [], [], []]
+    for row in points:
+        e = D(row["equity_minor"] if portfolio else row["equity"])
+        cash = D(row["cash_minor"] if portfolio else row["cash"])
+        available = cash if portfolio else D(row.get("available_cash", cash))
+        if portfolio:
+            e /= 100
+            cash /= 100
+            available /= 100
+        for line, value in zip(series, (e, e - cash, available, D(row["drawdown"])), strict=True):
+            line.append(str(value))
+    return tuple(tuple(line) for line in series)
+
+
+def _backtest_record(output: dict) -> StudioRecord:
+    snapshot = backtest_snapshot(output)
+    curve = output["results"]["trend"]["curve"]
+    change = D(curve[-1]["close"]) / D(curve[-2]["close"]) - 1 if len(curve) > 1 else None
+    return StudioRecord(
+        snapshot,
+        {snapshot.rows[0][0]: str(change) if change is not None else None} if snapshot.rows else {},
+        _sparks(curve),
+    )
+
+
+def _portfolio_with_prices(output: dict, *, artificial: bool = False) -> StudioRecord:
+    snapshot = portfolio_snapshot(output)
+    manifest_path = output["path"] / "manifest.json"
+    # Exact prices from the same frozen files; never infer from rounded weights.
+    manifest, assets, _, _ = load_portfolio(manifest_path)
+    if manifest != output["report"]["manifest"]:
+        raise ValueError("冻结组合来源不一致")
+    marks = {a.symbol: a.snapshot.bars[-1].close for a in assets}
+    rows = tuple((n, q, marks[n], q * marks[n], w) for n, q, _, _, w in snapshot.rows)
+    if sum((row[3] for row in rows), D(0)) != snapshot.holdings:
+        raise ValueError("期末价格与已复验持仓总额不一致")
+    changes = {
+        a.symbol: str(a.snapshot.bars[-1].close / a.snapshot.bars[-2].close - 1)
+        for a in assets
+        if len(a.snapshot.bars) > 1
+    }
+    return StudioRecord(
+        replace(snapshot, rows=rows, source="人工演示 · 四个合成标的" if artificial else snapshot.source),
+        changes,
+        _sparks(output["report"]["results"]["base"]["curve"], portfolio=True),
+    )
+
+
+def _view(record: StudioRecord) -> dict:
+    snap = record.snapshot
+    # Preserve exact accounting as decimal text; the front end draws only from JSON.
+    data = asdict(snap)
+    for name in (
+        "equity",
+        "cash",
+        "holdings",
+        "available",
+        "drawdown",
+        "exposure",
+        "gross_limit",
+        "concentration",
+        "single_limit",
+        "drawdown_limit",
+    ):
+        data[name] = str(data[name]) if data[name] is not None else None
+    data["rows"] = [
+        [n, str(q), str(mark) if mark is not None else None, str(value), str(w)] for n, q, mark, value, w in snap.rows
+    ]
+    data["series"] = [[key, [[day, str(r)] for day, r in points]] for key, points in snap.series]
+    data["daily_changes"] = record.changes
+    data["sparks"] = record.sparks
+    return data
+
+
+class Studio2:
+    """Only these five public methods are exposed as the local UI bridge."""
+
+    def __init__(self, workspace: Path):
+        self._workspace = workspace.expanduser().resolve()
+        self._workspace.mkdir(parents=True, exist_ok=True)
+        self._snapshots: dict[str, StudioRecord] = {}
+        self._tasks: deque[dict] = deque(maxlen=6)
+        self._state_lock = threading.Lock()
+        self._run_lock = threading.Lock()
+        self._native_process = None
+
+    def state(self) -> dict:
+        with self._state_lock:
+            return {
+                "version": __version__,
+                "snapshots": {scope: _view(snap) for scope, snap in self._snapshots.items()},
+                "tasks": [dict(task) for task in self._tasks],
+            }
+
+    def _execute(self, title, action):
+        if not self._run_lock.acquire(blocking=False):
+            return {"ok": False, "error": "已有研究执行中，请等待该项完成。"}
+        task = {"title": title, "status": "运行中", "detail": "本地引擎 · 尚无结果"}
+        with self._state_lock:
+            self._tasks.appendleft(task)
+        try:
+            record = action()
+            scope = record.snapshot.market
+            with self._state_lock:
+                self._snapshots[scope] = record
+                task.update(status="完成", detail="本地独立复验通过")
+            return {"ok": True, "scope": scope}
+        except Exception as exc:  # noqa: BLE001
+            with self._state_lock:
+                task.update(status="失败", detail="未接受新结果")
+            return {"ok": False, "error": str(exc)[:400]}
+        finally:
+            self._run_lock.release()
+
+    def demo(self, scope: str) -> dict:
+        try:
+            _safe_scope(scope)
+        except (ValueError, TypeError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+        def run():
+            if scope == "PORTFOLIO":
+                manifest = _write_demo_portfolio(self._workspace / f"studio2-demo-{uuid4().hex}")
+                return _portfolio_with_prices(svc.portfolio_experiment(self._workspace, manifest), artificial=True)
+            if scope == "GENERIC":
+                return _backtest_record(svc.backtest(self._workspace, None, None, Config(), 20))
+            profile, raw = mechanism_fixtures(180)[scope]
+            folder = self._workspace / f"studio2-demo-{uuid4().hex}"
+            folder.mkdir()
+            (folder / "market.csv").write_bytes(raw)
+            (folder / "profile.json").write_bytes(encoded(profile.__dict__))
+            output = svc.backtest(
+                self._workspace, folder / "market.csv", folder / "profile.json", Config(initial_cash="1000000"), 20
+            )
+            return _backtest_record(output)
+
+        return self._execute(MARKETS[scope] + " · 人工演示", run)
+
+    def reports(self) -> list:
+        # Only known immediate run directories; no arbitrary paths exposed.
+        candidates = []
+        for path in self._workspace.iterdir():
+            if not RUN_ID.fullmatch(path.name) or path.is_symlink() or not path.is_dir():
+                continue
+            candidates.append((path.stat().st_mtime, path.name))
+        return [name for _, name in sorted(candidates, reverse=True)[:100]]
+
+    def replay(self, run_id: str) -> dict:
+        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
+            return {"ok": False, "error": "请选择本工作目录的明确报告"}
+        path = self._workspace / run_id
+        if path.is_symlink() or not path.is_dir():
+            return {"ok": False, "error": "报告路径无效"}
+
+        def run():
+            if run_id.startswith("backtest-"):
+                return _backtest_record(svc.reopen(path))
+            return _portfolio_with_prices(svc.reopen_portfolio(path))
+
+        return self._execute("历史报告复验", run)
+
+    def native(self, key: str) -> dict:
+        if not isinstance(key, str) or key not in PAGES:
+            return {"ok": False, "error": "未知高级工具"}
+        with self._state_lock:
+            if self._native_process is not None and self._native_process.poll() is None:
+                return {"ok": False, "error": "高级工具窗口已打开，请在该窗口操作或先关闭它。"}
+            cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "evoquant.studio2"]
+            # Full allowlist, no shell, and always offline to avoid surprise update/network requests.
+            cmd += ["--workspace", str(self._workspace), "--native-page", key]
+            try:
+                self._native_process = subprocess.Popen(cmd)
+            except OSError as exc:
+                return {"ok": False, "error": str(exc)[:400]}
+        return {"ok": True, "message": "独立原生工具窗口已打开；此处可复验其本地报告。"}
+
+
+def _native_window(workspace: Path, key: str) -> int:
+    import tkinter as tk
+
+    from .desktop import Workbench
+
+    root = tk.Tk()
+    app = Workbench(root, workspace, offline=True)
+    app.tabs.select(getattr(app, PAGES[key]))
+    root.mainloop()
+    return 0
+
+
+def _html(state=None, *, webview_runtime=False) -> str:
+    html = HTML_PATH.read_text(encoding="utf-8")
+    if webview_runtime:
+        # pywebview 6 evaluates bridge callbacks using eval. Only local trusted
+        # HTML has this additional permission; all network/form/object sources
+        # remain disabled, and user values are always escaped before DOM insert.
+        html = html.replace("script-src 'unsafe-inline';", "script-src 'unsafe-inline' 'unsafe-eval';", 1)
+    if state is not None:
+        # Export visual QA snapshot from actual engine; script-safe JSON.
+        literal = json.dumps(state, ensure_ascii=True).replace("<", "\\u003c")
+        html = html.replace("/*STATE*/ null", literal, 1)
+    return html
+
+
+def _webview_smoke(window, receipt: Path, screenshot: Path | None, result: list) -> None:
+    """Real native WebView2 test, not a browser-rendered mock."""
+
+    def expect_js(script, seconds=45):
+        limit = time.monotonic() + seconds
+        last = None
+        while time.monotonic() < limit:
+            try:
+                last = window.evaluate_js(script)
+                if last:
+                    return last
+            except Exception as exc:  # noqa: BLE001
+                last = type(exc).__name__ + ": " + str(exc)[:180]
+            time.sleep(0.1)
+        raise AssertionError(f"DOM assertion timed out: {script}; last={last}")
+
+    try:
+        window.events.loaded.wait(40)
+        expect_js("Boolean(ready && window.pywebview && window.pywebview.api)")
+        expect_js('document.querySelectorAll(".cards section").length === 4 && !S()')
+        window.evaluate_js('document.querySelector("[data-scope=PORTFOLIO]").click(); true')
+        window.evaluate_js(
+            'Array.from(document.querySelectorAll("button")).find(x=>x.textContent==="人工演示").click(); true'
+        )
+        expect_js(
+            '!busy && market==="PORTFOLIO" && state.snapshots.PORTFOLIO && document.querySelectorAll(".holdings-panel tbody tr").length===4'
+        )
+        expect_js('document.querySelector(".value").textContent === money(state.snapshots.PORTFOLIO.equity)')
+        expect_js(
+            'document.querySelectorAll("nav button").length===7 && document.querySelectorAll("svg.plot").length===1'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        window.evaluate_js('document.querySelector("[data-scope=CN_A]").click(); true')
+        expect_js('!S() && document.querySelector(".value").textContent==="—"')
+        window.evaluate_js('document.querySelector("[data-scope=PORTFOLIO]").click(); true')
+        expect_js('document.querySelectorAll(".holdings-panel tbody tr").length===4')
+        if screenshot:
+            if sys.platform != "win32":
+                raise ValueError("实际原生窗口截图仅在 Windows 验收")
+            import ctypes
+
+            from PIL import ImageGrab
+
+            ctypes.windll.user32.FindWindowW.restype = ctypes.c_void_p
+            hwnd = ctypes.windll.user32.FindWindowW(None, "EvoQuant Studio 2 · 实际研究预览")
+            if not hwnd:
+                raise RuntimeError("未找到实际 Studio 2 窗口")
+            ImageGrab.grab(window=hwnd).save(screenshot)
+        window.evaluate_js('document.querySelectorAll("nav button")[6].click(); true')
+        expect_js('document.querySelector("#report option[value^=portfolio]") !== null')
+        window.evaluate_js('document.querySelector("#report").value=state.snapshots.PORTFOLIO.run; replay(); true')
+        expect_js('!busy && page===0 && state.tasks[0].title==="历史报告复验" && state.tasks[0].status==="完成"')
+        receipt.write_text(
+            "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
+            "history replay, 7 icons, responsive DOM. Actual native screenshot if requested.\n",
+            encoding="utf-8",
+        )
+        result.append(0)
+    except Exception:  # noqa: BLE001
+        receipt.write_text(traceback.format_exc(), encoding="utf-8")
+        result.append(1)
+    finally:
+        window.destroy()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="EvoQuant Studio 2 独立视觉工作台（未发布）")
+    parser.add_argument("--workspace", type=Path, default=Path.home() / ".evoquant" / "runs")
+    parser.add_argument("--native-page", choices=PAGES)
+    parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
+    parser.add_argument("--export-html", type=Path, help="只读视觉核验快照；计算禁用")
+    parser.add_argument("--self-test", action="store_true", help="实际原生窗口与 JS bridge 自测")
+    parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--screenshot", type=Path)
+    args = parser.parse_args(argv)
+    if args.self_test and (not args.receipt or args.demo or args.export_html or args.native_page):
+        parser.error("--self-test 需要 --receipt 且不能结合其他启动模式")
+    if args.native_page:
+        return _native_window(args.workspace, args.native_page)
+    bridge = Studio2(args.workspace)
+    if args.demo:
+        result = bridge.demo(args.demo)
+        if not result["ok"]:
+            parser.error(result["error"])
+    if args.export_html:
+        # Exclusive new output to protect the old prototype.
+        with args.export_html.open("x", encoding="utf-8") as file:
+            file.write(_html(bridge.state()))
+        return 0
+    try:
+        import webview
+    except ImportError:
+        parser.error("Studio 2 预览需要 pywebview；原版 Tk 不需要此依赖")
+    window = webview.create_window(
+        "EvoQuant Studio 2 · 实际研究预览",
+        html=_html(webview_runtime=True),
+        js_api=bridge,
+        width=1000 if args.self_test else 1440,
+        height=650 if args.self_test else 960,
+        min_size=(950, 640),
+        background_color="#0b1019",
+        text_select=True,
+    )
+    # No external URL, network service, debug console, or automatic account connection.
+    if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+    if "ALLOW_DOWNLOADS" in webview.settings:
+        webview.settings["ALLOW_DOWNLOADS"] = False
+    gui = "edgechromium" if sys.platform == "win32" else None
+    if args.self_test:
+        result = []
+        webview.start(_webview_smoke, (window, args.receipt, args.screenshot, result), gui=gui, debug=False)
+        return result[0] if result else 1
+    webview.start(gui=gui, debug=False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
