@@ -110,9 +110,34 @@ def main(argv: list[str] | None = None) -> int:
     verify = actions.add_parser("verify-history")
     verify.add_argument("folder", type=Path)
     verify.add_argument("--calendar", type=Path, help="independent full session list CSV")
+    paper_init = actions.add_parser("paper-init", help="create a local simulated account, never overwrite")
+    paper_init.add_argument("--db", type=Path, required=True)
+    paper_init.add_argument("--currency", required=True)
+    paper_init.add_argument("--cash", type=int, required=True, help="initial cash in minor units")
+    paper_init.add_argument("--kind", choices=("paper", "a_share"), default="paper")
+    paper_apply = actions.add_parser("paper-apply", help="atomically apply simulated JSONL events")
+    paper_apply.add_argument("--db", type=Path, required=True)
+    paper_apply.add_argument("--events", type=Path, required=True)
+    paper_status = actions.add_parser("paper-status", help="replay and verify the simulated account")
+    paper_status.add_argument("--db", type=Path, required=True)
     try:
         args = p.parse_args(argv)
-        if args.action == "history-sample":
+        if args.action in {"paper-init", "paper-apply", "paper-status"}:
+            from .paper import PaperJournal, read_events
+
+            if args.action == "paper-init":
+                journal = PaperJournal.create(args.db, currency=args.currency, cash=args.cash, kind=args.kind)
+                result = journal.status()
+            else:
+                journal = PaperJournal(args.db)
+                if args.action == "paper-apply":
+                    if args.events.resolve() == args.db.resolve():
+                        raise ValueError("paper database must not also be event input")
+                    receipts = journal.apply_many(read_events(args.events))
+                    result = {"status": "SIMULATED", "receipts": receipts, "account": journal.status()}
+                else:
+                    result = journal.status()
+        elif args.action == "history-sample":
             from .plotly_sample import fetch_sample
 
             folder = fetch_sample(args.cache, args.offline)

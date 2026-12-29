@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import queue
 import threading
 import time
@@ -105,6 +106,7 @@ class Workbench:
         self.transfer_tab = self.page("04  跨市场迁移")
         self.cgk_tab = self.page("05  CGK 学习")
         self.history_tab = self.page("06  历史与审计")
+        self.paper_tab = self.page("07  模拟账户")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -112,6 +114,7 @@ class Workbench:
         self.make_transfer()
         self.make_cgk()
         self.make_history()
+        self.make_paper()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -623,6 +626,103 @@ class Workbench:
         self.tabs.select(self.sim_tab)
         self.show_backtest(result)
 
+    def make_paper(self):
+        p = self.paper_tab
+        self.title(p, "持久模拟账户", "独立 SQLite 账本 · 只接受本地模拟事件，不连接行情、券商或资金账户。")
+        self.paper_db = tk.StringVar(value=str(self.workspace / "paper.sqlite"))
+        self.paper_events = tk.StringVar()
+        self.paper_kind = tk.StringVar(value="paper")
+        self.paper_currency = tk.StringVar(value="CNY")
+        self.paper_cash = tk.StringVar(value="1000000")
+        self.paper_info = tk.StringVar(value="新建模拟账户，或选择现有数据库进行回放核验。")
+        self.paper_result = None
+        self.chooser(p, "账户数据库", self.paper_db, ".sqlite")
+        self.chooser(p, "模拟事件 JSONL", self.paper_events, ".jsonl")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        ttk.Label(row, text="账本模式").pack(side="left")
+        ttk.Combobox(row, textvariable=self.paper_kind, values=("paper", "a_share"), state="readonly", width=10).pack(
+            side="left", padx=8
+        )
+        ttk.Label(row, text="币种").pack(side="left")
+        ttk.Entry(row, textvariable=self.paper_currency, width=8).pack(side="left", padx=8)
+        ttk.Label(row, text="初始现金（最小货币单位）").pack(side="left")
+        ttk.Entry(row, textvariable=self.paper_cash, width=14).pack(side="left", padx=8)
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        self.button(row, "新建账户", self.paper_create, side="left")
+        self.button(row, "原子导入事件", self.paper_apply, side="left", padx=8)
+        self.button(row, "回放并核验", self.paper_refresh, side="left")
+        ttk.Label(p, textvariable=self.paper_info, wraplength=950).pack(anchor="w", pady=8)
+        self.paper_table = self.table(p, {"field": "账本项目", "value": "值"}, 12)
+        self.paper_table.column("field", width=230, anchor="w")
+        self.paper_table.column("value", width=560, anchor="w")
+
+    def paper_path(self):
+        value = self.paper_db.get().strip()
+        if not value:
+            raise ValueError("请选择账户数据库路径")
+        return Path(value).expanduser()
+
+    def paper_create(self):
+        try:
+            path = self.paper_path()
+            cash = int(self.paper_cash.get())
+            currency, kind = self.paper_currency.get().strip(), self.paper_kind.get()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "创建模拟账户",
+            lambda: svc.invoke("paper-init", "--db", path, "--currency", currency, "--cash", cash, "--kind", kind),
+            self.show_paper,
+        )
+
+    def paper_apply(self):
+        try:
+            path = self.paper_path()
+            if not self.paper_events.get().strip():
+                raise ValueError("请选择本地模拟事件 JSONL")
+            events = Path(self.paper_events.get()).expanduser()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "原子导入模拟事件", lambda: svc.invoke("paper-apply", "--db", path, "--events", events), self.show_paper
+        )
+
+    def paper_refresh(self):
+        try:
+            path = self.paper_path()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("模拟账户回放核验", lambda: svc.invoke("paper-status", "--db", path), self.show_paper)
+
+    def show_paper(self, result):
+        self.paper_result = result
+        report = result.get("account", result)
+        state = report["state"]
+        receipts = result.get("receipts", [])
+        retries = sum(r["replayed"] for r in receipts)
+        self.paper_info.set(
+            f"回放核验通过 · {report['event_count']} 个唯一事件"
+            f" · 本轮新增 {len(receipts) - retries} / 重试 {retries}"
+            f"\n{report['kind']} · {state['currency']} · 账本摘要 {report['head_sha256'][:16]}"
+        )
+        rows = [
+            ("交易会话", state["session"]),
+            ("已结算现金", state["settled_cash"]),
+            ("可用现金", state["available_cash"]),
+            ("冻结现金", state["frozen_cash"]),
+            ("未结算资金", state["unsettled_cash"]),
+            ("有效委托数", len(state["open_orders"])),
+        ]
+        rows.extend(("持仓 / " + k, v) for k, v in state["positions"].items())
+        rows.extend(("委托 / " + k, json.dumps(v, ensure_ascii=False)) for k, v in state["open_orders"].items())
+        self.fill(self.paper_table, rows)
+        self.tabs.select(self.paper_tab)
+
     def make_help(self):
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
@@ -875,6 +975,30 @@ def main(argv=None):
                     tuple(map(str, app.learning_table.item(i, "values"))) == ("new_training_receipts", "0")
                     for i in app.learning_table.get_children()
                 )
+            # Real desktop callbacks through the same persistent local journal.
+            app.paper_kind.set("paper")
+            app.paper_currency.set("USD")
+            app.paper_cash.set("1000")
+            app.paper_db.set(str(args.workspace / ".self-test-paper.sqlite"))
+            wait_for(lambda: app.paper_result and app.paper_result["event_count"] == 0, app.paper_create)
+            event_file = args.workspace / ".self-test-paper.jsonl"
+            sample = [
+                {
+                    "id": "submit",
+                    "action": "submit",
+                    "order_id": "sample",
+                    "order": {"symbol": "SYNTH", "side": "buy", "lots": 2, "limit": 400, "fee": 10},
+                },
+                {"id": "fill", "action": "fill", "order_id": "sample", "price": 390, "cash_delay": 0},
+            ]
+            with event_file.open("x", encoding="utf-8") as file:
+                file.write("\n".join(json.dumps(event) for event in sample))
+            app.paper_events.set(str(event_file))
+            wait_for(lambda: app.paper_result.get("account", {}).get("event_count") == 2, app.paper_apply)
+            assert app.paper_result["account"]["state"]["available_cash"] == 210
+            wait_for(lambda: all(r["replayed"] for r in app.paper_result["receipts"]), app.paper_apply)
+            wait_for(lambda: app.paper_result.get("event_count") == 2, app.paper_refresh)
+            assert app.paper_result["state"]["positions"] == {"SYNTH": 2}
             app.tabs.select(app.sim_tab)
             root.update()
             if args.screenshot:
@@ -887,7 +1011,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart\n",
+                    + "/updates/interactive-chart/paper-journal-replay\n",
                     encoding="utf-8",
                 )
             return 0

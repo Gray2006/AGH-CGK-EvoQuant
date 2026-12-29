@@ -43,6 +43,10 @@ python -m evoquant.desktop
 
 Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/EvoQuant-0.2.1-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
 
+## 持久模拟账户（开发候选）
+
+在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。本功能尚未进入正式 v0.2.1 发行包；Studio 仍为独立界面原型。
+
 ## 快速开始
 
 Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 的更新按钮位于右上角。详见[版本说明](docs/releases/v0.2.1.md)。
