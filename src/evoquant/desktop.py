@@ -108,6 +108,7 @@ class Workbench:
         self.history_tab = self.page("06  历史与审计")
         self.paper_tab = self.page("07  模拟账户")
         self.history_paper_tab = self.page("08  历史模拟")
+        self.live_tab = self.page("09  实时行情")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -117,6 +118,7 @@ class Workbench:
         self.make_history()
         self.make_paper()
         self.make_history_paper()
+        self.make_live()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -130,6 +132,7 @@ class Workbench:
         ttk.Label(footer, text=str(workspace), style="Muted.TLabel").pack(side="right")
         root.after(50, self.poll)
         root.after(80, self.poll_updates)
+        root.after(5000, self.live_tick)
         if not offline:
             root.after(500, self.check_automatic_update)
 
@@ -826,6 +829,156 @@ class Workbench:
         rows.extend(("持仓 / " + k, v) for k, v in state["positions"].items())
         self.fill(self.hp_table, rows)
 
+    def make_live(self):
+        p = self.live_tab
+        self.title(
+            p, "实时行情与数据健康", "只读公开现货快照 / 授权本地报价。显示源时点、实际往返延迟和缓存状态；不自动交易。"
+        )
+        self.live_db = tk.StringVar(value=str(self.workspace / "quotes.sqlite"))
+        self.live_input = tk.StringVar()
+        self.live_provider = tk.StringVar(value="okx")
+        self.live_market = tk.StringVar(value="CRYPTO_SPOT")
+        self.live_instrument = tk.StringVar(value="BTC-USDT")
+        self.live_auto = tk.BooleanVar(value=False)
+        self.live_info = tk.StringVar(value="未采集；自动刷新默认关闭。")
+        self.live_result = None
+        self.chooser(p, "独立报价数据库", self.live_db, ".sqlite")
+        self.chooser(p, "授权本地报价 JSON", self.live_input, ".json")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        for label, variable, width in (
+            ("来源", self.live_provider, 17),
+            ("市场", self.live_market, 15),
+            ("标的", self.live_instrument, 16),
+        ):
+            ttk.Label(row, text=label).pack(side="left")
+            ttk.Entry(row, textvariable=variable, width=width).pack(side="left", padx=8)
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=5)
+        self.button(row, "获取 OKX 公开快照", self.live_fetch, side="left")
+        self.button(row, "导入本地报价", self.live_import, side="left", padx=8)
+        self.button(row, "查看缓存与健康", self.live_refresh, side="left")
+        ttk.Checkbutton(row, text="本页可见时每 5 秒刷新", variable=self.live_auto).pack(side="left", padx=12)
+        ttk.Label(p, textvariable=self.live_info, wraplength=950).pack(anchor="w", pady=8)
+        self.live_table = self.table(p, {"field": "行情与健康指标", "value": "值"}, 12)
+        self.live_table.column("field", width=250, anchor="w")
+        self.live_table.column("value", width=620, anchor="w")
+
+    def live_args(self):
+        if not self.live_db.get().strip():
+            raise ValueError("请选择独立报价数据库")
+        return (
+            Path(self.live_db.get()).expanduser(),
+            self.live_provider.get(),
+            self.live_market.get(),
+            self.live_instrument.get(),
+        )
+
+    def live_fetch(self):
+        try:
+            if self.offline:
+                raise ValueError("离线模式禁用公开行情访问")
+            db, provider, market, instrument = self.live_args()
+            if provider != "okx" or market != "CRYPTO_SPOT":
+                raise ValueError("现有在线适配器仅支持 OKX 公开现货；其他市场请导入授权报价")
+        except ValueError as exc:
+            self.live_auto.set(False)
+            self.status.set(str(exc))
+            return
+        self.start(
+            "获取只读行情",
+            lambda: svc.invoke(
+                "live-poll", "--db", db, "--instrument", instrument, "--create", accepted_statuses=(0, 3)
+            ),
+            self.show_live,
+        )
+
+    def live_import(self):
+        try:
+            db, _, _, _ = self.live_args()
+            if not self.live_input.get().strip():
+                raise ValueError("请选择授权本地报价 JSON")
+            source = Path(self.live_input.get()).expanduser()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "导入本地授权报价",
+            lambda: svc.invoke("live-import", "--db", db, "--input", source, "--create", accepted_statuses=(0, 3)),
+            self.show_live_import,
+        )
+
+    def show_live_import(self, result):
+        provider, market, instrument = result["stream"].split("|")
+        self.live_provider.set(provider)
+        self.live_market.set(market)
+        self.live_instrument.set(instrument)
+        self.live_auto.set(False)
+        self.show_live(result)
+
+    def live_refresh(self):
+        try:
+            db, provider, market, instrument = self.live_args()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "本地行情健康检查",
+            lambda: svc.invoke(
+                "live-status", "--db", db, "--provider", provider, "--market", market, "--instrument", instrument
+            ),
+            self.show_live,
+        )
+
+    def live_tick(self):
+        if self.live_auto.get() and not self.offline and not self.busy and self.tabs.select() == str(self.live_tab):
+            self.live_fetch()
+        self.root.after(5000, self.live_tick)
+
+    def show_live(self, result):
+        self.live_result = result
+        q = result.get("quote") or {}
+        labels = {
+            "fresh_snapshot": "新鲜快照",
+            "delayed": "延迟",
+            "stale": "陈旧",
+            "degraded_cached": "异常 / 仅旧缓存",
+            "not_observed": "未采集",
+            "clock_skew": "时钟异常",
+        }
+        state = labels.get(result["status"], result["status"])
+        self.live_info.set(
+            f"{state} · {result['last_result']} · {result['stream']}"
+            f"\n历史快照 {result['samples']} 条；真实可用性以来源时间和授权为准"
+        )
+        if result["last_result"] == "http_403":
+            self.live_auto.set(False)
+        if result["skip_reason"] or result["last_result"] not in {"accepted", "duplicate"}:
+            self.status.set(f"行情未刷新：{result['skip_reason'] or result['last_result']}；仅显示已有缓存。")
+        elif not result["fresh_for_display"]:
+            self.status.set(f"行情已核验但非新鲜状态：{state}。")
+        from datetime import UTC, datetime
+
+        def stamp(ms):
+            return datetime.fromtimestamp(ms / 1000, UTC).isoformat() if ms is not None else "—"
+
+        rows = [
+            ("首选来源 / 观测方式", result["feed_mode"]),
+            ("最新价 / 买一 / 卖一", f"{q.get('last', '—')} / {q.get('bid', '—')} / {q.get('ask', '—')}"),
+            ("币种", q.get("currency")),
+            ("来源 UTC 时点", stamp(q.get("source_time_ms"))),
+            ("本机观测 UTC", stamp(result["observed_at_ms"])),
+            ("数据年龄 (ms)", result["quote_age_ms"]),
+            ("声明延迟 (ms)", q.get("declared_delay_ms")),
+            ("往返延迟 (ms)", result["round_trip_ms"]),
+            ("最近成功 UTC", stamp(result["last_success_ms"])),
+            ("连续异常", result["consecutive_failures"]),
+            ("下次允许访问 UTC", stamp(result["next_allowed_ms"]) if result["next_allowed_ms"] else "—"),
+            ("跳过原因", result["skip_reason"] or "—"),
+            ("交易权限", "无"),
+        ]
+        self.fill(self.live_table, rows)
+
     def make_help(self):
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
@@ -1141,6 +1294,29 @@ def main(argv=None):
             original_head = app.hp_result["ledger"]["head_sha256"]
             wait_for(lambda: app.hp_result["new_sessions"] == 0, lambda: app.run_history_paper(verify=True))
             assert app.hp_result["ledger"]["head_sha256"] == original_head
+            # Offline local quote path exercises native data-health rendering, never contacts an exchange in CI.
+            qfile = args.workspace / ".self-test-quote.json"
+            with qfile.open("x", encoding="utf-8") as file:
+                json.dump(
+                    {
+                        "provider": "local:gui-fixture",
+                        "market": "US_EQUITY",
+                        "instrument": "SYNTH",
+                        "currency": "USD",
+                        "source_time_ms": time.time_ns() // 1_000_000,
+                        "declared_delay_ms": 900000,
+                        "last": "100",
+                        "bid": "99.99",
+                        "ask": "100.01",
+                    },
+                    file,
+                )
+            app.live_db.set(str(args.workspace / ".self-test-quotes.sqlite"))
+            app.live_input.set(str(qfile))
+            wait_for(lambda: app.live_result and app.live_result["samples"] == 1, app.live_import)
+            assert app.live_result["status"] == "delayed" and not app.live_result["fresh_for_display"]
+            assert app.live_provider.get() == "local:gui-fixture" and not app.live_auto.get()
+            wait_for(lambda: app.live_result["samples"] == 1, app.live_refresh)
             app.tabs.select(app.sim_tab)
             root.update()
             if args.screenshot:
@@ -1153,7 +1329,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health\n",
                     encoding="utf-8",
                 )
             return 0

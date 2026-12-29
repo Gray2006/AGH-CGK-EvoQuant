@@ -133,9 +133,67 @@ def main(argv: list[str] | None = None) -> int:
     history_paper.add_argument("--max-allocation", default="0.90")
     history_paper.add_argument("--max-drawdown", default="0.20")
     history_paper.add_argument("--max-volume-fraction", default="0.01")
+    live_init = actions.add_parser("live-init", help="create a dedicated local quote cache")
+    live_init.add_argument("--db", type=Path, required=True)
+    live_poll = actions.add_parser("live-poll", help="explicit read-only OKX spot ticker fetch")
+    live_poll.add_argument("--db", type=Path, required=True)
+    live_poll.add_argument("--instrument", default="BTC-USDT")
+    live_poll.add_argument("--create", action="store_true")
+    live_poll.add_argument("--count", type=int, default=1)
+    live_poll.add_argument("--interval", type=float, default=5)
+    live_status = actions.add_parser("live-status", help="inspect current age and cached source health without network")
+    live_status.add_argument("--db", type=Path, required=True)
+    live_status.add_argument("--provider", default="okx")
+    live_status.add_argument("--market", default="CRYPTO_SPOT")
+    live_status.add_argument("--instrument", default="BTC-USDT")
+    live_import = actions.add_parser("live-import", help="import one authorized normalized local quote")
+    live_import.add_argument("--db", type=Path, required=True)
+    live_import.add_argument("--input", type=Path, required=True)
+    live_import.add_argument("--create", action="store_true")
+    exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"paper-init", "paper-apply", "paper-status"}:
+        if args.action in {"live-init", "live-poll", "live-status", "live-import"}:
+            import math
+            import time
+
+            from .live_data import QuoteStore, read_local_quote
+
+            if args.action == "live-init":
+                QuoteStore.create(args.db)
+                result = {"status": "CREATED_LOCAL_QUOTE_CACHE"}
+            else:
+                if args.action == "live-import" and args.input.resolve() == args.db.resolve():
+                    raise ValueError("quote database must not also be the input")
+                quote = read_local_quote(args.input) if args.action == "live-import" else None
+                if args.action == "live-poll" and (
+                    not 1 <= args.count <= 120 or not math.isfinite(args.interval) or not 2 <= args.interval <= 60
+                ):
+                    raise ValueError("polling requires 1..120 requests and 2..60 seconds between requests")
+                if not args.db.exists() and getattr(args, "create", False):
+                    store = QuoteStore.create(args.db)
+                else:
+                    store = QuoteStore(args.db)
+                if args.action == "live-status":
+                    result = store.status(args.provider, args.market, args.instrument)
+                elif args.action == "live-import":
+                    result = store.ingest_local(quote)
+                    if result["last_result"] not in {"accepted", "duplicate"}:
+                        exit_code = 3
+                else:
+                    observations = []
+                    for i in range(args.count):
+                        if i:
+                            time.sleep(args.interval)
+                        result = store.poll_okx(args.instrument)
+                        observations.append(result)
+                        if result["skip_reason"] or not result["fresh_for_display"]:
+                            exit_code = 3
+                        if result["last_result"] == "http_403":
+                            break
+                    if args.count != 1:
+                        result = {"status": "READ_ONLY_POLLING", "observations": observations}
+        elif args.action in {"paper-init", "paper-apply", "paper-status"}:
             from .paper import PaperJournal, read_events
 
             if args.action == "paper-init":
@@ -427,4 +485,4 @@ def main(argv: list[str] | None = None) -> int:
         print(f"evoquant: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=True, sort_keys=True))
-    return 0
+    return exit_code

@@ -43,6 +43,10 @@ python -m evoquant.desktop
 
 Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/EvoQuant-0.2.1-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
 
+## 实时行情及数据健康（开发候选）
+
+可选公开 OKX 现货快照与四市场授权本地报价，独立时效标注、持久缓存、失效降级及速率约束，原生工作台可按可见状态刷新。无账户或交易通道。[实时行情与数据边界](docs/LIVE_DATA.md)。
+
 ## 历史行情驱动的研究闭环（开发候选）
 
 从已核验的冻结行情推导因果信号、确定性模拟成交，逐会话将成交投影至绑定持久账本并独立对账；支持断点继续、严格输入绑定和模型零调用。[历史模拟与实际样本复验](docs/HISTORY_PAPER.md)。

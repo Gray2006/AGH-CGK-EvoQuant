@@ -15,12 +15,12 @@ from .market import load_market, load_profile
 from .report import encoded, replay
 
 
-def invoke(*args: object) -> dict:
+def invoke(*args: object, accepted_statuses: tuple[int, ...] = (0,)) -> dict:
     """Use exactly the existing CLI's validation and persistence paths."""
     stdout, stderr = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
         status = cli([str(arg) for arg in args])
-    if status:
+    if status not in accepted_statuses:
         raise ValueError(stderr.getvalue().strip() or f"operation failed ({status})")
     return json.loads(stdout.getvalue())
 
