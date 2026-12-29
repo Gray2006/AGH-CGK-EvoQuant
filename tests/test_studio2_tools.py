@@ -120,3 +120,29 @@ def test_unified_optional_actual_cgk_resume(tmp_path):
     second = b.run_action("learn", {"budget": "0"})
     assert second["ok"] and second["result"]["data"]["report"]["new_training_backtests"] == 0
     assert second["result"]["data"]["report"]["model_calls"] == 0
+
+
+def test_data_quality_audit_is_advanced_local_and_replayable(tmp_path):
+    from test_data_quality import fixture
+
+    b = Studio2(tmp_path / "work")
+    path = fixture(tmp_path / "inputs")
+    assert ACTIONS["data-audit"].advanced and ACTIONS["data-audit"].tool == "data"
+    token = b._tools._register_selection("data-audit", "audit_manifest", path)["token"]
+    result = b.run_action("data-audit", {"audit_manifest": token})
+    assert result["ok"] and result["result"]["data"]["eligible_for_generic_portfolio"] is True
+    assert len(result["result"]["rows"]) == 2
+    report = tmp_path / "work" / "studio2-managed" / result["result"]["data"]["path"]
+    rt = b._tools._register_selection("data-audit", "audit_report", report)["token"]
+    replay = b.run_action("data-audit", {"audit_manifest": token, "audit_report": rt})
+    assert replay["ok"] and replay["result"]["data"]["verified"] is True
+    # Legal but incompatible input is an audit result, not a passed research gate.
+    import json
+
+    obj = json.loads(path.read_bytes())
+    obj["currency"] = "EUR"
+    path.write_text(json.dumps(obj), encoding="utf-8")
+    token2 = b._tools._register_selection("data-audit", "audit_manifest", path)["token"]
+    blocked = b.run_action("data-audit", {"audit_manifest": token2})
+    assert blocked["ok"] and blocked["result"]["data"]["status"] == "blocked"
+    assert blocked["result"]["data"]["eligible_for_generic_portfolio"] is False

@@ -109,6 +109,17 @@ def add(key, title, tool, detail, fields=(), *, advanced=False):
 
 add("preview", "预览并校验行情", "data", "读取授权 CSV 与可选市场规则；留空使用真实引擎人工样本。", SOURCE)
 add(
+    "data-audit",
+    "多资产数据质量与来源审查",
+    "data",
+    "只读核对历史快照、来源声明、日历、时点同步及当前通用组合兼容性；不做回测。可选既有审计报告＝复验。",
+    (
+        file("audit_manifest", "本地多资产审计清单 JSON", ".json", required=True),
+        file("audit_report", "既有审计报告（留空＝新建）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     "backtest",
     "运行策略回测并复验",
     "simulation",
@@ -615,6 +626,26 @@ class LocalTools:
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
         if action == "preview":
             return svc.preview(csv, profile)
+        if action == "data-audit":
+            from .data_quality import run
+
+            source, prior = a["audit_manifest"], a.get("audit_report")
+            target = prior or self._owned_path("quality", uuid4().hex, ".json")
+            if prior is None:
+                run(source, target)
+            run(source, target, verify=True)
+            report = svc.read_json(target)
+            return {
+                "path": target,
+                "verified": True,
+                "status": report["status"],
+                "eligible_for_generic_portfolio": report["eligible_for_generic_portfolio"],
+                "local_integrity_and_alignment_pass": report["local_integrity_and_alignment_pass"],
+                "审计结论": "满足声明的通用离线模拟口径"
+                if report["eligible_for_generic_portfolio"]
+                else "存在数据或规则阻碍，不可进入通用组合",
+                "report": report,
+            }
         if action == "backtest":
             return svc.backtest(w, csv, profile, config, a["lookback"])
         if action == "export-fills":
@@ -859,6 +890,29 @@ def visible_result(value):
         )
 
     if isinstance(data, dict):
+        if data.get("schema") == "evoquant.multiasset-data-audit/1":
+            for asset in data["assets"]:
+                issues = asset["issues"]
+                blockers = asset["generic_compatibility"]["blockers"]
+                table.append(
+                    {
+                        "资产": asset["symbol"],
+                        "本地完整性": "通过" if not issues else "失败",
+                        "通用组合兼容": "满足声明" if asset["generic_compatibility"]["compatible"] else "拒绝",
+                        "数据问题": "；".join(i["message"] for i in issues) or "—",
+                        "执行口径问题": "；".join(i["message"] for i in blockers) or "—",
+                    }
+                )
+            for issue in data["cross_asset_issues"]:
+                table.append(
+                    {
+                        "资产": "组合整体",
+                        "本地完整性": "失败",
+                        "通用组合兼容": "拒绝",
+                        "数据问题": issue["message"],
+                        "执行口径问题": "—",
+                    }
+                )
         for name, result in data.get("results", {}).items() if isinstance(data.get("results"), dict) else ():
             metric(name, result)
         if isinstance(data.get("result"), dict):
@@ -908,7 +962,20 @@ def visible_result(value):
         table = data["tasks"]
     rows = project(table)
     if isinstance(value, dict):
-        critical = {k: value[k] for k in ("path", "verified", "status", "count", "market", "stream") if k in value}
+        critical = {
+            k: value[k]
+            for k in (
+                "path",
+                "verified",
+                "status",
+                "count",
+                "market",
+                "stream",
+                "eligible_for_generic_portfolio",
+                "local_integrity_and_alignment_pass",
+            )
+            if k in value
+        }
         summary = {k: project(v) for k, v in critical.items()}
         for k, v in value.items():
             if k not in critical:
