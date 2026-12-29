@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agh-cgk-evoquant"
+version = "0.1.0.dev0"
+description = "Reproducible, offline quantitative research and paper simulation"
+requires-python = ">=3.11"
+readme = "README.md"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+cgk = ["agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@b77ac1e1d84e22c56a1156c43726e3ba3fc00157"]
+
+[project.scripts]
+evoquant = "evoquant.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+[tool.ruff]
+line-length = 120
+target-version = "py311"

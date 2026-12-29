@@ -1,2 +1,100 @@
+<div align="center">
+
 # AGH-CGK-EvoQuant
-基于 AGH-CGK 的量化研究与模拟交易平台，聚焦可复现回测、策略对照与失效监测。
+
+**让量化研究从一次回测，走向可复现、可验证的持续策略学习。**
+
+A model-optional quantitative research and paper-simulation toolkit.
+
+[认知核心 CGK](https://github.com/Gray2006/AGH-CGK) · [项目策划](docs/PROJECT_PLAN.md) · [验证与限制](docs/VALIDATION.md)
+
+</div>
+
+EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学习分离。
+不需要智能体、API 密钥或大模型即可运行离线研究。CGK 是可选的本地策略研究组件。
+
+> 当前为开发候选，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
+
+## 核心能力
+
+- **行情快照**：读取本地日线 CSV，严格检查日期、价格（至少 0.01）、数量和停牌标记，固定输入 SHA-256。原文件只读。
+- **事件回测**：收盘信号最早在下一交易记录的开盘执行，计算整数持仓、现金、固定/比例费用与滑点。
+- **约束与比较**：仅做多、无杠杆，限制买入后的风险敞口和上一日成交量占比；回撤停止后不再开仓，按可成交条件尝试退出。对照现金、目标仓位持有、趋势策略，加倍滑点压力情景。
+- **研究复现**：生成净值图、收益/回撤、费用、逐笔成交及订单拒绝、数据快照和运行清单；可离线重新计算并核对。
+- **CGK 实验**（可选）：固定时序训练/保留区，记录版本化事实和多参数实验，支持中断后恢复、去重计票与候选筛选；筛选不等于批准上线。
+
+## 快速开始
+
+Python 3.11+；安装核心后无需联网或额外运行依赖。
+
+```bash
+git clone https://github.com/Gray2006/AGH-CGK-EvoQuant.git
+cd AGH-CGK-EvoQuant
+python -m pip install -e .
+python -m evoquant demo --offline --out runs/demo
+python -m evoquant replay runs/demo/manifest.json
+```
+
+打开 `runs/demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录，避免覆盖已保存的实验。
+
+导入自有数据：
+
+```csv
+date,open,close,volume,tradable
+2020-01-02,10.00,10.20,100000,1
+2020-01-03,10.20,10.20,0,0
+2020-01-06,10.10,10.30,100000,1
+```
+
+```bash
+python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
+```
+
+一份文件仅包含同一标的、单币种、升序日线。日期是用户提供的交易记录，程序不补造交易日；
+`tradable` 为开盘已知可交易状态，停牌记录需零量并沿用前收盘价。
+未支持拆股、分红、复权、涨跌停、税费规则及真实流动性，**不要使用包含未处理公司行为的数据推断实盘表现**。
+
+## 接入 CGK
+
+```bash
+python -m pip install -e ".[cgk]"
+python -m evoquant research --db runs/research.sqlite --budget 2
+python -m evoquant research --db runs/research.sqlite --budget 2
+python -m evoquant research --db runs/research.sqlite --budget 0
+```
+
+使用固定 CGK 1.2.0 源码版本的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
+前两次分别预算两项训练回测，最终查询不重复计算。训练区按净收益和风险筛选候选；
+后 40% 保留区在候选冻结后才计算。保留区从现金重新开始并独立预热，不跨区持仓。
+布尔判分只用于 CGK 记录与对照，完整连续指标保留在宿主日志。
+这是基础研究实验，不是统计显著性验证或 CGK 自动生成金融策略。
+
+## 架构
+
+```mermaid
+flowchart LR
+  A[本地行情快照] --> B[确定性事件回测]
+  B --> C[现金与持仓账本]
+  C --> D[风险约束与模拟结果]
+  D --> E[净值报告和可重放清单]
+  D --> F[可选 CGK 实验记忆]
+  F --> G[有限候选与独立验证]
+  G --> B
+```
+
+风险与成交逻辑由确定性代码控制，CGK 无券商凭据和交易权限。
+当前仅本地研究与模拟，未提供任何下单接口。
+
+## 文档与测试
+
+- [研发策划](docs/PROJECT_PLAN.md)
+- [验证方式、数据契约与适用范围](docs/VALIDATION.md)
+- [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python -m ruff check .
+```
+
+项目的开源许可证尚待确定；公开仓库目前不代表已授予第三方使用许可。
