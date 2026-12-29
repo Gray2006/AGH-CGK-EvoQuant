@@ -8,3 +8,5 @@ recursive-include assets/brand *.png *.ico *.svg
 recursive-include src/evoquant/assets *.png
 
 recursive-include examples *.py
+
+recursive-include src/evoquant/vps_reference LICENSE.txt

@@ -736,20 +736,25 @@ def _run(cfg, assets, candidate, stress, start, end):
     }
 
 
+def _screen_training(cfg, assets, candidates, train):
+    trials, eligible = [], []
+    for candidate in candidates:
+        runs = [_run(cfg, assets, candidate, stress, 0, train) for stress in (1, 2)]
+        good = all(D(r["net_return"]) >= 0 and not r["halted"] and r["fills"] > 0 for r in runs)
+        trials.append({"candidate": runs[0]["candidate"], "eligible": good, "runs": runs})
+        if good:
+            eligible.append(
+                (min(D(r["net_return"]) for r in runs), -max(D(r["max_drawdown"]) for r in runs), candidate)
+            )
+    chosen = min(eligible, key=lambda x: (-x[0], -x[1], x[2]))[2] if eligible else ("cash", 3)
+    return trials, chosen
+
+
 def research(raw):
     with localcontext() as ctx:
         ctx.prec = 48
         cfg, assets, candidates, train = _load(raw)
-        trials, eligible = [], []
-        for candidate in candidates:
-            runs = [_run(cfg, assets, candidate, stress, 0, train) for stress in (1, 2)]
-            good = all(D(r["net_return"]) >= 0 and not r["halted"] and r["fills"] > 0 for r in runs)
-            trials.append({"candidate": runs[0]["candidate"], "eligible": good, "runs": runs})
-            if good:
-                eligible.append(
-                    (min(D(r["net_return"]) for r in runs), -max(D(r["max_drawdown"]) for r in runs), candidate)
-                )
-        chosen = min(eligible, key=lambda x: (-x[0], -x[1], x[2]))[2] if eligible else ("cash", 3)
+        trials, chosen = _screen_training(cfg, assets, candidates, train)
         # One frozen winner; no evaluation of rejected candidates, no held-over
         # positions or warmup from training. Holdout starts after training boundary.
         holdout = [_run(cfg, assets, chosen, stress, train, len(assets[0].bars)) for stress in (1, 2)]

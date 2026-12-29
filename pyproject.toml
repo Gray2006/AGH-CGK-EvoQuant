@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agh-cgk-evoquant"
-version = "0.6.0"
+version = "0.7.0"
 description = "Reproducible, offline quantitative research and paper simulation"
 requires-python = ">=3.11"
 readme = "README.md"
@@ -25,6 +25,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 evoquant = ["assets/*.png"]
+"evoquant.vps_reference" = ["LICENSE.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

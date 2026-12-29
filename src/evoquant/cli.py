@@ -273,10 +273,67 @@ def main(argv: list[str] | None = None) -> int:
         if action == "swap-learn":
             swap.add_argument("--db", type=Path, required=True)
             swap.add_argument("--budget", type=int, default=3)
+    for action in ("vps-reference-demo", "vps-spot-study", "verify-vps-spot", "vps-fill-audit", "verify-vps-audit"):
+        sub = actions.add_parser(action, help="offline VPS reference and local fill attribution")
+        if action in {"vps-spot-study", "verify-vps-spot"}:
+            sub.add_argument("--history", type=Path, required=True)
+            sub.add_argument("--plan", type=Path, required=True)
+            sub.add_argument("--receipt", type=Path)
+            sub.add_argument("--capture-dir", type=Path)
+        elif action in {"vps-fill-audit", "verify-vps-audit"}:
+            sub.add_argument("--fills", type=Path, required=True)
+            sub.add_argument("--contracts", type=Path, required=True)
+            sub.add_argument("--provenance", type=Path)
+            sub.add_argument("--initial-equity", type=float)
+        sub.add_argument("--report" if action.startswith("verify-") else "--out", type=Path, required=True)
+    for action in ("swap-window-demo", "swap-window-study", "verify-swap-window"):
+        sub = actions.add_parser(action, help="frozen multiwindow swap research")
+        if action != "swap-window-demo":
+            sub.add_argument("--manifest", type=Path, required=True)
+            sub.add_argument("--plan", type=Path, required=True)
+        sub.add_argument("--report" if action.startswith("verify-") else "--out", type=Path, required=True)
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"swap-demo", "swap-research", "verify-swap", "swap-learn"}:
+        if args.action in {"swap-window-demo", "swap-window-study", "verify-swap-window"}:
+            from .swap_windows import run, write_demo
+
+            if args.action == "swap-window-demo":
+                result = write_demo(args.out)
+            else:
+                verify = args.action == "verify-swap-window"
+                result = run(args.manifest, args.plan, args.report if verify else args.out, verify=verify)
+        elif args.action in {
+            "vps-reference-demo",
+            "vps-spot-study",
+            "verify-vps-spot",
+            "vps-fill-audit",
+            "verify-vps-audit",
+        }:
+            from .vps_bridge import demo, run_audit, run_spot
+
+            verify = args.action.startswith("verify-")
+            if args.action == "vps-reference-demo":
+                result = demo(args.out)
+            elif args.action in {"vps-spot-study", "verify-vps-spot"}:
+                result = run_spot(
+                    args.history,
+                    args.plan,
+                    args.report if verify else args.out,
+                    receipt=args.receipt,
+                    capture_dir=args.capture_dir,
+                    verify=verify,
+                )
+            else:
+                result = run_audit(
+                    args.fills,
+                    args.contracts,
+                    args.report if verify else args.out,
+                    provenance=args.provenance,
+                    initial_equity=args.initial_equity,
+                    verify=verify,
+                )
+        elif args.action in {"swap-demo", "swap-research", "verify-swap", "swap-learn"}:
             from .derivatives import demo, run_file, verify_file
 
             if args.action == "swap-demo":

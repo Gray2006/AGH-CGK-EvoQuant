@@ -864,3 +864,158 @@ def swap_learning(path: Path, db: Path, *, budget=3):
         "--budget",
         budget,
     )
+
+
+def vps_spot_experiment(workspace: Path, history: Path | None, plan: Path | None, receipt: Path | None):
+    from .vps_bridge import _bytes, _json, spot_result
+
+    out = new_run(workspace, "vps-spot")
+    if history is None and plan is None and receipt is None:
+        invoke("vps-reference-demo", "--out", out)
+    else:
+        if history is None or plan is None:
+            raise ValueError("历史文件与固定计划必须同时提供")
+        # Validate source before copying anything. Raw files stay in the local workspace.
+        spot_result(history, plan, receipt, receipt.parent if receipt else None)
+        out.mkdir(mode=0o700)
+        for src, name in ((history, "history.json"), (plan, "plan.json")):
+            (out / name).write_bytes(_bytes(src))
+        if receipt:
+            receipt_raw = _bytes(receipt, 2 * 1024 * 1024)
+            r = _json(receipt_raw)
+            capture = out / "capture"
+            capture.mkdir(mode=0o700)
+            for page in r["pages"]:
+                name = page["filename"]
+                if Path(name).name != name or name in {"", ".", ".."}:
+                    raise ValueError("invalid capture filename")
+                (capture / name).write_bytes(_bytes(receipt.parent / name, 1_000_000))
+            (out / "receipt.json").write_bytes(receipt_raw)
+    args = (
+        ("--receipt", out / "receipt.json", "--capture-dir", out / "capture")
+        if (out / "receipt.json").is_file()
+        else ()
+    )
+    invoke(
+        "vps-spot-study",
+        "--history",
+        out / "history.json",
+        "--plan",
+        out / "plan.json",
+        "--out",
+        out / "report.json",
+        *args,
+    )
+    return reopen_vps_spot(out)
+
+
+def reopen_vps_spot(path: Path):
+    args = (
+        ("--receipt", path / "receipt.json", "--capture-dir", path / "capture")
+        if (path / "receipt.json").is_file()
+        else ()
+    )
+    invoke(
+        "verify-vps-spot",
+        "--history",
+        path / "history.json",
+        "--plan",
+        path / "plan.json",
+        "--report",
+        path / "report.json",
+        *args,
+    )
+    return {"path": path, "report": read_json(path / "report.json"), "verified": True}
+
+
+def vps_audit_experiment(
+    workspace: Path, fills: Path | None, contracts: Path | None, provenance: Path | None, initial_equity: str
+):
+    from .vps_bridge import _bytes, audit_result
+
+    out = new_run(workspace, "vps-audit")
+    eq = float(initial_equity) if initial_equity.strip() else None
+    if fills is None and contracts is None and provenance is None:
+        invoke("vps-reference-demo", "--out", out)
+        eq = 100 if eq is None else eq
+    else:
+        if fills is None or contracts is None:
+            raise ValueError("成交与合约规格必须同时提供")
+        audit_result(fills, contracts, provenance, eq)
+        out.mkdir(mode=0o700)
+        (out / "fills.json").write_bytes(_bytes(fills))
+        (out / "contracts.json").write_bytes(_bytes(contracts))
+        if provenance:
+            (out / "provenance.json").write_bytes(_bytes(provenance))
+    (out / "settings.json").write_bytes(encoded({"initial_equity": eq}))
+    args = _vps_audit_args(out, eq)
+    invoke(
+        "vps-fill-audit",
+        "--fills",
+        out / "fills.json",
+        "--contracts",
+        out / "contracts.json",
+        "--out",
+        out / "report.json",
+        *args,
+    )
+    return reopen_vps_audit(out)
+
+
+def _vps_audit_args(path, eq):
+    args = ["--provenance", path / "provenance.json"] if (path / "provenance.json").is_file() else []
+    if eq is not None:
+        args += ["--initial-equity", eq]
+    return args
+
+
+def reopen_vps_audit(path: Path):
+    eq = read_json(path / "settings.json")["initial_equity"]
+    invoke(
+        "verify-vps-audit",
+        "--fills",
+        path / "fills.json",
+        "--contracts",
+        path / "contracts.json",
+        "--report",
+        path / "report.json",
+        *_vps_audit_args(path, eq),
+    )
+    return {"path": path, "report": read_json(path / "report.json"), "verified": True}
+
+
+def swap_window_experiment(workspace: Path, manifest: Path | None, plan: Path | None):
+    from .strategy_research import read_object
+
+    out = new_run(workspace, "swap-window")
+    if manifest is None and plan is None:
+        invoke("swap-window-demo", "--out", out)
+    else:
+        if manifest is None or plan is None:
+            raise ValueError("合约数据清单和固定分窗计划须配套")
+        out.mkdir(mode=0o700)
+        (out / "manifest.json").write_bytes(encoded(read_object(manifest, 8 * 1024 * 1024)))
+        (out / "plan.json").write_bytes(encoded(read_object(plan)))
+    invoke(
+        "swap-window-study",
+        "--manifest",
+        out / "manifest.json",
+        "--plan",
+        out / "plan.json",
+        "--out",
+        out / "report.json",
+    )
+    return reopen_swap_window(out)
+
+
+def reopen_swap_window(path: Path):
+    invoke(
+        "verify-swap-window",
+        "--manifest",
+        path / "manifest.json",
+        "--plan",
+        path / "plan.json",
+        "--report",
+        path / "report.json",
+    )
+    return {"path": path, "report": read_json(path / "report.json"), "verified": True}

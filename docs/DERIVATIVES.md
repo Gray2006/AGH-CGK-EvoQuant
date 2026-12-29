@@ -34,3 +34,13 @@ python -m evoquant swap-learn --manifest runs/swap-input.json --report runs/swap
 输出逐笔成交及拒绝、逐 bar 权益/保证金/仓位、标的毛利、费用、资金费、未实现与净贡献；净额=已实现毛利+未实现+资金费−手续费。滑点已计入成交价格，不重复扣除。换手为全部成交名义额（买卖两侧均计）/初始资金，费用占初始资金另算。去除最大正贡献的敏感度只是同一组合的算术归因，不是排除该资产后重跑的因果反事实。退出可超过入场换手预算，价格变化后的仓位超限单独计数。末尾持仓按最后完成收盘估值，不假设已成交平仓。
 
 每个候选只在前 train_bars 训练阶段计算原与双倍成交成本（手续费与滑点，资金费和模拟额外强平费用按原声明）。两种情景均非负、无总停机且非零成交才能入选，按较差训练净收益与回撤排序；无候选用现金。留出时资金/持仓/信号预热重置，只评估训练胜者。报告绑定全部清单、独立训练范围、训练证据摘要和限制；复验逐字节比较整个报告。留出仅为本地探索，不等于外部独立事前注册或真实收益。不得使用留出反馈修改已有训练回执。
+
+## 多时段固定留出
+
+```bash
+python -m evoquant swap-window-demo --out runs/swap-window
+python -m evoquant swap-window-study --manifest runs/swap-window/manifest.json --plan runs/swap-window/plan.json --out runs/swap-window/report.json
+python -m evoquant verify-swap-window --manifest runs/swap-window/manifest.json --plan runs/swap-window/plan.json --report runs/swap-window/report.json
+```
+
+同一 Decimal 撮合及训练筛选，新增 `evoquant.swap-window-plan/1` 清单，绑定完整输入规范 SHA-256，`holdout_ends` 为 2–8 个独立留出段末端索引（不含该索引，全部覆盖训练后数据，每段有足够独立预热）。仅在训练选择一次，没有合格候选全部现金；逐段重置资金、信号、持仓及风险状态并原/双成本分析。只有实际非零成交、不触发停机、两种成本均正收益的所有窗口才过局部门槛；不是收益承诺或统计独立性。桌面「12 合约研究」多时段按钮可读取固定计划、显示各段和末段归因并重放；该研究不写入 CGK。不改变已有单段报告契约。

@@ -113,6 +113,7 @@ class Workbench:
         self.strategy_tab = self.page("10  策略工坊")
         self.portfolio_tab = self.page("11  组合研究")
         self.swap_tab = self.page("12  合约研究")
+        self.vps_tab = self.page("13  VPS 复盘")
         self.help_tab = self.page("帮助")
         self.make_data()
         self.make_sim()
@@ -126,6 +127,7 @@ class Workbench:
         self.make_strategy()
         self.make_portfolio()
         self.make_swap()
+        self.make_vps()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -618,6 +620,9 @@ class Workbench:
             ("sealed-review-*", "冻结候选外部验证"),
             ("portfolio-*", "组合研究"),
             ("swap-research-*", "合约研究"),
+            ("swap-window-*", "合约多时段留出"),
+            ("vps-spot-*", "VPS 多时段参考"),
+            ("vps-audit-*", "VPS 成交归因"),
             ("mining-*", "策略结构挖掘"),
             ("composed-*", "冻结组合闭环"),
             ("committed-external-*", "外部预登记承诺"),
@@ -629,7 +634,17 @@ class Workbench:
                 and not p.is_symlink()
                 and (
                     not pattern.startswith(
-                        ("strategy-", "external-", "sealed-review-", "portfolio-", "mining-", "swap-research-")
+                        (
+                            "strategy-",
+                            "external-",
+                            "sealed-review-",
+                            "portfolio-",
+                            "mining-",
+                            "swap-research-",
+                            "swap-window-",
+                            "vps-spot-",
+                            "vps-audit-",
+                        )
                     )
                     or (p / "report.json").is_file()
                 )
@@ -655,6 +670,12 @@ class Workbench:
             )
         elif name.startswith("composed-"):
             self.start("冻结组合复验", lambda: svc.reopen_composed_portfolio(path), self.show_composed)
+        elif name.startswith("vps-spot-"):
+            self.start("VPS 参考复验", lambda: svc.reopen_vps_spot(path), self.show_vps)
+        elif name.startswith("vps-audit-"):
+            self.start("VPS 成交归因复验", lambda: svc.reopen_vps_audit(path), self.show_vps)
+        elif name.startswith("swap-window-"):
+            self.start("合约多时段复验", lambda: svc.reopen_swap_window(path), self.show_swap)
         elif name.startswith("swap-research-"):
             self.start("合约研究复验", lambda: svc.reopen_swap(path), self.show_swap)
         elif name.startswith("portfolio-"):
@@ -1375,14 +1396,152 @@ class Workbench:
                     row(label, "趋势 20 对照", fold["holdout"][regime]["trend20"])
         self.fill(self.dsl_table, rows)
 
+    def make_vps(self):
+        p = self.vps_tab
+        self.title(
+            p,
+            "VPS 研究参考与成交复盘",
+            "真实行情仅使用有权使用的本地文件；留空使用人工数据。不上网、不训练模型、不下单。",
+        )
+        self.vps_vars = {
+            k: tk.StringVar() for k in ("history", "plan", "receipt", "fills", "contracts", "provenance", "equity")
+        }
+        for key, label in (
+            ("history", "现货 OHLCV JSON"),
+            ("plan", "冻结训练/留出计划"),
+            ("receipt", "原始行情回执（可选）"),
+            ("fills", "本地成交导出"),
+            ("contracts", "明确合约规格"),
+            ("provenance", "订单来源映射（可选）"),
+        ):
+            self.chooser(p, label, self.vps_vars[key], ".json")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="归因初始权益（可选）").pack(side="left")
+        ttk.Entry(row, textvariable=self.vps_vars["equity"], width=10).pack(side="left", padx=5)
+        self.button(row, "多时段现货验证", self.run_vps_spot, side="left", padx=5)
+        self.button(row, "本地成交归因", self.run_vps_audit, side="left", padx=5)
+        self.button(row, "复验本次结果", self.replay_vps, side="left", padx=5)
+        self.vps_info = tk.StringVar(value="输入数据与报告全部保留在本地工作目录。")
+        ttk.Label(p, textvariable=self.vps_info, wraplength=1050).pack(anchor="w", pady=5)
+        self.vps_table = self.table(
+            p,
+            {
+                "item": "区间 / 分组",
+                "net": "净额 / 净收益",
+                "risk": "回撤 / 毛利",
+                "fees": "成本 / 手续费",
+                "count": "成交数",
+                "status": "状态",
+            },
+            9,
+        )
+        self.vps_table.column("item", width=270)
+
+    def _vps_path(self, key):
+        value = self.vps_vars[key].get().strip()
+        return Path(value).expanduser() if value else None
+
+    def run_vps_spot(self):
+        h, p, r = (self._vps_path(k) for k in ("history", "plan", "receipt"))
+        self.start("VPS 多时段冻结留出", lambda: svc.vps_spot_experiment(self.workspace, h, p, r), self.show_vps)
+
+    def run_vps_audit(self):
+        f, c, p = (self._vps_path(k) for k in ("fills", "contracts", "provenance"))
+        eq = self.vps_vars["equity"].get()
+        self.start("VPS 本地成交归因", lambda: svc.vps_audit_experiment(self.workspace, f, c, p, eq), self.show_vps)
+
+    def replay_vps(self):
+        if not getattr(self, "vps_result", None):
+            self.status.set("先运行 VPS 研究或归因")
+            return
+        path = self.vps_result["path"]
+        cb = (
+            svc.reopen_vps_spot
+            if self.vps_result["report"]["schema"] == "evoquant.vps-spot-reference/1"
+            else svc.reopen_vps_audit
+        )
+        self.start("VPS 结果复验", lambda: cb(path), self.show_vps)
+
+    def show_vps(self, result):
+        self.vps_result = result
+        self.refresh_history()
+        self.tabs.select(self.vps_tab)
+        r = result["report"]["reference"]
+        rows = []
+        if result["report"]["schema"] == "evoquant.vps-spot-reference/1":
+            winner = r["frozen_winner"]
+            good = r["positive_all_stress_windows"]
+            self.vps_info.set(
+                f"训练候选 {r['candidate_count']} / 合格 {r['eligible_count']} · "
+                f"{'全留出压力为正' if good else '未通过全留出压力门槛'} · "
+                f"{'已校验原始页面' if result['report']['source']['raw_capture_verified'] else '仅声明本地数据'}"
+                " · 不是盈利承诺。"
+            )
+            if winner:
+                rows.append(
+                    (
+                        "训练冻结胜者",
+                        f"{winner['base_return']:.2%}",
+                        f"{winner['max_drawdown']:.2%}",
+                        f"压力 {winner['stress_return']:.2%}",
+                        winner["n_fills"],
+                        "训练限定",
+                    )
+                )
+            for k, window in enumerate(r["holdouts"], 1):
+                for name, run in (window["strategy"] or {}).items():
+                    rows.append(
+                        (
+                            f"留出 {k} · {name}",
+                            f"{run['total_return']:.2%}",
+                            f"{run['max_dd']:.2%}",
+                            f"{run['ledger']['fees']:.4f}",
+                            run["n_fills"],
+                            "固定参数",
+                        )
+                    )
+                if window["strategy"] is None:
+                    rows.append((f"留出 {k} · 现金", "0%", "0%", "0", 0, "无合格候选"))
+                for name, x in window["comparators"].items():
+                    rows.append(
+                        (f"留出 {k} · {name}", f"{x['total_return']:.2%}", f"{x['max_dd']:.2%}", "—", "—", "固定对照")
+                    )
+        else:
+            self.vps_info.set(
+                f"共 {r['n_fills']} 笔 · 来源不明 {r['unknown_fill_share']:.1%} · "
+                "已核对品种与模块净额；仅成交报告，不代表账户收益。"
+            )
+            for label, groups in (
+                ("合计", {"总账": r["total"]}),
+                ("模块", r["by_module"]),
+                ("标的", r["by_inst"]),
+                ("周", r["by_week"]),
+            ):
+                for key, x in groups.items():
+                    rows.append(
+                        (
+                            f"{label} · {key}",
+                            f"{x['net']:.4f}",
+                            f"{x['gross']:.4f}",
+                            f"{x['fee']:.4f}",
+                            x["n"],
+                            "来源不明" if key == "unknown" else "归因",
+                        )
+                    )
+        self.fill(self.vps_table, rows)
+
     def make_swap(self):
         p = self.swap_tab
         self.title(p, "永续合约离线研究", "线性 USDT 合约的下一开盘模拟；不连接券商。留空仅为人工演示。")
         self.swap_manifest = tk.StringVar()
         self.chooser(p, "合约数据清单 JSON", self.swap_manifest, ".json")
+        self.swap_window_plan = tk.StringVar()
+        self.chooser(p, "固定分窗计划（可选）", self.swap_window_plan, ".json")
         row = ttk.Frame(p)
         row.pack(fill="x", pady=6)
         self.button(row, "训练筛选 / 固定留出", self.run_swap, side="left")
+        self.button(row, "多时段固定留出", self.run_swap_window, side="left", padx=8)
         self.button(row, "复验本次结果", self.replay_swap, side="left", padx=8)
         self.button(row, "CGK 学习训练回执（可选）", self.learn_swap, side="left", padx=8)
         self.swap_info = tk.StringVar(value="先选清单或人工演示。")
@@ -1403,7 +1562,7 @@ class Workbench:
         self.swap_attribution = self.table(
             p,
             {
-                "asset": "标的（留出原成本）",
+                "asset": "标的（末留出原成本）",
                 "gross": "已实现毛利",
                 "unreal": "未实现",
                 "fees": "费",
@@ -1417,15 +1576,30 @@ class Workbench:
         manifest = Path(self.swap_manifest.get()).expanduser() if self.swap_manifest.get().strip() else None
         self.start("离线合约研究", lambda: svc.swap_experiment(self.workspace, manifest), self.show_swap)
 
+    def run_swap_window(self):
+        manifest = Path(self.swap_manifest.get()).expanduser() if self.swap_manifest.get().strip() else None
+        plan = Path(self.swap_window_plan.get()).expanduser() if self.swap_window_plan.get().strip() else None
+        self.start(
+            "合约多时段固定留出", lambda: svc.swap_window_experiment(self.workspace, manifest, plan), self.show_swap
+        )
+
     def replay_swap(self):
         if not getattr(self, "swap_result", None):
             self.status.set("先运行合约研究")
             return
-        self.start("合约研究复验", lambda: svc.reopen_swap(self.swap_result["path"]), self.show_swap)
+        cb = (
+            svc.reopen_swap_window
+            if self.swap_result["report"]["schema"] == "evoquant.swap-window-report/1"
+            else svc.reopen_swap
+        )
+        self.start("合约研究复验", lambda: cb(self.swap_result["path"]), self.show_swap)
 
     def learn_swap(self):
         if not getattr(self, "swap_result", None):
             self.status.set("先运行合约研究")
+            return
+        if self.swap_result["report"]["schema"] != "evoquant.linear-swap-research/1":
+            self.status.set("多时段留出仅供研究，不写入 CGK。")
             return
         path = self.swap_result["path"]
         self.start(
@@ -1446,9 +1620,18 @@ class Workbench:
             f"({r['selection']['lookback']}) · 逐事件对账复验成功；留出仅探索，不证明盈利。"
         )
         rows = []
-        for label, runs in [(t["candidate"]["factor"] + " 训练", t["runs"]) for t in r["training"]] + [
-            ("固定留出", r["holdout"])
-        ]:
+        windows = r.get("windows")
+        evals = (
+            [(f"固定留出 {i + 1}", w["runs"]) for i, w in enumerate(windows)]
+            if windows
+            else [("固定留出", r["holdout"])]
+        )
+        if windows:
+            self.swap_info.set(
+                self.swap_info.get()
+                + (" · 全窗双成本为正" if r["all_windows_positive_cost_stress"] else " · 未通过全窗压力门槛")
+            )
+        for label, runs in [(t["candidate"]["factor"] + " 训练", t["runs"]) for t in r["training"]] + evals:
             for x in runs:
                 rows.append(
                     (
@@ -1466,7 +1649,7 @@ class Workbench:
             self.swap_attribution,
             [
                 (sym, *(f"{Decimal(a[k]):.4f}" for k in ("gross", "unrealized", "fees", "funding", "net")))
-                for sym, a in r["holdout"][0]["attribution"].items()
+                for sym, a in evals[-1][1][0]["attribution"].items()
             ],
         )
 
@@ -2073,6 +2256,17 @@ def main(argv=None):
             wait_for(lambda: "完成" in app.status.get(), app.replay_swap)
             if args.with_cgk:
                 wait_for(lambda: "训练回执 3/3" in app.swap_info.get(), app.learn_swap)
+            wait_for(
+                lambda: app.swap_result["report"]["schema"] == "evoquant.swap-window-report/1", app.run_swap_window
+            )
+            assert app.swap_result["verified"] and len(app.swap_result["report"]["windows"]) == 2
+            wait_for(lambda: "完成" in app.status.get(), app.replay_swap)
+            wait_for(lambda: getattr(app, "vps_result", None) is not None, app.run_vps_spot)
+            assert app.vps_result["verified"] and len(app.vps_result["report"]["reference"]["holdouts"]) == 2
+            wait_for(lambda: "完成" in app.status.get(), app.replay_vps)
+            wait_for(lambda: app.vps_result["report"]["schema"] == "evoquant.vps-fill-audit/1", app.run_vps_audit)
+            assert app.vps_result["verified"] and app.vps_result["report"]["reference"]["n_fills"] == 4
+            wait_for(lambda: "完成" in app.status.get(), app.replay_vps)
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -2191,7 +2385,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit\n",
                     encoding="utf-8",
                 )
             return 0
