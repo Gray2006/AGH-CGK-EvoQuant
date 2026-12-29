@@ -12,9 +12,11 @@ from .vps_reference.attribution import audit_fills
 from .vps_reference.research import digest as reference_digest
 from .vps_reference.spot_capture import verify_capture
 from .vps_reference.window_validation import multiwindow
+from .vps_reliability import multiwindow_strict
 
 INPUT_LIMIT = 32 * 1024 * 1024
-SPOT_SCHEMA = "evoquant.vps-spot-reference/1"
+SPOT_LEGACY_SCHEMA = "evoquant.vps-spot-reference/1"
+SPOT_SCHEMA = "evoquant.vps-spot-reference/2"
 AUDIT_SCHEMA = "evoquant.vps-fill-audit/1"
 
 
@@ -43,16 +45,16 @@ def _json(raw):
     return json.loads(raw, object_pairs_hook=pairs, parse_constant=reject)
 
 
-def spot_result(history: Path, plan: Path, receipt: Path | None = None, capture_dir: Path | None = None):
-    if (receipt is None) != (capture_dir is None):
+def spot_result_bytes(hraw, praw, rraw=None, capture_dir=None, *, schema=SPOT_SCHEMA):
+    if (rraw is None) != (capture_dir is None):
         raise ValueError("capture receipt and raw page directory must be supplied together")
-    hraw, praw = _bytes(history), _bytes(plan, 65536)
+    if schema not in {SPOT_LEGACY_SCHEMA, SPOT_SCHEMA}:
+        raise ValueError("unsupported VPS spot report schema")
     hist, spec = _json(hraw), _json(praw)
     if type(hist) is not dict or type(spec) is not dict:
         raise ValueError("history and plan must be objects")
     origin = {"mode": "declared_local_no_raw_capture", "raw_capture_verified": False}
-    if receipt is not None:
-        rraw = _bytes(receipt, 2 * 1024 * 1024)
+    if rraw is not None:
         verified = verify_capture(capture_dir, spec, _json(rraw))
         if reference_digest(verified) != reference_digest(hist):
             raise ValueError("raw capture and supplied history differ")
@@ -61,9 +63,9 @@ def spot_result(history: Path, plan: Path, receipt: Path | None = None, capture_
             "raw_capture_verified": True,
             "receipt_sha256": digest(rraw),
         }
-    report = multiwindow(hist, spec)
+    report = multiwindow_strict(hist, spec) if schema == SPOT_SCHEMA else multiwindow(hist, spec)
     return {
-        "schema": SPOT_SCHEMA,
+        "schema": schema,
         "history_file_sha256": digest(hraw),
         "plan_file_sha256": digest(praw),
         "source": origin,
@@ -75,9 +77,15 @@ def spot_result(history: Path, plan: Path, receipt: Path | None = None, capture_
     }
 
 
-def audit_result(fills: Path, contracts: Path, provenance: Path | None = None, initial_equity=None):
-    fraw, craw = _bytes(fills), _bytes(contracts, 2 * 1024 * 1024)
-    praw = _bytes(provenance, 8 * 1024 * 1024) if provenance else None
+def spot_result(
+    history: Path, plan: Path, receipt: Path | None = None, capture_dir: Path | None = None, *, schema=SPOT_SCHEMA
+):
+    hraw, praw = _bytes(history), _bytes(plan, 65536)
+    rraw = _bytes(receipt, 2 * 1024 * 1024) if receipt is not None else None
+    return spot_result_bytes(hraw, praw, rraw, capture_dir, schema=schema)
+
+
+def audit_result_bytes(fraw, craw, praw=None, initial_equity=None):
     r = audit_fills(_json(fraw), _json(craw), _json(praw) if praw else None, initial_equity=initial_equity)
     return {
         "schema": AUDIT_SCHEMA,
@@ -88,6 +96,12 @@ def audit_result(fills: Path, contracts: Path, provenance: Path | None = None, i
         "no_account_access": True,
         "not_account_return": True,
     }
+
+
+def audit_result(fills: Path, contracts: Path, provenance: Path | None = None, initial_equity=None):
+    fraw, craw = _bytes(fills), _bytes(contracts, 2 * 1024 * 1024)
+    praw = _bytes(provenance, 8 * 1024 * 1024) if provenance else None
+    return audit_result_bytes(fraw, craw, praw, initial_equity)
 
 
 def verify_report(path, expected):
@@ -171,14 +185,25 @@ def demo(folder: Path):
 
 
 def run_spot(history, plan, out, *, receipt=None, capture_dir=None, verify=False):
-    expected = spot_result(history, plan, receipt, capture_dir)
+    schema = SPOT_SCHEMA
     if verify:
-        return verify_report(out, expected)
+        prior = _json(_bytes(out, REPORT_LIMIT))
+        if type(prior) is not dict:
+            raise ValueError("invalid VPS spot report")
+        schema = prior.get("schema")
+    expected = spot_result(history, plan, receipt, capture_dir, schema=schema)
+    if verify:
+        verification = verify_report(out, expected)
+        if schema == SPOT_LEGACY_SCHEMA:
+            verification["legacy_schema"] = SPOT_LEGACY_SCHEMA
+            verification["legacy_notice"] = "exact historical replay only; stricter input and assessment not applied"
+        return verification
     write_report(out, expected)
     return {
         "status": "OFFLINE_REFERENCE",
         "report": str(out),
         "positive_all_stress_windows": expected["reference"]["positive_all_stress_windows"],
+        "assessment_status": expected["reference"]["assessment"]["status"],
     }
 
 

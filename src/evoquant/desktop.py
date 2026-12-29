@@ -102,21 +102,57 @@ class Workbench:
         style.configure("Primary.TButton", background=ACCENT, foreground="#101923", font=("Segoe UI", 10, "bold"))
         style.map("Primary.TButton", background=[("active", "#8cebd6")], foreground=[("active", "#101923")])
         style.configure("Mini.TButton", padding=(5, 3), font=("Segoe UI", 9))
-        style.configure("Risk.Horizontal.TProgressbar", background=ACCENT, troughcolor=BORDER, borderwidth=0)
-        style.configure("Breach.Horizontal.TProgressbar", background="#f2798b", troughcolor=BORDER, borderwidth=0)
+        style.configure(
+            "Risk.Horizontal.TProgressbar",
+            background=ACCENT,
+            troughcolor=BORDER,
+            borderwidth=0,
+            thickness=9,
+            lightcolor=ACCENT,
+            darkcolor=ACCENT,
+        )
+        style.configure(
+            "Breach.Horizontal.TProgressbar",
+            background="#f2798b",
+            troughcolor=BORDER,
+            borderwidth=0,
+            thickness=9,
+            lightcolor="#f2798b",
+            darkcolor="#f2798b",
+        )
         style.configure("Head.TLabel", foreground=TEXT, font=("Segoe UI", 17, "bold"))
         style.configure("Muted.TLabel", foreground=MUTED)
         style.configure("Accent.TLabel", foreground=ACCENT, font=("Segoe UI", 11, "bold"))
         style.configure(
             "Treeview", fieldbackground=PANEL, background=PANEL, foreground=TEXT, rowheight=23, borderwidth=0
         )
-        style.configure("Treeview.Heading", background="#1c2a3c", foreground=MUTED, padding=4)
+        style.configure(
+            "Treeview.Heading",
+            background="#1c2a3c",
+            foreground=MUTED,
+            padding=4,
+            lightcolor="#1c2a3c",
+            darkcolor="#1c2a3c",
+            bordercolor=BORDER,
+            relief="flat",
+        )
+        style.configure("Treeview", lightcolor=PANEL, darkcolor=PANEL, bordercolor=BORDER, relief="flat")
+        style.configure("TSeparator", background=BORDER)
         style.map("Treeview", background=[("selected", "#385667")])
         style.configure("TNotebook", background=BG, borderwidth=0)
         style.configure("TNotebook.Tab", padding=(10, 5), background=PANEL)
         style.map("TNotebook.Tab", background=[("selected", SELECTED)], foreground=[("selected", ACCENT)])
         for axis in ("Vertical", "Horizontal"):
-            style.configure(axis + ".TScrollbar", background=BORDER, troughcolor=BG, bordercolor=BG, arrowsize=11)
+            style.configure(
+                axis + ".TScrollbar",
+                background="#36465a",
+                troughcolor=BG,
+                bordercolor=BG,
+                lightcolor="#36465a",
+                darkcolor="#36465a",
+                arrowcolor=MUTED,
+                arrowsize=10,
+            )
         shell = ttk.Frame(root)
         shell.pack(fill="both", expand=True)
         sidebar = ttk.Frame(shell, style="Sidebar.TFrame", width=186)
@@ -133,6 +169,7 @@ class Workbench:
         ttk.Label(end, text="●  本地模拟 · 无实盘通道", style="Muted.TLabel").pack(anchor="w")
         sidebar_scroll = ScrollPage(sidebar, padding=0)
         sidebar_scroll.pack(fill="both", expand=True)
+        sidebar_scroll.horizontal_enabled = False
         sidebar_scroll.horizontal.grid_remove()
         body = ttk.Frame(shell)
         body.pack(side="right", fill="both", expand=True)
@@ -167,6 +204,7 @@ class Workbench:
         self.swap_tab = self.page("12  合约研究", "合约研究")
         self.tabs.group("治理")
         self.vps_tab = self.page("13  VPS 复盘", "VPS 复盘")
+        self.batch_tab = self.page("VPS 批量研究", "VPS 批量研究")
         self.history_tab = self.page("06  历史与审计", "历史与审计")
         self.help_tab = self.page("系统设置与帮助", "系统设置与帮助")
         self.dashboard = Dashboard(
@@ -192,6 +230,7 @@ class Workbench:
         self.make_portfolio()
         self.make_swap()
         self.make_vps()
+        self.make_batch()
         self.make_help()
         cached = self.update_settings.prior_notice(__version__)
         if cached and cached.state == "available" and not self.offline:
@@ -1512,6 +1551,8 @@ class Workbench:
             9,
         )
         self.vps_table.column("item", width=270)
+        self.vps_table.tag_configure("failed", foreground="#f2798b")
+        self.vps_table.tag_configure("passed", foreground=ACCENT)
 
     def _vps_path(self, key):
         value = self.vps_vars[key].get().strip()
@@ -1533,7 +1574,7 @@ class Workbench:
         path = self.vps_result["path"]
         cb = (
             svc.reopen_vps_spot
-            if self.vps_result["report"]["schema"] == "evoquant.vps-spot-reference/1"
+            if self.vps_result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2"}
             else svc.reopen_vps_audit
         )
         self.start("VPS 结果复验", lambda: cb(path), self.show_vps)
@@ -1544,7 +1585,7 @@ class Workbench:
         self.tabs.select(self.vps_tab)
         r = result["report"]["reference"]
         rows = []
-        if result["report"]["schema"] == "evoquant.vps-spot-reference/1":
+        if result["report"]["schema"] in {"evoquant.vps-spot-reference/1", "evoquant.vps-spot-reference/2"}:
             winner = r["frozen_winner"]
             good = r["positive_all_stress_windows"]
             self.vps_info.set(
@@ -1553,6 +1594,53 @@ class Workbench:
                 f"{'已校验原始页面' if result['report']['source']['raw_capture_verified'] else '仅声明本地数据'}"
                 " · 不是盈利承诺。"
             )
+            assessment = r.get("assessment")
+            if assessment:
+                self.vps_info.set(
+                    self.vps_info.get()
+                    + f" · 独立判定 {assessment['passing_windows']}/{assessment['evaluated_windows']} 窗通过"
+                    " · 禁止自动采用或计为学习成功"
+                )
+                axis_names = {
+                    "base_profit": "原成本盈利",
+                    "stress_profit": "压力盈利",
+                    "base_excess_equal_weight": "原成本超等权",
+                    "stress_excess_equal_weight": "压力超等权",
+                    "drawdown_within_cap": "回撤上限",
+                    "sufficient_fills": "最低成交数",
+                }
+                for name, value in assessment["axes"].items():
+                    rows.append(
+                        (
+                            "总判定 · " + axis_names.get(name, name),
+                            "—",
+                            "—",
+                            "—",
+                            "—",
+                            "通过" if value is True else "失败" if value is False else "未评估",
+                        )
+                    )
+                for i, window in enumerate(assessment["windows"], 1):
+                    axes = window.get("axes", window)
+                    for name, axis_name in axis_names.items():
+                        value = axes.get(name)
+                        excess_key = {
+                            "base_excess_equal_weight": "base_excess_over_equal_weight",
+                            "stress_excess_equal_weight": "stress_excess_over_equal_weight",
+                        }.get(name)
+                        excess = window.get(excess_key) if excess_key else None
+                        rows.append(
+                            (
+                                f"留出 {i} · {axis_name}",
+                                f"{excess:+.2%}" if excess is not None else "—",
+                                "—",
+                                "—",
+                                "—",
+                                "通过" if value is True else "失败" if value is False else "未评估",
+                            )
+                        )
+            else:
+                self.vps_info.set(self.vps_info.get() + " · 旧报告仅旧门槛，未执行新版独立判定")
             if winner:
                 rows.append(
                     (
@@ -1605,6 +1693,127 @@ class Workbench:
                         )
                     )
         self.fill(self.vps_table, rows)
+        for child in self.vps_table.get_children():
+            state = self.vps_table.item(child, "values")[-1]
+            if state == "失败":
+                self.vps_table.item(child, tags=("failed",))
+            elif state == "通过":
+                self.vps_table.item(child, tags=("passed",))
+
+    def make_batch(self):
+        p = self.batch_tab
+        self.title(
+            p, "VPS 本地批量研究", "冻结授权的本地输入 · SQLite 逐任务保存 · 中断后续接 pending，不重算已完成任务。"
+        )
+        self.batch_manifest = tk.StringVar()
+        self.batch_db = tk.StringVar(value=str(self.workspace / "vps-batch.sqlite"))
+        self.batch_limit = tk.StringVar(value="1")
+        self.batch_result = None
+        self.chooser(p, "批处理清单 JSON", self.batch_manifest, ".json")
+        self.chooser(p, "任务数据库", self.batch_db, ".sqlite")
+        row = ttk.Frame(p)
+        row.pack(fill="x", pady=6)
+        ttk.Label(row, text="每轮最多任务").pack(side="left")
+        ttk.Entry(row, textvariable=self.batch_limit, width=6).pack(side="left", padx=6)
+        self.button(row, "冻结新批次", self.batch_create, side="left", padx=4)
+        self.button(row, "运行 / 续接", self.batch_run, side="left", padx=4)
+        self.button(row, "检查持久任务", self.batch_refresh, side="left", padx=4)
+        self.button(row, "导出选中结果", self.batch_choose_export, side="left", padx=4)
+        self.batch_info = tk.StringVar(value="等待清单或现有数据库；无模型调用、无自动部署。")
+        ttk.Label(p, textvariable=self.batch_info, wraplength=760).pack(anchor="w", pady=6)
+        self.batch_table = self.table(
+            p, {"id": "任务 ID", "kind": "类型", "state": "状态", "result": "结果摘要", "error": "失败原因"}, 10
+        )
+        self.batch_table.column("id", width=140)
+        self.batch_table.column("error", width=300, anchor="w")
+        self.batch_table.tag_configure("failed", foreground="#f2798b")
+        self.batch_table.tag_configure("completed", foreground=ACCENT)
+
+    def batch_path(self):
+        if not self.batch_db.get().strip():
+            raise ValueError("请选择批处理数据库")
+        return Path(self.batch_db.get()).expanduser()
+
+    def batch_create(self):
+        try:
+            db = self.batch_path()
+            if not self.batch_manifest.get().strip():
+                raise ValueError("请选择本地批任务清单")
+            manifest = Path(self.batch_manifest.get()).expanduser()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "VPS 冻结批次", lambda: svc.invoke("vps-batch-create", "--manifest", manifest, "--db", db), self.show_batch
+        )
+
+    def batch_run(self):
+        try:
+            db = self.batch_path()
+            limit = int(self.batch_limit.get())
+            if not 1 <= limit <= 16:
+                raise ValueError("每轮任务数须为 1–16")
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "VPS 运行 / 续接", lambda: svc.invoke("vps-batch-run", "--db", db, "--max-tasks", limit), self.show_batch
+        )
+
+    def batch_refresh(self):
+        try:
+            db = self.batch_path()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start("VPS 持久批次核验", lambda: svc.invoke("vps-batch-status", "--db", db), self.show_batch)
+
+    def show_batch(self, result):
+        self.batch_result = result
+        self.tabs.select(self.batch_tab)
+        c = result["counts"]
+        self.batch_info.set(
+            f"冻结批次 {result['batch_sha256'][:16]} · 共 {result['total']} 项 · "
+            f"等待 {c['pending']} / 完成 {c['completed']} / 失败 {c['failed']} · 模型调用 0"
+        )
+        rows = [
+            (
+                t["id"],
+                t["kind"],
+                t["state"],
+                (t["result_sha256"] or "—")[:16],
+                t["error"]["message"] if t["error"] else "—",
+            )
+            for t in result["tasks"]
+        ]
+        self.fill(self.batch_table, rows)
+        for row, task in zip(self.batch_table.get_children(), result["tasks"]):
+            self.batch_table.item(row, tags=(task["state"],))
+
+    def batch_choose_export(self):
+        selected = self.batch_table.selection()
+        if not selected:
+            self.status.set("请选择已完成的任务")
+            return
+        task, _, state, *_ = self.batch_table.item(selected[0], "values")
+        if state != "completed":
+            self.status.set("只有已完成任务有结果可导出")
+            return
+        path = filedialog.asksaveasfilename(parent=self.root, defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if path:
+            self.batch_export(task, Path(path))
+
+    def batch_export(self, task, path):
+        try:
+            db = self.batch_path()
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.start(
+            "VPS 导出已核验结果",
+            lambda: svc.invoke("vps-batch-export", "--db", db, "--task", task, "--out", path),
+            lambda _: self.status.set("结果已导出；原数据库及记录不变"),
+        )
 
     def make_swap(self):
         p = self.swap_tab
@@ -2232,7 +2441,7 @@ def main(argv=None):
             # remains selectable and every row can be reached by scrolling.
             root.geometry("1000x650")
             root.update()
-            assert len(app.tabs.pages) == 15
+            assert len(app.tabs.pages) == 16
             assert app.tabs.select() in app.tabs.pages
             app.tabs.select(app.dashboard_tab)
             root.update()
@@ -2385,10 +2594,45 @@ def main(argv=None):
             wait_for(lambda: "完成" in app.status.get(), app.replay_swap)
             wait_for(lambda: getattr(app, "vps_result", None) is not None, app.run_vps_spot)
             assert app.vps_result["verified"] and len(app.vps_result["report"]["reference"]["holdouts"]) == 2
+            assert app.vps_result["report"]["schema"] == "evoquant.vps-spot-reference/2"
+            assert app.vps_result["report"]["reference"]["assessment"]["learning_success_verified"] is False
             wait_for(lambda: "完成" in app.status.get(), app.replay_vps)
             wait_for(lambda: app.vps_result["report"]["schema"] == "evoquant.vps-fill-audit/1", app.run_vps_audit)
             assert app.vps_result["verified"] and app.vps_result["report"]["reference"]["n_fills"] == 4
             wait_for(lambda: "完成" in app.status.get(), app.replay_vps)
+            batch_fixture = app.workspace / "vps-batch-fixture"
+            svc.invoke("vps-reference-demo", "--out", batch_fixture)
+            batch_manifest = batch_fixture / "batch.json"
+            batch_manifest.write_text(
+                json.dumps(
+                    {
+                        "schema": "evoquant.vps-batch/1",
+                        "tasks": [
+                            {"id": "spot", "kind": "spot", "history": "history.json", "plan": "plan.json"},
+                            {
+                                "id": "audit",
+                                "kind": "audit",
+                                "fills": "fills.json",
+                                "contracts": "contracts.json",
+                                "provenance": "provenance.json",
+                                "initial_equity": 100,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            app.batch_manifest.set(str(batch_manifest))
+            wait_for(lambda: app.batch_result and app.batch_result["counts"]["pending"] == 2, app.batch_create)
+            app.batch_limit.set("1")
+            wait_for(lambda: app.batch_result["counts"]["completed"] == 1, app.batch_run)
+            first_digest = next(t["result_sha256"] for t in app.batch_result["tasks"] if t["state"] == "completed")
+            wait_for(lambda: app.batch_result["counts"]["completed"] == 2, app.batch_run)
+            wait_for(lambda: app.batch_result["counts"]["completed"] == 2, app.batch_refresh)
+            assert first_digest in {t["result_sha256"] for t in app.batch_result["tasks"]}
+            exported = batch_fixture / "export.json"
+            wait_for(exported.is_file, lambda: app.batch_export("spot", exported))
+            assert json.loads(exported.read_bytes())["schema"] == "evoquant.vps-spot-reference/2"
             app.tabs.select(app.sim_tab)
             root.update()
             app.chart_mode.set("drawdown")
@@ -2499,7 +2743,9 @@ def main(argv=None):
             app.market_var.set(MARKETS["PORTFOLIO"])
             app.dashboard_market_changed()
             root.update()
-            assert app.dashboard.metric_values[0].get() == f"{portfolio_view.equity:,.2f}"
+            latest = portfolio_snapshot({**app.composed_result, "report": app.composed_result["report"]["portfolio"]})
+            assert app.dashboard.snapshots["PORTFOLIO"] == latest
+            assert app.dashboard.metric_values[0].get() == f"{latest.equity:,.2f}"
             if args.screenshot:
                 # Capture only the test window; never the wider desktop.
                 import sys
@@ -2517,7 +2763,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit/dashboard-native-scroll-market\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit/dashboard-native-scroll-market/vps-batch-resume-export\n",
                     encoding="utf-8",
                 )
             return 0

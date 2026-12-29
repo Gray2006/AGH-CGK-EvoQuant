@@ -286,6 +286,16 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--provenance", type=Path)
             sub.add_argument("--initial-equity", type=float)
         sub.add_argument("--report" if action.startswith("verify-") else "--out", type=Path, required=True)
+    for action in ("vps-batch-create", "vps-batch-run", "vps-batch-status", "vps-batch-export"):
+        batch = actions.add_parser(action, help="bounded resumable local VPS batch")
+        batch.add_argument("--db", type=Path, required=True)
+        if action == "vps-batch-create":
+            batch.add_argument("--manifest", type=Path, required=True)
+        elif action == "vps-batch-run":
+            batch.add_argument("--max-tasks", type=int, default=1)
+        elif action == "vps-batch-export":
+            batch.add_argument("--task", required=True)
+            batch.add_argument("--out", type=Path, required=True)
     for action in ("swap-window-demo", "swap-window-study", "verify-swap-window"):
         sub = actions.add_parser(action, help="frozen multiwindow swap research")
         if action != "swap-window-demo":
@@ -295,7 +305,18 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
-        if args.action in {"swap-window-demo", "swap-window-study", "verify-swap-window"}:
+        if args.action in {"vps-batch-create", "vps-batch-run", "vps-batch-status", "vps-batch-export"}:
+            from .vps_batch import batch_status, create_batch, export_result, run_batch
+
+            if args.action == "vps-batch-create":
+                result = create_batch(args.manifest, args.db)
+            elif args.action == "vps-batch-run":
+                result = run_batch(args.db, args.max_tasks)
+            elif args.action == "vps-batch-export":
+                result = export_result(args.db, args.task, args.out)
+            else:
+                result = batch_status(args.db)
+        elif args.action in {"swap-window-demo", "swap-window-study", "verify-swap-window"}:
             from .swap_windows import run, write_demo
 
             if args.action == "swap-window-demo":

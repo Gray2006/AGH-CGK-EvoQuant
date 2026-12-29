@@ -31,6 +31,7 @@ class ScrollPage(ttk.Frame):
         self.canvas.bind("<Configure>", self.resize)
         self.content.bind("<Configure>", self.resize)
         self._size = None
+        self.horizontal_enabled = True
 
     def resize(self, _event=None):
         # The requested size reflects all controls, including fixed-width tables.
@@ -42,6 +43,11 @@ class ScrollPage(ttk.Frame):
             self._size = width, height
             self.canvas.itemconfigure(self.window, width=width, height=height)
             self.canvas.configure(scrollregion=(0, 0, width, height))
+        if self.horizontal_enabled:
+            if width > self.canvas.winfo_width():
+                self.horizontal.grid()
+            else:
+                self.horizontal.grid_remove()
 
 
 class Navigation(ttk.Frame):
@@ -85,7 +91,23 @@ class Navigation(ttk.Frame):
         page.after_idle(page.resize)
         self.buttons[key].configure(style="NavSelected.TButton")
         self.heading.set(name)
+        # A history replay can change pages without clicking the sidebar.
+        # Keep the active item visible even on short screens.
+        sidebar_page = self.sidebar.master.master
+        sidebar_page.after_idle(lambda: self.reveal_button(key, sidebar_page))
         return key
+
+    def reveal_button(self, key, page):
+        if self.current != key or not page._size:
+            return
+        y = self.buttons[key].winfo_y()
+        bottom = y + self.buttons[key].winfo_height()
+        top = page.canvas.canvasy(0)
+        height = page.canvas.winfo_height()
+        if y < top:
+            page.canvas.yview_moveto(y / page._size[1])
+        elif bottom > top + height:
+            page.canvas.yview_moveto(max(0, bottom - height) / page._size[1])
 
     def wheel(self, event):
         # Treeviews, text editors and comboboxes retain their own wheel semantics.
@@ -144,12 +166,17 @@ class Dashboard:
         metrics.pack(fill="x")
         self.metric_values = []
         self.metric_details = []
+        self.metric_boxes = []
+        self.big_labels = []
         for i, title in enumerate(("模拟总净值", "持仓市值", "可用现金", "历史最大回撤")):
             metrics.columnconfigure(i, weight=1, uniform="cards")
             box = card(metrics, title)
             box.grid(row=0, column=i, sticky="nsew", padx=(0 if not i else 5, 0), pady=(0, 10))
             value, detail = tk.StringVar(value="—"), tk.StringVar(value="等待复验")
-            label(box, variable=value, color=TEXT, size=17, bold=True).pack(fill="x", pady=(7, 3))
+            big = label(box, variable=value, color=TEXT, size=17, bold=True)
+            big.pack(fill="x", pady=(7, 3))
+            self.metric_boxes.append(box)
+            self.big_labels.append(big)
             label(box, variable=detail, wrap=150).pack(fill="x")
             self.metric_values.append(value)
             self.metric_details.append(detail)
@@ -173,9 +200,12 @@ class Dashboard:
         tasks = card(main, "本次会话 · 研究任务")
         tasks.grid(row=0, column=1, sticky="nsew", pady=(0, 10))
         self.task_labels = []
+        self.task_widgets = []
         for _ in range(3):
             var = tk.StringVar(value="—")
-            label(tasks, variable=var, color=TEXT, wrap=245).pack(fill="x", pady=6)
+            task_widget = label(tasks, variable=var, color=TEXT, wrap=245)
+            task_widget.pack(fill="x", pady=6)
+            self.task_widgets.append(task_widget)
             tk.Frame(tasks, bg=BORDER, height=1).pack(fill="x")
             self.task_labels.append(var)
         ttk.Button(tasks, text="CGK 学习 / 续接 →", style="Mini.TButton", command=open_cgk).pack(
@@ -212,15 +242,42 @@ class Dashboard:
         risk = card(main, "风险中心 · 同一份报告")
         risk.grid(row=1, column=1, sticky="nsew")
         self.risks = []
+        self.risk_widgets = []
         for text in ("总仓位", "单标的集中度", "最大回撤"):
             var = tk.StringVar(value=text + " · —")
-            label(risk, variable=var, color=TEXT).pack(fill="x", pady=(8, 2))
+            risk_widget = label(risk, variable=var, color=TEXT)
+            risk_widget.pack(fill="x", pady=(8, 2))
+            self.risk_widgets.append(risk_widget)
             bar = ttk.Progressbar(risk, maximum=100, value=0, style="Risk.Horizontal.TProgressbar")
             bar.pack(fill="x")
             self.risks.append((var, bar, text))
         self.risk_note = tk.StringVar(value="暂无风控证据")
         label(risk, variable=self.risk_note, wrap=245).pack(fill="x", pady=(7, 0))
+        self.panels = (chart, tasks, holdings, risk)
+        self.compact = None
+        parent.master.bind("<Configure>", self.adapt, add="+")
         self.render()
+
+    def adapt(self, _event=None):
+        height = self.parent.master.winfo_height()
+        if height < 100:
+            return
+        compact = height < 650
+        if compact == self.compact:
+            return
+        self.compact = compact
+        self.chart.configure(height=130 if compact else 240)
+        self.holdings.configure(height=2 if compact else 5)
+        for box in (*self.metric_boxes, *self.panels):
+            box.configure(pady=5 if compact else 10)
+        for big in self.big_labels:
+            big.configure(font=("Segoe UI", 16 if compact else 19, "bold"))
+            big.pack_configure(pady=(4, 1) if compact else (7, 3))
+        for widget in self.task_widgets:
+            widget.pack_configure(pady=3 if compact else 6)
+        for widget in self.risk_widgets:
+            widget.pack_configure(pady=(4, 1) if compact else (8, 2))
+        self.parent.after_idle(self.parent.master.master.resize)
 
     def set_market(self, market):
         self.market = market
@@ -354,6 +411,10 @@ class Dashboard:
                 )
             ]
             if len(points) >= 4:
+                if i == 0:
+                    zero = top + (bottom - top) * (hi / (hi - lo))
+                    zero = min(bottom, max(top, zero))
+                    c.create_polygon(points[0], zero, *points, points[-2], zero, fill="#17323a", outline="")
                 c.create_line(*points, fill=color, width=2, dash=() if i == 0 else (4, 4))
             else:
                 x, y = points

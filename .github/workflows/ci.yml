@@ -234,7 +234,7 @@ jobs:
               for name in ("source.txt", "frozen.txt"):
                   assert b"GUI PASS:" in archive.read("EvoQuant/" + name)
                   assert b"/updates/interactive-chart" in archive.read("EvoQuant/" + name)
-                  assert b"/dashboard-native-scroll-market" in archive.read("EvoQuant/" + name)
+                  assert b"/dashboard-native-scroll-market/vps-batch-resume-export" in archive.read("EvoQuant/" + name)
                   assert b"/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit" in archive.read("EvoQuant/" + name)
               assert b"Public release probe:" in archive.read("EvoQuant/update-live.txt")
               assert b"Public release probe: available" in archive.read("EvoQuant/original-v021-update.txt")
