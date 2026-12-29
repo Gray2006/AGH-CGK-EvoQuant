@@ -93,3 +93,22 @@ def test_desktop_optional_cgk_resume_and_dedup(tmp_path):
     next_receipt = svc.learn_transfer(tmp_path, new["manifest"], new["path"] / "report.json")
     assert next_receipt["path"] == first["path"]
     assert next_receipt["report"]["new_training_receipts"] == 0
+
+
+def test_export_verified_fills_no_overwrite(tmp_path):
+    import csv
+
+    run = svc.backtest(tmp_path, None, None, Config(), 20)
+    dest = tmp_path / "fills.csv"
+    count = svc.export_fills(run["path"], dest)
+    with dest.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert count == len(rows) == len(run["results"]["trend"]["fills"])
+    assert count > 0
+    assert rows[0]["price"] == run["results"]["trend"]["fills"][0]["price"]
+    with pytest.raises(FileExistsError):
+        svc.export_fills(run["path"], dest)
+    (run["path"] / "results.json").write_text("{}")
+    with pytest.raises(ValueError):
+        svc.export_fills(run["path"], tmp_path / "invalid.csv")
+    assert not (tmp_path / "invalid.csv").exists()

@@ -9,10 +9,11 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from . import __version__
+from . import __version__, updates
 from . import desktop_service as svc
 from .engine import Config
 
@@ -35,10 +36,20 @@ def pct(value) -> str:
 
 
 class Workbench:
-    def __init__(self, root: tk.Tk, workspace: Path):
+    def __init__(self, root: tk.Tk, workspace: Path, *, update_fetcher=updates.fetch_update, offline=False):
         self.root, self.workspace = root, workspace
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.events = queue.Queue()
+        self.update_events = queue.Queue()
+        self.update_fetcher, self.offline = update_fetcher, offline
+        self.update_path = workspace / "update-settings.json"
+        self.update_settings = updates.load_settings(self.update_path)
+        self.auto_update = tk.BooleanVar(value=self.update_settings.automatic)
+        self.update_busy = False
+        self.update_result = None
+        self.update_status = tk.StringVar(value="版本 " + __version__ + " · 未检查")
+        self.chart_mode = tk.StringVar(value="equity")
+        self.chart_hover = tk.StringVar(value="移动光标查看逐日净值/回撤")
         self.busy = False
         self.buttons = []
         self.backtest = None
@@ -79,6 +90,8 @@ class Workbench:
         ttk.Label(header, text="EVOQUANT", style="Head.TLabel").pack(side="left")
         ttk.Label(header, text="    RESEARCH / VERIFY / EVOLVE", style="Muted.TLabel").pack(side="left", pady=6)
         ttk.Label(header, text="●  本地模拟 · 无实盘通道", style="Accent.TLabel").pack(side="right")
+        ttk.Button(header, text="检查更新", command=self.manual_update).pack(side="right", padx=12)
+        ttk.Label(header, textvariable=self.update_status, style="Muted.TLabel").pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=20)
         self.data_tab = self.page("01  行情与规则")
@@ -95,12 +108,20 @@ class Workbench:
         self.make_cgk()
         self.make_history()
         self.make_help()
+        cached = self.update_settings.prior_notice(__version__)
+        if cached and cached.state == "available" and not self.offline:
+            self.update_result = cached
+            self.update_status.set(f"上次发现 {cached.latest} · 待复查")
+            self.release_button.configure(state="normal")
         self.tabs.select(self.sim_tab)
         footer = ttk.Frame(root, padding=(22, 10))
         footer.pack(fill="x")
         ttk.Label(footer, textvariable=self.status).pack(side="left")
         ttk.Label(footer, text=str(workspace), style="Muted.TLabel").pack(side="right")
         root.after(50, self.poll)
+        root.after(80, self.poll_updates)
+        if not offline:
+            root.after(500, self.check_automatic_update)
 
     def page(self, name):
         frame = ttk.Frame(self.tabs, padding=16)
@@ -215,11 +236,23 @@ class Workbench:
         )
         self.button(left, "运行并独立复验", self.run_backtest, fill="x", pady=(12, 4))
         self.button(left, "打开已复验 HTML", self.open_html, fill="x", pady=4)
+        self.button(left, "导出模拟成交 CSV", self.export_fills, fill="x", pady=4)
         self.metrics = tk.StringVar(value="尚未运行，请选择人工演示或本地行情。")
         ttk.Label(right, textvariable=self.metrics, style="Accent.TLabel", wraplength=780).pack(anchor="w", pady=5)
+        tools = ttk.Frame(right)
+        tools.pack(fill="x")
+        ttk.Radiobutton(tools, text="净值", variable=self.chart_mode, value="equity", command=self.draw_chart).pack(
+            side="left"
+        )
+        ttk.Radiobutton(tools, text="回撤", variable=self.chart_mode, value="drawdown", command=self.draw_chart).pack(
+            side="left", padx=8
+        )
+        ttk.Label(tools, textvariable=self.chart_hover, style="Muted.TLabel").pack(side="left", padx=10)
         self.canvas = tk.Canvas(right, bg=PANEL, height=285, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, pady=5)
         self.canvas.bind("<Configure>", lambda _: self.draw_chart())
+        self.canvas.bind("<Motion>", self.hover_chart)
+        self.canvas.bind("<Leave>", self.leave_chart)
         lower = ttk.Notebook(right)
         lower.pack(fill="both", expand=True)
         results = ttk.Frame(lower)
@@ -315,7 +348,8 @@ class Workbench:
         if not self.backtest or w < 100 or h < 100:
             c.create_text(w / 2, h / 2, text="净值曲线将在复验完成后显示", fill=MUTED)
             return
-        series = {key: [float(r["equity"]) for r in x["curve"]] for key, x in self.backtest["results"].items()}
+        mode = self.chart_mode.get()
+        series = {key: [float(r[mode]) for r in x["curve"]] for key, x in self.backtest["results"].items()}
         low, high = min(min(v) for v in series.values()), max(max(v) for v in series.values())
         extent = high - low or max(abs(high) * 0.01, 1)
         low -= extent * 0.05
@@ -324,7 +358,10 @@ class Workbench:
         for i in range(5):
             y = top + (bottom - top) * i / 4
             c.create_line(left, y, right, y, fill="#314657")
-            c.create_text(left - 8, y, text=f"{high - (high - low) * i / 4:,.0f}", fill=MUTED, anchor="e")
+            yvalue = high - (high - low) * i / 4
+            c.create_text(
+                left - 8, y, text=pct(yvalue) if mode == "drawdown" else f"{yvalue:,.0f}", fill=MUTED, anchor="e"
+            )
         for i, (key, vals) in enumerate(series.items()):
             stride = max(1, len(vals) // 1500)
             indexes = sorted(set(range(0, len(vals), stride)) | {len(vals) - 1})
@@ -341,6 +378,43 @@ class Workbench:
         curve = self.backtest["results"]["trend"]["curve"]
         c.create_text(left, bottom + 16, text=curve[0]["date"], fill=MUTED, anchor="w")
         c.create_text(right, bottom + 16, text=curve[-1]["date"], fill=MUTED, anchor="e")
+
+    def hover_chart(self, event):
+        if not self.backtest:
+            return
+        c = self.canvas
+        w, h = c.winfo_width(), c.winfo_height()
+        left, right = 78, w - 20
+        if not left <= event.x <= right or not 42 <= event.y <= h - 33 or right <= left:
+            self.leave_chart()
+            return
+        curve = self.backtest["results"]["trend"]["curve"]
+        index = min(len(curve) - 1, max(0, round((event.x - left) / (right - left) * (len(curve) - 1))))
+        row = curve[index]
+        self.chart_hover.set(f"{row['date']} · 净值 {row['equity']} · 回撤 {pct(row['drawdown'])}")
+        c.delete("crosshair")
+        x = left + (right - left) * index / max(1, len(curve) - 1)
+        c.create_line(x, 42, x, h - 33, fill=MUTED, dash=(3, 3), tags="crosshair")
+
+    def leave_chart(self, _event=None):
+        self.canvas.delete("crosshair")
+        self.chart_hover.set("移动光标查看逐日净值/回撤")
+
+    def export_fills(self):
+        if not self.backtest:
+            self.status.set("先运行或重放回测")
+            return
+        dest = filedialog.asksaveasfilename(
+            parent=self.root, title="导出模拟成交（新文件）", defaultextension=".csv", filetypes=[("CSV", "*.csv")]
+        )
+        if not dest:
+            return
+        run = self.backtest["path"]
+        self.start(
+            "复验并导出成交",
+            lambda: svc.export_fills(run, Path(dest)),
+            lambda count: self.status.set(f"导出完成 · {count} 条模拟成交"),
+        )
 
     def open_html(self):
         if not self.backtest or not (self.backtest["path"] / "report.html").is_file():
@@ -548,6 +622,22 @@ class Workbench:
         self.title(
             self.help_tab, "工作台使用说明", "01 导入并校验行情 → 02 回测 → 03 样本外 → 04 跨市场 → 05 可选 CGK。"
         )
+        settings = ttk.Frame(self.help_tab, padding=(0, 0, 0, 8))
+        settings.pack(fill="x")
+        ttk.Checkbutton(
+            settings,
+            text="启动时自动检查正式版本（最多每天一次）",
+            variable=self.auto_update,
+            command=self.toggle_update,
+        ).pack(side="left")
+        ttk.Button(settings, text="立即检查", command=self.manual_update).pack(side="left", padx=8)
+        self.release_button = ttk.Button(settings, text="打开正式版本", command=self.open_update, state="disabled")
+        self.release_button.pack(side="left", padx=8)
+        ttk.Label(
+            self.help_tab,
+            text="更新仅查询 GitHub 公开版本元数据，不上传行情、配置或账户；不自动安装。",
+            style="Muted.TLabel",
+        ).pack(anchor="w", pady=6)
         for line in (
             "默认人工行情可立即试用；所有成交都是模拟结果。",
             "通用 CSV 表头：date,open,close,volume,tradable；日期升序，同一标的与币种。",
@@ -558,6 +648,91 @@ class Workbench:
             "工作目录内保存报告、原始快照与可选 SQLite；不会上传数据。",
         ):
             ttk.Label(self.help_tab, text="•  " + line, wraplength=950).pack(anchor="w", pady=9)
+
+    def toggle_update(self):
+        new = replace(self.update_settings, automatic=self.auto_update.get())
+        try:
+            updates.save_settings(self.update_path, new)
+        except (OSError, ValueError):
+            self.auto_update.set(self.update_settings.automatic)
+            self.status.set("无法保存更新设置，请检查工作目录权限。")
+            return
+        self.update_settings = new
+        if new.automatic:
+            self.check_automatic_update()
+
+    def check_automatic_update(self):
+        if not self.offline and self.update_settings.due():
+            self.check_update()
+
+    def manual_update(self):
+        self.tabs.select(self.help_tab)
+        if self.offline:
+            self.update_status.set("离线模式 · 禁用联网检查")
+            return
+        self.check_update()
+
+    def check_update(self):
+        if self.update_busy or self.offline:
+            return
+        new = replace(self.update_settings, last_attempt=int(time.time()))
+        try:
+            updates.save_settings(self.update_path, new)
+        except (OSError, ValueError):
+            self.update_status.set("无法保存检查时间 · 未联网")
+            return
+        self.update_settings = new
+        self.update_busy = True
+        self.update_status.set("正在检查更新…")
+
+        def worker():
+            try:
+                result = self.update_fetcher(__version__)
+            except Exception:  # noqa: BLE001
+                result = updates.UpdateResult("unavailable")
+            self.update_events.put(result)
+
+        # Separate from computation queue; network outage never blocks research/exit.
+        threading.Thread(target=worker, daemon=True).start()
+
+    def poll_updates(self):
+        try:
+            result = self.update_events.get_nowait()
+        except queue.Empty:
+            self.root.after(80, self.poll_updates)
+            return
+        self.update_busy = False
+        if result.url:
+            new = replace(self.update_settings, latest_tag=result.latest, desktop_asset=result.desktop_asset)
+            try:
+                updates.save_settings(self.update_path, new)
+                self.update_settings = new
+            except (OSError, ValueError):
+                pass  # The verified metadata is still useful for this session.
+        self.update_result = result
+        self.release_button.configure(state="normal" if result.url else "disabled")
+        if result.state == "available":
+            suffix = " · 有 Windows 包" if result.desktop_asset else " · 暂无已识别桌面包"
+            self.update_status.set(f"发现 {result.latest}{suffix}")
+            # A passive banner is enough; do not interrupt an ongoing computation.
+        elif result.state == "current":
+            self.update_status.set(f"正式最新 {result.latest} · 版本号相同")
+        elif result.state == "ahead":
+            self.update_status.set(f"本地版本领先 {result.latest}")
+        else:
+            cached = self.update_settings.prior_notice(__version__)
+            if cached and cached.state == "available":
+                self.update_result = cached
+                self.release_button.configure(state="normal")
+                self.update_status.set(f"更新暂不可用 · 上次发现 {cached.latest}")
+            else:
+                self.update_status.set("更新检查不可用 · 可离线使用")
+        self.root.after(80, self.poll_updates)
+
+    def open_update(self):
+        result = self.update_result
+        if result and result.url:
+            webbrowser.open(result.url)
 
     def start(self, label, operation, on_success):
         if self.busy:
@@ -608,9 +783,31 @@ def main(argv=None):
     parser.add_argument("--receipt", type=Path, help="write GUI self-test result")
     parser.add_argument("--with-cgk", action="store_true", help="also test actual local CGK learning")
     parser.add_argument("--screenshot", type=Path, help="optional self-test screenshot (requires Pillow)")
+    parser.add_argument("--offline", action="store_true", help="disable all release metadata requests")
+    parser.add_argument("--check-update-only", action="store_true", help="query official release and write receipt")
     args = parser.parse_args(argv)
+    if args.check_update_only:
+        if not args.receipt or args.offline:
+            parser.error("--check-update-only requires --receipt and network enabled")
+        result = updates.fetch_update(__version__)
+        args.receipt.write_text(
+            f"Public release probe: {result.state} {result.latest} desktop_asset={result.desktop_asset}\n",
+            encoding="utf-8",
+        )
+        return 0
     root = tk.Tk()
-    app = Workbench(root, args.workspace)
+    checks = []
+
+    def fixture_fetch(version):
+        checks.append(version)
+        return updates.UpdateResult("available", "v99.0.0", updates.RELEASES_URL + "/tag/v99.0.0", True)
+
+    app = Workbench(
+        root,
+        args.workspace,
+        update_fetcher=fixture_fetch if args.self_test else updates.fetch_update,
+        offline=args.offline,
+    )
     if args.self_test:
         try:
 
@@ -624,8 +821,40 @@ def main(argv=None):
                 if app.busy or "失败" in app.status.get() or not check():
                     raise RuntimeError(app.status.get())
 
+            if not args.offline:
+                # A fixture-only settings file keeps real preferences untouched.
+                app.update_path = args.workspace / ".self-test-update-settings.json"
+                app.update_settings = updates.UpdateSettings()
+                app.auto_update.set(True)
+
+                def wait_update_count(count):
+                    end = time.monotonic() + 10
+                    while (app.update_busy or len(checks) != count) and time.monotonic() < end:
+                        root.update()
+                        time.sleep(0.025)
+                    assert not app.update_busy and checks == [__version__] * count
+                    assert app.update_result.state == "available"
+
+                # Wait for the actual scheduled startup callback.
+                wait_update_count(1)
+                assert not app.update_settings.due()
+                assert updates.load_settings(app.update_path).prior_notice(__version__).latest == "v99.0.0"
+                app.manual_update()
+                wait_update_count(2)
+                app.auto_update.set(False)
+                app.toggle_update()
+                assert not updates.load_settings(app.update_path).automatic
+                app.check_automatic_update()
+                assert len(checks) == 2
             wait_for(lambda: len(app.data_table.get_children()) == 200, app.preview)
             wait_for(lambda: app.backtest and len(app.metrics_table.get_children()) == 4, app.run_backtest)
+            app.tabs.select(app.sim_tab)
+            root.update()
+            app.chart_mode.set("drawdown")
+            app.draw_chart()
+            assert app.canvas.find_all()
+            app.chart_mode.set("equity")
+            app.draw_chart()
             wait_for(lambda: len(app.rolling_table.get_children()) == 2, app.run_rolling)
             wait_for(lambda: len(app.transfer_table.get_children()) == 4, app.run_transfer)
             app.history_table.selection_set(app.history_table.get_children()[0])
@@ -651,7 +880,7 @@ def main(argv=None):
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "\n",
+                    + "/updates/interactive-chart\n",
                     encoding="utf-8",
                 )
             return 0

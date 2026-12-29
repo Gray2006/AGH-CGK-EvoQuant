@@ -214,3 +214,24 @@ def reopen_transfer(run: Path) -> dict:
     report, manifest = run / "report.json", run / "study.json"
     invoke("verify-transfer", report, "--manifest", manifest)
     return {"path": run, "report": read_json(report), "manifest": manifest, "verified": True}
+
+
+def export_fills(run: Path, destination: Path) -> int:
+    """Export a fresh, independently verified simulation fill ledger, never an order."""
+    import csv
+
+    result = reopen(run)
+    rows = result["results"]["trend"]["fills"]
+    # Fixed trusted keys only; dates, enums and numeric values are reconstructed from the engine.
+    fields = ("date", "signal_date", "side", "quantity", "price", "gross", "fee", "slippage_cost", "cash_after")
+    with destination.open("x", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                {
+                    **{name: row[name] for name in fields if name != "quantity"},
+                    "quantity": row.get("asset_quantity", row.get("shares")),
+                }
+            )
+    return len(rows)

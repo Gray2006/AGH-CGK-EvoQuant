@@ -96,6 +96,8 @@ jobs:
       - name: Install desktop and pinned CGK
         run: python -m pip install -e ".[dev,cgk]" "pyinstaller==6.16.0"
       - run: python -m pip check
+      - name: Observe public release metadata transport
+        run: python -c "from evoquant import __version__; from evoquant.updates import fetch_update; print(fetch_update(__version__))"
       - name: Exercise actual Tk desktop
         run: |
           New-Item -ItemType Directory -Force receipts | Out-Null
@@ -109,6 +111,11 @@ jobs:
           $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--self-test","--with-cgk","--workspace","runs/gui-frozen","--receipt","receipts/frozen.txt") -Wait -PassThru
           if (Test-Path receipts/frozen.txt) { Get-Content receipts/frozen.txt }
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/frozen.txt)) { throw "Frozen GUI smoke failed: $($p.ExitCode)" }
+      - name: Observe frozen release metadata transport
+        run: |
+          $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--check-update-only","--receipt","receipts/update-live.txt") -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path receipts/update-live.txt)) { throw "Frozen update probe failed" }
+          Get-Content receipts/update-live.txt
       - name: Archive portable desktop and hash
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/
