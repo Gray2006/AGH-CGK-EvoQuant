@@ -128,10 +128,12 @@ jobs:
       - run: python -m pip check
       - name: Observe public release metadata transport
         run: python -c "from evoquant import __version__; from evoquant.updates import fetch_update; print(fetch_update(__version__))"
+      - name: Capture the actual native dashboard
+        run: python packaging/preview_dashboard.py --workspace runs/gui-preview --out receipts
       - name: Exercise actual Tk desktop
         run: |
           New-Item -ItemType Directory -Force receipts | Out-Null
-          python -m evoquant.desktop --self-test --with-cgk --workspace runs/gui-source --receipt receipts/source.txt --screenshot receipts/dashboard-native.png
+          python -m evoquant.desktop --self-test --with-cgk --workspace runs/gui-source --receipt receipts/source.txt
           if ($LASTEXITCODE -ne 0) { Get-Content receipts/source.txt; exit $LASTEXITCODE }
           Get-Content receipts/source.txt
       - name: Build native Windows folder
@@ -186,7 +188,10 @@ jobs:
         if: always()
         with:
           name: desktop-verification-receipts
-          path: receipts/*.txt
+          path: |
+            receipts/*.txt
+            receipts/dashboard-native.png
+            receipts/dashboard-lower.png
           if-no-files-found: ignore
 
   release-v080:

@@ -83,6 +83,14 @@ class Workbench:
         style.configure("TButton", background=PANEL, padding=(9, 6), borderwidth=0, relief="flat")
         style.map("TButton", background=[("active", "#284354"), ("disabled", BG)], foreground=[("disabled", MUTED)])
         style.configure("TEntry", fieldbackground=PANEL, insertcolor=TEXT, padding=4, bordercolor=BORDER)
+        style.configure("TCombobox", fieldbackground=PANEL, foreground=TEXT, background=PANEL, padding=4)
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", PANEL)],
+            foreground=[("readonly", TEXT)],
+            selectbackground=[("readonly", PANEL)],
+            selectforeground=[("readonly", TEXT)],
+        )
         style.configure("TFrame", background=BG)
         style.configure("Panel.TFrame", background=PANEL)
         style.configure("Sidebar.TFrame", background=SIDEBAR)
@@ -2514,8 +2522,12 @@ def main(argv=None):
                 )
             return 0
         except Exception as exc:  # noqa: BLE001
+            import traceback
+
             if args.receipt:
-                args.receipt.write_text(f"GUI FAIL: {exc}\n", encoding="utf-8")
+                args.receipt.write_text(
+                    f"GUI FAIL: {type(exc).__name__}: {exc}\n{traceback.format_exc()}", encoding="utf-8"
+                )
             return 1
         finally:
             root.destroy()
