@@ -208,3 +208,39 @@ def test_vps_account_reconciliation_in_existing_workspace(tmp_path):
     assert "证据不足" in result["result"]["data"]["对账结论"]
     assert not b.run_action("vps-reconcile", {"account_manifest": t, "account_report": report_token})["ok"]
     assert saved.read_bytes() == original
+
+
+def test_family_training_gate_mode_keeps_old_journal_and_no_private_source(tmp_path):
+    import pytest
+
+    pytest.importorskip("agh_cgk")
+    b = Studio2(tmp_path)
+    assert ACTIONS["learn-family"].advanced and ACTIONS["learn-family"].tool == "strategy"
+    family = b.run_action("strategy-family", {})
+    assert family["ok"], family
+    origin = family["result"]["data"]["path"]
+    old = b.run_action("learn-family", {"run": origin, "budget": "1"})
+    assert old["ok"] and old["result"]["data"]["report"]["schema"] == "evoquant.factor-learning/1"
+    old_db = tmp_path / "factor-training.sqlite"
+    raw = old_db.read_bytes()
+    mode = {"run": origin, "learn_mode": "人工数据训练失败诊断"}
+    first = b.run_action("learn-family", {**mode, "budget": "3"})
+    assert first["ok"], first
+    report = first["result"]["data"]["report"]
+    assert report["new_gate_receipts"] == 3 and not report["heldout_results_ingested"]
+    assert not report["generalization_verified"] and report["model_calls"] == 0
+    assert len(first["result"]["rows"]) == 3
+    journal = tmp_path / "studio2-managed" / first["result"]["data"]["path"]
+    data = journal.read_bytes()
+    after = Studio2(tmp_path).run_action("learn-family", {**mode, "budget": "0"})
+    assert after["ok"] and after["result"]["data"]["report"]["new_gate_receipts"] == 0
+    assert journal.read_bytes() == data and old_db.read_bytes() == raw
+    # Mutating source declaration rejects before any journal change.
+    import json
+
+    p = tmp_path / origin / "report.json"
+    changed = json.loads(p.read_bytes())
+    changed["source"] = "user_csv"
+    p.write_bytes(encoded(changed))
+    assert not b.run_action("learn-family", {**mode, "budget": "1"})["ok"]
+    assert journal.read_bytes() == data and old_db.read_bytes() == raw

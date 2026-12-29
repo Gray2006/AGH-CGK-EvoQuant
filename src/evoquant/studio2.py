@@ -568,6 +568,31 @@ def _webview_smoke(
                 "toolResults.learn.result.data.report.new_training_backtests===0 && "
                 "toolResults.learn.result.data.report.model_calls===0"
             )
+        if with_cgk:
+            window.evaluate_js('showTool("strategy"); selectAction("strategy-family"); true')
+            expect_js('document.querySelector(".runbar button[data-action=strategy-family]")!==null')
+            window.evaluate_js('document.querySelector(".runbar button[data-action=strategy-family]").click(); true')
+            expect_js('!busy && toolResults["strategy-family"]?.ok', 120)
+            window.evaluate_js('selectAction("learn-family"); true')
+            expect_js('document.querySelector(".runbar button[data-action=learn-family]")!==null')
+            window.evaluate_js(
+                'writeDraft("learn-family","run",toolResults["strategy-family"].result.data.path); '
+                'writeDraft("learn-family","learn_mode","人工数据训练失败诊断"); '
+                'writeDraft("learn-family","budget","3"); true'
+            )
+            window.evaluate_js('document.querySelector(".runbar button[data-action=learn-family]").click(); true')
+            expect_js(
+                '!busy && toolResults["learn-family"]?.ok && toolResults["learn-family"].result.data.new_gate_receipts===3 && '
+                'toolResults["learn-family"].result.data.model_calls===0 && '
+                'toolResults["learn-family"].result.data.generalization_verified===false',
+                120,
+            )
+            window.evaluate_js('writeDraft("learn-family","budget","0"); true')
+            window.evaluate_js('document.querySelector(".runbar button[data-action=learn-family]").click(); true')
+            expect_js(
+                '!busy && toolResults["learn-family"]?.ok && toolResults["learn-family"].result.data.new_gate_receipts===0',
+                120,
+            )
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[6].click(); true')
         expect_js('selectedTool==="history" && document.querySelector("select[data-field=run]")!==null')
         window.evaluate_js(
@@ -580,7 +605,7 @@ def _webview_smoke(
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
-            + ("actual CGK train/resume/dedup zero model calls, " if with_cgk else "")
+            + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
             + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
@@ -596,6 +621,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="EvoQuant Studio 2 独立视觉工作台（未发布）")
     parser.add_argument("--workspace", type=Path, default=Path.home() / ".evoquant" / "runs")
     parser.add_argument("--native-page", choices=PAGES)
+    parser.add_argument("--native-self-test", action="store_true", help="离线检查此前原版回滚运行时（只用于验收）")
     parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
     parser.add_argument("--export-html", type=Path, help="只读视觉核验快照；计算禁用")
     parser.add_argument("--self-test", action="store_true", help="实际原生窗口与 JS bridge 自测")
@@ -605,6 +631,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.self_test and (not args.receipt or args.demo or args.export_html or args.native_page):
         parser.error("--self-test 需要 --receipt 且不能结合其他启动模式")
+    if args.native_self_test:
+        if args.native_page != "dashboard" or not args.receipt or args.demo or args.export_html or args.self_test:
+            parser.error("--native-self-test 需要 --native-page dashboard 和 --receipt，不允许其他启动模式")
+        # Same frozen executable and unmodified old Workbench; no screenshot or network dependency.
+        from .desktop import main as native_main
+
+        native_args = ["--self-test", "--offline", "--workspace", str(args.workspace), "--receipt", str(args.receipt)]
+        if args.with_cgk:
+            native_args.append("--with-cgk")
+        return native_main(native_args)
     if args.native_page:
         return _native_window(args.workspace, args.native_page)
     bridge = Studio2(args.workspace)

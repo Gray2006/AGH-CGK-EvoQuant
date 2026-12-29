@@ -103,3 +103,39 @@ def test_legacy_proportional_portfolio_view_still_replays(tmp_path):
 
     with pytest.raises(ValueError, match="duplicate proportional economic"):
         portfolio_report(path)
+
+
+def test_native_fallback_verification_keeps_legacy_entry_offline(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from evoquant import studio2
+
+    checked = []
+    monkeypatch.setitem(sys.modules, "evoquant.desktop", SimpleNamespace(main=lambda args: checked.append(args) or 0))
+    args = [
+        "--native-page",
+        "dashboard",
+        "--native-self-test",
+        "--with-cgk",
+        "--workspace",
+        str(tmp_path),
+        "--receipt",
+        str(tmp_path / "receipt.txt"),
+    ]
+    assert studio2.main(args) == 0
+    assert checked == [
+        [
+            "--self-test",
+            "--offline",
+            "--workspace",
+            str(tmp_path),
+            "--receipt",
+            str(tmp_path / "receipt.txt"),
+            "--with-cgk",
+        ]
+    ]
+    import pytest
+
+    with pytest.raises(SystemExit):
+        studio2.main(["--native-self-test"])

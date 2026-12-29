@@ -185,8 +185,12 @@ add(
     "learn-family",
     "CGK 学习已复验策略族",
     "strategy",
-    "仅本地训练回执，零大模型调用。",
-    (runid("run", "策略族报告", ("strategy-",)), integer("budget", "预算", 32, 0, 32)),
+    "原学习仅本地训练回执；人工诊断分支细化为无成交、风险停、负收益的固定证据，零大模型调用。",
+    (
+        runid("run", "策略族报告", ("strategy-",)),
+        choice("learn_mode", "学习方式", ("原训练回执", "人工数据训练失败诊断"), "原训练回执"),
+        integer("budget", "预算", 32, 0, 32),
+    ),
     advanced=True,
 )
 add(
@@ -687,7 +691,36 @@ class LocalTools:
                 gap=a.get("gap", 1),
             )
         if action == "learn-family":
-            return svc.learn_family(w, a["run"], a["budget"])
+            if a["learn_mode"] == "原训练回执":
+                return svc.learn_family(w, a["run"], a["budget"])
+            from .data import synthetic
+            from .factor_gate_diagnostics import diagnose_family_training
+            from .strategy_research import REPORT_LIMIT, read_object
+
+            # Distinct bounded journal; never open a real-data report or legacy training database.
+            path = a["run"]
+            report = read_object(path / "report.json", REPORT_LIMIT)
+            if report.get("source") != "synthetic" or read_object(path / "spec.json") != report.get("catalog"):
+                raise ValueError("训练失败诊断只接受冻结的人工数据策略族；请明确选择人工数据研究")
+            db = self._owned_path("factor-gate", "diagnostics")
+            result = diagnose_family_training(synthetic(), report, db, budget=a["budget"])
+            return {
+                "path": db,
+                "verified": True,
+                "训练诊断结论": "仅人工训练门限的固定观察；回执完成不代表自主学习效果或真实市场收益",
+                **{
+                    key: result[key]
+                    for key in (
+                        "new_gate_receipts",
+                        "remaining_budget",
+                        "complete",
+                        "model_calls",
+                        "heldout_results_ingested",
+                        "generalization_verified",
+                    )
+                },
+                "report": result,
+            }
         if action == "explore-family":
             return svc.explore_family(
                 w,
@@ -1030,6 +1063,11 @@ def visible_result(value):
                         "执行口径问题": "—",
                     }
                 )
+        if data.get("schema") == "evoquant.factor-gate-diagnostics/1":
+            known, recorded = data["known_training_failure_counts"], data["recorded_training_failure_counts"]
+            labels = {"no_fills": "无成交", "risk_stopped": "风险停止", "negative_net_return": "负收益"}
+            for key, label in labels.items():
+                table.append({"训练门限": label, "真实人工观察数": known[key], "已记录回执数": recorded[key]})
         if data.get("schema") == "evoquant.vps-account-reconcile/1":
             labels = {
                 "external_scope_cashflows": "外部净资金流",
@@ -1139,6 +1177,13 @@ def visible_result(value):
                 "all_monetary_evidence_declared_complete",
                 "full_review_evidence_declared_complete",
                 "对账结论",
+                "训练诊断结论",
+                "new_gate_receipts",
+                "remaining_budget",
+                "complete",
+                "model_calls",
+                "heldout_results_ingested",
+                "generalization_verified",
             )
             if k in value
         }

@@ -42,3 +42,49 @@ jobs:
           name: studio2-real-native-and-render
           path: receipts/
           if-no-files-found: error
+
+  package-studio2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build both Python distributions
+        run: |
+          python -m pip install build
+          python -m build --outdir studio2-package
+      - name: Verify installed Studio 2 resources and actual engine in clean environments
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          for kind in wheel sdist; do
+            venv="$RUNNER_TEMP/studio2-$kind"
+            python -m venv "$venv"
+            if [[ "$kind" == wheel ]]; then
+              "$venv/bin/python" -m pip install --no-deps "$root"/studio2-package/*.whl
+            else
+              "$venv/bin/python" -m pip install --no-deps "$root"/studio2-package/*.tar.gz
+            fi
+            "$venv/bin/python" -m pip check
+            cd "$RUNNER_TEMP"
+            "$venv/bin/python" -c 'from pathlib import Path; import sys, evoquant.studio2 as s; assert Path(s.__file__).is_relative_to(Path(sys.prefix)); assert s.HTML_PATH.is_file(); assert "verified-chart" in s.HTML_PATH.read_text(encoding="utf-8")'
+            "$venv/bin/python" -m evoquant.studio2 --workspace "$venv/work" --demo PORTFOLIO --export-html "$venv/studio2.html"
+            "$venv/bin/python" -c 'from pathlib import Path; import sys; x=Path(sys.argv[1]).read_text(encoding="utf-8"); assert "DEMO-A" in x and "PORTFOLIO" in x and "verified-chart" in x' "$venv/studio2.html"
+            "$venv/bin/python" -m evoquant.account_reconcile --demo-out "$venv/account"
+            "$venv/bin/python" -m evoquant.account_reconcile --manifest "$venv/account/manifest.json" --out "$venv/account-report.json"
+            "$venv/bin/python" -m evoquant.account_reconcile --manifest "$venv/account/manifest.json" --verify "$venv/account-report.json"
+            cd "$root"
+          done
+          mkdir -p receipts-package
+          printf 'Studio 2 wheel and sdist clean-install PASS: bundled HTML, actual synthetic portfolio export, local account demo and replay. No native desktop asserted.\n' > receipts-package/installed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio2-python-install-preview
+          path: |
+            studio2-package/*.whl
+            studio2-package/*.tar.gz
+            receipts-package/installed.txt
+          if-no-files-found: error
