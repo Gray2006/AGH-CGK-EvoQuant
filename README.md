@@ -19,6 +19,8 @@ EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学
 
 > 当前版本是离线研究与模拟基础版，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
 
+[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.1.0/agh_cgk_evoquant-0.1.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+
 ## 核心能力
 
 - **行情快照**：读取本地日线 CSV，严格检查日期、价格（至少 0.01）、数量和停牌标记，固定输入 SHA-256。原文件只读。
@@ -29,26 +31,26 @@ EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学
 
 ## 快速开始
 
-Python 3.11+；安装核心后无需联网或额外运行依赖。正式版本请从 [Releases](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases) 获取。
+Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel（约 35 KB）](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.1.0/agh_cgk_evoquant-0.1.0-py3-none-any.whl)**，进入下载文件所在目录：
+
+```bash
+python -m pip install --no-index ./agh_cgk_evoquant-0.1.0-py3-none-any.whl
+python -m evoquant --version
+python -m evoquant demo --offline --out runs/v010-demo
+python -m evoquant replay runs/v010-demo/manifest.json
+```
+
+[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.1.0/agh_cgk_evoquant-0.1.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.1.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
+
+也可从固定 Git 标签安装（需 Git 和首次联网安装）：
 
 ```bash
 python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.1.0"
-python -m evoquant --version
-python -m evoquant demo --offline --out runs/demo
-python -m evoquant replay runs/demo/manifest.json
 ```
 
-如需运行开发测试、完整文档与示例，使用源码：
+如需开发测试和完整源码，可执行 `git clone --branch v0.1.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
 
-```bash
-git clone https://github.com/Gray2006/AGH-CGK-EvoQuant.git
-cd AGH-CGK-EvoQuant
-python -m pip install -e .
-python -m evoquant demo --offline --out runs/demo
-python -m evoquant replay runs/demo/manifest.json
-```
-
-打开 `runs/demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录，避免覆盖已保存的实验。
+打开 `runs/v010-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。
 
 导入自有数据：
 
@@ -69,11 +71,13 @@ python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
 
 ## 接入 CGK
 
+这一步是可选增强，需要 Git 与联网获取固定依赖；不是核心离线安装的必要步骤。
+
 ```bash
-python -m pip install -e ".[cgk]"
-python -m evoquant research --db runs/research.sqlite --budget 2
-python -m evoquant research --db runs/research.sqlite --budget 2
-python -m evoquant research --db runs/research.sqlite --budget 0
+python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.1.0"
+python -m evoquant research --db runs/v010-research.sqlite --budget 2
+python -m evoquant research --db runs/v010-research.sqlite --budget 2
+python -m evoquant research --db runs/v010-research.sqlite --budget 0
 ```
 
 使用固定 CGK 1.2.0 源码版本的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
@@ -89,10 +93,10 @@ python -m evoquant research --db runs/research.sqlite --budget 0
 记录每个窗口的真实模拟指标，并支持从训练选择、首次保留区到后续窗口的完整重新计算。
 
 ```bash
-python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
-python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 4
-python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 2
-python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+python -m evoquant validate --db runs/v010-research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/v010-research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/v010-research.sqlite --demo-fixture --budget-windows 2
+python -m evoquant validate --db runs/v010-research.sqlite --demo-fixture --budget-windows 0 --audit-existing
 ```
 
 该人工回归夹具**故意构建先通过、后退化的场景**，验证实际 CGK 投票、暂停及回滚机制，
