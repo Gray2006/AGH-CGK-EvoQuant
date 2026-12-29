@@ -74,6 +74,6 @@ def test_license_included_and_no_gateway():
     root = Path(__file__).resolve().parents[1] / "src/evoquant/vps_reference"
     assert "Copyright (c) 2026 Gray2006" in (root / "LICENSE.txt").read_text(encoding="utf-8-sig")
     for p in root.glob("*.py"):
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         assert "import requests" not in text and "urllib.request" not in text and "OKX_API_KEY" not in text
         assert "from .. import model" not in text and "from .store import" not in text
