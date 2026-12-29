@@ -543,7 +543,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .events{max-height:300px;overflow:auto;padding-right:8px}
 .intel .dim{color:#9eafc5;font-size:12px;line-height:1.75}
 @media(max-width:980px){.intel{grid-template-columns:1fr}}
-@media(min-width:1150px){.tool-form:has([data-field="paper_mode"]){grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(min-width:1150px){.tool-form:has([data-field="paper_mode"]){grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style></head>
 <body>
 <aside>
@@ -741,7 +741,37 @@ function formDraft(id){
   if(!drafts[id]){drafts[id]=Object.fromEntries(catalog[id].fields.map(f=>[f.key,f.default]));if(id==="update-config")drafts[id].automatic=updateStatus.automatic?"开启":"关闭";}
   return drafts[id];
 }
-function writeDraft(id,key,value){formDraft(id)[key]=value;}
+let watch=null;
+function writeDraft(id,key,value){
+  formDraft(id)[key]=value;
+  if(id==="vps-brief"&&key==="feed_mode"){
+    delete toolResults[id];
+    if(value!=="本地快照"){formDraft(id).brief="";delete fileNames[id+"|brief"]}
+    if(value!=="VPS 在线拉取")formDraft(id).target="";
+  }
+  if(id==="vps-brief"&&watch){watch=null;message("参数已修改，定时任务已停止");render()}
+  else if(id==="vps-brief"&&key==="feed_mode")render();
+}
+function toggleBrief(){
+  if(watch){watch=null;render();return}
+  const job=formDraft("vps-brief");
+  if(job.feed_mode!=="VPS 在线拉取"||!job.target.trim()){message("请选择 VPS 在线拉取并填写市场/代码，例如 CN_A/600000.SH");return}
+  if(!confirm("按当前参数执行 6 轮在线任务，每轮间隔 60 秒。模拟天数与 CGK 预算均按每轮计算。"))return;
+  watch={left:6,next:0,params:JSON.stringify(job)};
+  tickBrief();
+}
+async function tickBrief(){
+  if(!watch||busy||Date.now()<watch.next||document.visibilityState!=="visible")return;
+  if(selectedTool!=="vps"||currentAction.vps!=="vps-brief"||watch.params!==JSON.stringify(formDraft("vps-brief"))){watch=null;return}
+  const active=watch;
+  active.next=Infinity;
+  await runTool("vps-brief",true);
+  if(watch!==active)return;
+  if(!toolResults["vps-brief"]?.ok||--active.left===0)watch=null;
+  else active.next=Date.now()+60000;
+  render();
+}
+setInterval(tickBrief,1000);
 function inputHtml(id,f){
   const v=formDraft(id)[f.key]??"",prefix='data-action="'+id+'" data-field="'+f.key+'"';
   const update='oninput="writeDraft(this.dataset.action,this.dataset.field,this.value)"';
@@ -804,6 +834,10 @@ function briefView(d,chosen=-1){
     return '<button class="axis '+(chosen===i?'on':'')+'" onclick="pickAxis('+(i===chosen?-1:i)+')"><span>'+esc(a.label)+'</span><i><span style="left:'+(50+Math.min(n,0)/2)+'%;width:'+Math.abs(n)/2+'%;background:'+tone(n)+'"></span></i><b style="color:'+tone(n)+'">'+signed(a.score)+'</b></button>';
   }).join("");
   const list=events.map(t=>'<article><b style="color:'+tone(t.score)+'">'+signed(t.score)+'</b><strong>'+esc(t.title)+'</strong><small>'+esc(t.label)+' · '+esc(t.source)+' · '+esc(t.available.slice(0,16).replace("T"," "))+' UTC 可用</small></article>').join("");
+  const q=d.summary;
+  const report=q?'<div class="review-strip"><article><small>行业事件信号 · '+q.industry_events+' 条</small><strong>'+esc(q.industry)+'</strong><small>仅汇总来源判断</small></article>'+
+    '<article><small>分歧与缺口</small><strong>'+esc(q.conflicts.join("、")||"无方向分歧")+'</strong><small>缺失 '+esc(q.missing.join("、")||"无")+' · 未评分 '+q.unrated+' 条</small></article>'+
+    '<article><small>样本外稳定性</small><strong>'+esc(d.robustness?.status||"未运行")+'</strong><small>'+esc(d.robustness?.checks.map(c=>c.gap+" 日隔离 "+c.passed+"/"+c.windows.length).join(" · ")||d.learning_wait||"设置 CGK 回执预算后检查")+'</small></article></div>':"";
   const val=d.valuation;
   const multiples=val?'<div class="review-strip">'+[["市盈率",val.pe],["市净率",val.pb]].map(([label,v])=>
     '<article><small>'+label+' · '+esc(val.industry)+'</small><strong>'+ (v.multiple==null?"—":v.multiple+" 倍")+
@@ -815,13 +849,15 @@ function briefView(d,chosen=-1){
   if(d.exploration)meta+=d.exploration.blocked?"行情待复核，探索暂停　":"主动探索 +"+d.exploration.new_probes+" · 剩余 "+d.exploration.remaining_candidates+"　";
   if(d.learning)meta+='CGK 新增 '+d.learning.new_training_receipts+' 条 · 拦截 '+d.learning.quality_blocked_folds+' 窗';
   return '<div class="brief-head"><div><h2>'+esc(d.name)+'　<small>'+esc(d.symbol)+'</small></h2><small>'+esc(d.mode)+(d.source===d.mode?'':' · '+esc(d.source))+' · 截至 '+esc(d.as_of)+'</small></div><div><small>证据覆盖　</small><b>'+d.coverage+' / 6</b></div></div>'+
-    multiples+history+(meta?'<p class="note">'+esc(meta)+'</p>':'')+
+    report+multiples+history+(d.online?'<small>在线快照 · 获取时距截止 '+d.feed_age_seconds+' 秒</small>':'')+
+    (d.probe_wait?'<p class="note">'+esc(d.probe_wait)+'</p>':'')+(meta?'<p class="note">'+esc(meta)+'</p>':'')+
     '<div class="intel"><div><h2>维度影响　<small>点击筛选证据</small></h2>'+axes+
     '<div class="dim">负向 ←　0　→ 正向　 ·　— 无评分<br>已排除 '+d.excluded+' 条过期、未到可用时间或旧财报</div></div>'+
     '<div><h2>证据时间线　<small>'+esc(d.axes.filter(a=>a.conflict).map(a=>a.label+"有分歧").join(" · "))+'</small></h2>'+
     (company&&(chosen<1)?'<p class="dim">ROE '+company.roe_pct+'%　资产负债率 '+company.debt_pct+'%　经营现金流 '+company.operating_cash_flow.toLocaleString("zh-CN")+'</p>':'')+
     '<div class="events">'+(list||empty("该维度暂无有效证据"))+'</div></div></div>'+
     '<p class="note">事件影响由来源提供，财务分按固定规则计算。每维最多展示 12 条，不触发下单或选参。</p>'+
+    '<small style="overflow-wrap:anywhere">研究报告 · studio2-managed/feed-cache/'+esc(d.text_report)+'</small>'+
     '<details class="result-json"><summary>快照摘要与评分明细</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
 }
 function pickAxis(i){$("briefPanel").innerHTML=briefView(toolResults["vps-brief"].result.data,i)}
@@ -848,7 +884,9 @@ function toolPage(){
   const actions=Object.entries(catalog).filter(([id,a])=>a.tool===selectedTool);
   if(!actions.length)return '<section><h2>'+esc(toolNames[selectedTool]||"工作区")+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
   let id=currentAction[selectedTool]||actions[0][0];if(!catalog[id])id=actions[0][0];currentAction[selectedTool]=id;
-  const a=catalog[id], normal=a.fields.filter(f=>!advancedKeys.has(f.key)), advanced=a.fields.filter(f=>advancedKeys.has(f.key));
+  const mode=id==="vps-brief"?formDraft(id).feed_mode:null;
+  const a=catalog[id], normal=a.fields.filter(f=>!advancedKeys.has(f.key)&&(!mode||
+    (f.key!=="target"||mode==="VPS 在线拉取")&&(f.key!=="brief"||mode==="本地快照"))), advanced=a.fields.filter(f=>advancedKeys.has(f.key));
   let b='<section><div class="tool-head"><div><h2>'+esc(toolNames[selectedTool])+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="操作类型" onchange="selectAction(this.value)">';
   for(const [label,isAdvanced] of [["常用操作",false],["高级研究 / 导出",true]]){
     const entries=actions.filter(([,a])=>Boolean(a.advanced)===isAdvanced);
@@ -857,6 +895,9 @@ function toolPage(){
   b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
   if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
   b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='vps-brief'?'仅选择 VPS 在线拉取时联网':id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  if(id==="vps-brief"&&formDraft(id).feed_mode==="VPS 在线拉取"){
+    b+='<section style="margin-top:12px" class="row"><div><h2>在线研究任务</h2><small>仅在本页可见时运行 · 每轮 60 秒间隔 · 锁定格式 CN_A/600000.SH</small></div><button class="primary" onclick="toggleBrief()" '+(!watch&&(!ready||busy)?'disabled':'')+'>'+(watch?'停止后续任务 · 剩余 '+watch.left+' 轮':'启动 6 轮任务')+'</button></section>';
+  }
   if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
   return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
 }
@@ -882,7 +923,7 @@ function quoteTick(){
   runTool("quote-poll",true);
 }
 async function runTool(id,automated=false){
-  if(!ready||busy||!catalog[id])return;
+  if(!ready||busy||!catalog[id]||(!automated&&id==="vps-brief"&&watch))return;
   const submitted={...formDraft(id)};
   if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
   busy=true;render();
@@ -894,6 +935,7 @@ async function runTool(id,automated=false){
   finally{busy=false;await loadCatalog();await refresh(true);}
 }
 function render(){
+  if(watch&&(selectedTool!=="vps"||currentAction.vps!=="vps-brief"))watch=null;
   const s=S();
   $("nav").innerHTML=nav();$("title").textContent=selectedTool?toolNames[selectedTool]:names[page];$("version").textContent="EvoQuant v"+state.version;
   document.body.classList.toggle("nav-all",allExpanded());

@@ -40,7 +40,7 @@ def _number(x, low, high):
     return x
 
 
-def assess(raw, *, now=None):
+def assess(raw, *, now=None, through=None):
     if len(raw) > LIMIT:
         raise ValueError("快照超过 8 MiB")
     try:
@@ -56,6 +56,8 @@ def assess(raw, *, now=None):
     cutoff = _utc(_text(feed["as_of"]))
     if cutoff > (now or datetime.now(UTC)):
         raise ValueError("快照时间晚于当前时间")
+    if through is not None:
+        cutoff = min(cutoff, _utc(through))
     if not isinstance(feed["events"], list) or len(feed["events"]) > 500:
         raise ValueError("最多 500 条证据")
     seen, groups = set(), {k: [] for k in AXES}
@@ -84,6 +86,8 @@ def assess(raw, *, now=None):
             score = 100 * sum(votes) / 3
         else:
             score = None if axis == "news" and e["impact"] is None else _number(e["impact"], -100, 100)
+        if through is not None and available > cutoff:
+            continue
         if not available <= cutoff < expires:
             excluded += 1
             continue
@@ -111,7 +115,7 @@ def assess(raw, *, now=None):
         "market": market,
         "name": _text(feed["name"], 80),
         "source": _text(feed["source"]),
-        "as_of": feed["as_of"],
+        "as_of": cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sha256": digest(raw),
         "axes": axes,
         "excluded": excluded,
@@ -123,6 +127,9 @@ def assess(raw, *, now=None):
         from .company import valuation
 
         result["valuation"] = valuation(feed["valuations"], feed["symbol"], cutoff)
+    from .research_review import summary
+
+    result["summary"] = summary(result)
     return result, feed.get("history")
 
 

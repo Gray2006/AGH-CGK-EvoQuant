@@ -128,14 +128,14 @@ def pack(raw, folder, calendar):
     return packed
 
 
-def _probe(folder, profile, config, root, count):
+def _probe(folder, profile, config, root, count, observed):
     from .daily_quality import daily_quality
     from .factor_exploration import exploration_catalog, explore, prepare
     from .market import parse_market
 
     # Generated canonical market.csv has one line per day. Reserve the last
     # 60 sessions plus a one-session gap before any CGK scope is constructed.
-    lines = (folder / "market.csv").read_bytes().splitlines(keepends=True)
+    lines = (folder / "market.csv").read_bytes().splitlines(keepends=True)[: observed + 1]
     if len(lines) < 144:
         raise ValueError("主动研究至少需要 143 个交易日")
     train = parse_market(b"".join(lines[:-61]), profile)
@@ -188,7 +188,43 @@ def event_windows(raw, data, completed=None):
     return sorted(rows, key=lambda x: x["available"], reverse=True)
 
 
-def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
+def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False, online=False, target=None):
+    from datetime import UTC, datetime
+
+    from .market import _utc
+
+    if online:
+        source, history = assess(raw)
+        if target and target != source["market"] + "/" + source["symbol"]:
+            raise ValueError("在线标的与指定市场/代码不匹配，未执行任务")
+        if isinstance(history, dict) and (sessions or budget or probes):
+            import csv
+            import io
+
+            rows = csv.DictReader(io.StringIO(history["csv"]))
+            last = max((_utc(row["close_at"]) for row in rows), default=None)
+            if last is None or (datetime.now(UTC) - last).days >= 7:
+                raise ValueError("在线行情已有至少 7 天未更新，请改用本地快照复验")
+        age = (datetime.now(UTC) - _utc(source["as_of"])).total_seconds()
+        if age > 3600:
+            raise ValueError("在线快照已超过 60 分钟，请更新数据或使用本地复验")
+    result = _process(raw, root, sessions=sessions, budget=budget, probes=probes, continuous=continuous)
+    result["online"] = online
+    if online:
+        result["feed_age_seconds"] = int(age)
+    from .research_review import render_text
+
+    text_report = render_text(result)
+    result["text_report"] = "review-" + digest(text_report) + ".txt"
+    _save(root / result["text_report"], text_report)
+    payload = encoded(result)
+    name = "review-" + digest(payload) + ".json"
+    _save(root / name, payload)
+    result["report_file"] = name
+    return result
+
+
+def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
     """Neither contextual scores nor news may select a strategy or change an order."""
     result, bundle = assess(raw)
     if type(probes) is not int or not 0 <= probes <= 16:
@@ -230,25 +266,6 @@ def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
         args = {"calendar": base / "calendar", "config": config}
         verify_calendar(folder, base / "calendar")
         data = load_market(folder / "market.csv", profile)
-        result["history_id"] = folder.name
-        if budget:
-            from .factor_family import default_catalog
-            from .factor_learning import learn_family_training
-            from .strategy_research import expression_study
-
-            report = expression_study(
-                data.snapshot, default_catalog(), config, source="market_profile", market=data, robust=True, family=True
-            )
-            study = encoded(report)
-            _save(root / ("family-" + digest(study) + ".json"), study)
-            receipt = learn_family_training(data.snapshot, report, root / "training.sqlite", market=data, budget=budget)
-            result["learning"] = {
-                k: receipt[k]
-                for k in ("new_training_receipts", "remaining_budget", "complete", "quality_blocked_folds")
-            }
-            result["learning"]["report_sha256"] = digest(study)
-        if probes:
-            result["exploration"] = _probe(folder, profile, config, root, probes)
         if sessions:
             plan = prepare_history(folder, **args)
             key = "continuous-" + digest(encoded([profile.market, profile.instrument])) if continuous else plan.binding
@@ -261,6 +278,65 @@ def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
             }
             result["paper"]["continuous"] = continuous
             result["paper"]["total_sessions"] = len(plan.days)
+            completed = paper["completed_sessions"]
+            past, _ = assess(raw, through=paper["last_session"]["history_available_at"])
+            result = {**past, "paper": result["paper"]}
+            if completed < len(data.snapshot.bars):
+                from .market import parse_market
+
+                lines = (folder / "market.csv").read_bytes().splitlines(keepends=True)
+                if completed >= 2:
+                    data = parse_market(b"".join(lines[: completed + 1]), profile)
+        observed = completed if sessions else len(data.snapshot.bars)
+        result["history_id"] = folder.name
+        result["observed_sessions"] = observed
+        if budget and not 201 <= observed <= 620:
+            result["learning_wait"] = "策略族训练需 201 至 620 日，预算未使用"
+            budget = 0
+        if probes and observed < 143:
+            result["probe_wait"] = "主动探索需 143 日，预算未使用"
+            probes = 0
+        if budget:
+            from .daily_quality import daily_quality
+            from .factor_family import default_catalog
+            from .factor_learning import learn_family_training
+            from .research_review import robustness
+            from .strategy_research import expression_study
+
+            report = expression_study(
+                data.snapshot, default_catalog(), config, source="market_profile", market=data, robust=True, family=True
+            )
+
+            checks = [report]
+            if observed >= 205:
+                stress = expression_study(
+                    data.snapshot,
+                    default_catalog(),
+                    config,
+                    source="market_profile",
+                    market=data,
+                    robust=True,
+                    family=True,
+                    gap=5,
+                )
+                checks.append(stress)
+                extra = encoded(stress)
+                _save(root / ("family-" + digest(extra) + ".json"), extra)
+            result["robustness"] = robustness(checks)
+            quality = daily_quality(data.snapshot.bars, profile.market)
+            if quality["issues"]:
+                result["robustness"]["status"] = "行情待复核"
+                result["robustness"]["issues"] = quality["issues"]
+            study = encoded(report)
+            _save(root / ("family-" + digest(study) + ".json"), study)
+            receipt = learn_family_training(data.snapshot, report, root / "training.sqlite", market=data, budget=budget)
+            result["learning"] = {
+                k: receipt[k]
+                for k in ("new_training_receipts", "remaining_budget", "complete", "quality_blocked_folds")
+            }
+            result["learning"]["report_sha256"] = digest(study)
+        if probes:
+            result["exploration"] = _probe(folder, profile, config, root, probes, observed)
         result["event_windows"] = event_windows(raw, data, result.get("paper", {}).get("completed_sessions"))
     return result
 
@@ -299,13 +375,26 @@ def main():
         return
     if not 1 <= a.cycles <= 1440 or not 10 <= a.interval <= 86400:
         parser.error("cycles 1..1440, interval 10..86400 seconds")
+    target = None
     for n in range(a.cycles):
         if (a.root / "PAUSE").exists():
             break
         raw = read_file(a.file) if a.file else fetch()
+        if not a.file and not target:
+            meta, _ = assess(raw)
+            target = meta["market"] + "/" + meta["symbol"]
         print(
             json.dumps(
-                process(raw, a.root, sessions=a.sessions, budget=a.budget, probes=a.probes, continuous=a.continuous),
+                process(
+                    raw,
+                    a.root,
+                    sessions=a.sessions,
+                    budget=a.budget,
+                    probes=a.probes,
+                    continuous=a.continuous,
+                    online=not a.file,
+                    target=target,
+                ),
                 ensure_ascii=False,
             ),
             flush=True,

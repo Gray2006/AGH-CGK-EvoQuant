@@ -312,6 +312,7 @@ add(
     "汇总财务、新闻与政策证据。模拟和学习需附带行情，填 0 可关闭。连续模式仅接受追加行情。",
     (
         choice("feed_mode", "数据来源", ("人工演示", "本地快照", "VPS 在线拉取"), "人工演示"),
+        text("target","在线锁定市场/代码",required=False),
         file("brief", "本地快照 JSON", ".json"),
         choice("paper_mode","模拟账本",("冻结快照","连续追加"),"冻结快照"),
         integer("sessions", "模拟推进天数", 0, 0, 256),
@@ -783,7 +784,7 @@ class LocalTools:
             raw = read_file(a["brief"]) if a["brief"] else fetch() if mode == "VPS 在线拉取" else demo()
             result = process(
                 raw, self._owned_path("feed", "cache", ""), sessions=a["sessions"], budget=a["budget"], probes=a["probes"],
-                continuous=a["paper_mode"] == "连续追加",
+                continuous=a["paper_mode"] == "连续追加", online=mode == "VPS 在线拉取",target=a["target"],
             )
             return {"report": result, "feed_mode": mode}
         if action == "vps-spot":

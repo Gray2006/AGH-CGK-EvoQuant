@@ -84,13 +84,17 @@ def test_studio_and_bound_resume(tmp_path):
     feed = fixture()
     first = process(encoded(feed), tmp_path, sessions=12, budget=2, probes=2)
     assert first["paper"]["completed_sessions"] == 12
+    assert "learning_wait" in first and "probe_wait" in first
+    assert first["coverage"] == 0 and not (tmp_path / "training.sqlite").exists()
+    first = process(encoded(feed), tmp_path, budget=2, probes=2)
     assert first["learning"]["new_training_receipts"] == 2
     feed["events"] = []
     second = process(encoded(feed), tmp_path, sessions=12, budget=32, probes=1)
+    assert second["paper"]["completed_sessions"] == 24
+    second = process(encoded(feed), tmp_path, budget=32, probes=1)
     assert first["exploration"]["new_probes"] == 2
     assert second["exploration"]["remaining_candidates"] == 12
     assert not second["exploration"]["holdout_accessed"]
-    assert second["paper"]["completed_sessions"] == 24
     assert second["learning"]["new_training_receipts"] == 16
     assert second["learning"]["report_sha256"] == first["learning"]["report_sha256"]
     assert process(encoded(feed), tmp_path, budget=32)["learning"]["new_training_receipts"] == 0
@@ -241,3 +245,104 @@ def test_sec_annual_accession_and_timing():
     tags["Assets"]["units"]["USD"][0]["accn"] = "B"
     with pytest.raises(ValueError):
         sec(encoded(data), "0000000001", received)
+
+
+def test_online_age_symbol_and_local_replay(tmp_path):
+    from datetime import UTC, datetime
+
+    feed = json.loads(demo())
+    with pytest.raises(ValueError, match="60 分钟"):
+        process(encoded(feed), tmp_path, online=True)
+    feed["as_of"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with pytest.raises(ValueError, match="不匹配"):
+        process(encoded(feed), tmp_path, online=True, target="CN_A/OTHER")
+    r = process(encoded(feed), tmp_path, online=True, target="CN_A/DEMO")
+    assert r["online"] and json.loads((tmp_path / r["report_file"]).read_bytes())["online"]
+    historical = fixture()
+    historical["as_of"] = feed["as_of"]
+    with pytest.raises(ValueError, match="未更新"):
+        process(encoded(historical), tmp_path, online=True, sessions=1)
+
+
+def test_paper_cutoff_keeps_training_prefix_and_ignores_future_prices(tmp_path):
+    pytest.importorskip("agh_cgk")
+    feed = fixture()
+    first = process(encoded(feed), tmp_path / "a", sessions=210, budget=2, probes=1)
+    feed["events"] = []
+    feed["valuations"] = []
+    lines = feed["history"]["csv"].splitlines(True)
+    lines[-1] = lines[-1].replace(",100000,", ",102000,")
+    feed["history"]["csv"] = "".join(lines)
+    second = process(encoded(feed), tmp_path / "b", sessions=210, budget=2, probes=1)
+    assert first["history_id"] != second["history_id"]
+    for k in ("as_of", "axes", "summary", "learning", "exploration", "robustness"):
+        assert first[k] == second[k]
+    assert first["robustness"]["status"] == "样本不足"
+    assert first["as_of"] == first["paper"]["last_session"]["history_available_at"]
+
+
+def test_a_share_disclosure_timing():
+    from evoquant.cn_disclosures import announcements, annual
+    from evoquant.market import _utc
+
+    at = _utc("2025-03-26T08:00:00Z")
+    raw = b"code,end,published,filing,net_income,equity,assets,liabilities,operating_cash_flow\n600000,2024-12-31,2025-03-24T11:00:00Z,A1,10,100,250,150,20\n600000,2024-12-31,2025-04-04T11:00:00Z,A2,50,100,250,150,20\n"
+    report = annual(raw, "600000.SH", at)
+    assert report["roe_pct"] == 10 and report["debt_pct"] == 60
+    assert report["available"] == "2025-03-26T08:00:00Z"
+    event = {
+        "secCode": "600000",
+        "announcementTime": int(at.timestamp()) * 1000,
+        "announcementId": "123",
+        "announcementTitle": "<em>年报</em>",
+    }
+    (news,) = announcements(encoded({"announcements": [event, {**event, "secCode": "000001"}]}), "600000.SH", at)
+    assert news["impact"] is None and news["title"] == "年报"
+
+
+def test_overfit_review_requires_both_gaps_and_latest_window():
+    from copy import deepcopy
+
+    from evoquant.research_review import robustness
+
+    runs = {k: {"net_return": "0.02", "fills": 3, "risk_stopped": False} for k in ("candidate", "trend20", "hold")}
+    runs["candidate"]["net_return"] = "0.03"
+    fold = {
+        "holdout_last": "2025-03-31",
+        "selected_candidate": "x",
+        "holdout": {"base": runs, "double_cost": deepcopy(runs)},
+    }
+    reports = [{"parameters": {"gap": g}, "folds": [deepcopy(fold) for _ in range(3)]} for g in (1, 5)]
+    assert robustness(reports[:1])["status"] == "样本不足"
+    assert robustness(reports)["status"] == "可人工复核"
+    reports[-1]["folds"][-1]["holdout"]["double_cost"]["candidate"]["net_return"] = "0"
+    assert robustness(reports)["status"] == "稳定性未通过"
+
+
+def test_studio_online_report_and_target_lock(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    feed = json.loads(demo())
+    feed["as_of"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path = tmp_path / "current.json"
+    path.write_bytes(encoded(feed))
+    monkeypatch.setenv("EVO_VPS_TOKEN", "r" * 32)
+    b = Studio2(tmp_path)
+    with server(path, 0) as http:
+        monkeypatch.setenv("EVO_VPS_ORIGIN", f"http://127.0.0.1:{http.server_port}")
+        thread = Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            values = {"feed_mode": "VPS 在线拉取", "target": "CN_A/DEMO"}
+            response = b.run_action("vps-brief", values)
+            assert response["ok"], response
+            data = response["result"]["data"]
+            assert data["online"]
+            saved = tmp_path / "studio2-managed" / "feed-cache" / data["text_report"]
+            assert "远帆智造" in saved.read_text(encoding="utf-8")
+            feed["symbol"] = "CHANGED"
+            path.write_bytes(encoded(feed))
+            assert not b.run_action("vps-brief", values)["ok"]
+        finally:
+            http.shutdown()
+            thread.join()

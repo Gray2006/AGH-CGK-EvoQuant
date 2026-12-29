@@ -159,7 +159,7 @@ def sec(raw, cik, received):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("brief", "out", "sec", "rss", "peers"):
+    for name in ("brief", "out", "sec", "rss", "peers", "cninfo", "annual"):
         parser.add_argument("--" + name, type=Path, required=name in ("brief", "out"))
     parser.add_argument("--received", required=True)
     parser.add_argument("--cik")
@@ -170,6 +170,15 @@ def main():
     received = _utc(args.received)
     if received > _utc(feed["as_of"]):
         parser.error("接收时间不能晚于快照截止时间")
+    if args.cninfo or args.annual:
+        from .cn_disclosures import announcements, annual
+
+        if feed["market"] != "CN_A":
+            parser.error("A 股公告和年报需要 CN_A 快照")
+        if args.cninfo:
+            feed["events"].extend(announcements(args.cninfo.read_bytes(), feed["symbol"], received))
+        if args.annual:
+            feed["events"].append(annual(args.annual.read_bytes(), feed["symbol"], received))
     if args.sec:
         if not args.cik or feed["market"] != "US_EQUITY":
             parser.error("SEC 年报需要美股快照和十位 CIK")
