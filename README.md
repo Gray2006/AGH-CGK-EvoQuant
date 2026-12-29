@@ -4,18 +4,20 @@
 
 **让量化研究从一次回测，走向可复现、可验证的持续策略学习。**
 
-A model-optional quantitative research and paper-simulation toolkit.
+A lightweight, model-optional Python framework for quantitative research, verifiable strategy evolution, and offline market simulation.
 
+<sub>进化量化 · Research. Verify. Evolve.</sub>
+
+[![EvoQuant Research](https://img.shields.io/badge/EvoQuant-Offline%20Research-167D89)](docs/VALIDATION.md)
 [![Latest release](https://img.shields.io/github/v/release/Gray2006/AGH-CGK-EvoQuant)](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 [![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 
-[认知核心 CGK](https://github.com/Gray2006/AGH-CGK) · [项目策划](docs/PROJECT_PLAN.md) · [验证与限制](docs/VALIDATION.md)
+[核心能力](#核心能力) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
 
 </div>
 
-EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学习分离。
-不需要智能体、API 密钥或大模型即可运行离线研究。CGK 是可选的本地策略研究组件。
+AGH-CGK-EvoQuant 是面向量化开发者和研究者的 Python 框架。它把**本地行情、确定性回测、风险约束、策略验证与 CGK 学习**接到同一套研究流程中。无需智能体、API 密钥或大模型即可独立使用；[AGH-CGK](https://github.com/Gray2006/AGH-CGK) 是可选增强。
 
 > 当前版本是离线研究与模拟基础版，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
 
@@ -27,6 +29,7 @@ EvoQuant 将确定性的行情处理、回测、风险约束与 CGK 的实验学
 - **事件回测**：收盘信号最早在下一交易记录的开盘执行，计算整数持仓、现金、固定/比例费用与滑点。
 - **约束与比较**：仅做多、无杠杆，限制买入后的风险敞口和上一日成交量占比；回撤停止后不再开仓，按可成交条件尝试退出。对照现金、目标仓位持有、趋势策略，加倍滑点压力情景。
 - **研究复现**：生成净值图、收益/回撤、费用、逐笔成交及订单拒绝、数据快照和运行清单；可离线重新计算并核对。
+- **多市场统一契约**：将市场、标的、币种、交易规则身份、资产步长和资金可用约束独立适配，复用同一引擎。当前四类市场为声明式离线模拟，具体真实规则仍待验证。[市场接口](#多市场统一契约)
 - **CGK 实验**（可选）：固定时序训练/保留区，记录版本化事实和多参数实验，支持中断后恢复、去重计票与候选筛选；筛选不等于批准上线。
 
 ## 快速开始
@@ -104,7 +107,7 @@ python -m evoquant validate --db runs/v010-research.sqlite --demo-fixture --budg
 三份数据严格按照时间顺序分离。系统拒绝替换冻结后的输入或重复窗口，旧策略仅作为待复验的参考。
 
 
-### 滚动样本外与成本压力
+## 滚动样本外与成本压力
 
 默认核心也支持无 CGK 的扩展训练窗口：只在各折训练区选择策略，
 隔开至少一个交易记录，测试范围互不重叠。每折从现金重新开始，
@@ -120,7 +123,7 @@ Python 接口允许授权的本地工具提供拆分边界，EVO 独立检查时
 导出的对照收益序列可交给独立本地统计验证器；不自动导入第三方策略、不连接交易账户。
 窗口统计是描述性研究，不构成真实市场或显著性验证。
 
-### 多市场统一契约
+## 多市场统一契约
 
 市场、标的、币种、规则版本、有效期和输入数据摘要绑定成独立身份，未声明的执行规则直接拒绝。
 同一回测引擎现可按不同资产数量步长（含小数）、价格步长、双边不同费率、最低名义成交值、
