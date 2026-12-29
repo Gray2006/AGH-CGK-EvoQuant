@@ -1,4 +1,4 @@
-# 历史行情驱动的模拟账本（开发候选）
+# 历史行情驱动的模拟账本
 
 从 `history-import` 或明确选择的 `history-sample` 生成只读、内容寻址的行情快照；确认原行情、规则、市场投影及来源摘要。真实声明的输入还必须提交单独来源的完整交易日历（`market,instrument,currency,date,open_at,close_at`）。工具能比较日期和 UTC 时点，不会证明用户填写的可用时点或行情历史版本真实。
 

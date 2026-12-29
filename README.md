@@ -17,20 +17,28 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 </div>
 
-AGH-CGK-EvoQuant 是面向量化开发者和研究者的 Python 框架。它把**本地行情、确定性回测、风险约束、策略验证与 CGK 学习**接到同一套研究流程中。无需智能体、API 密钥或大模型即可独立使用；[AGH-CGK](https://github.com/Gray2006/AGH-CGK) 是可选增强。
+**EvoQuant 是跨市场量化研究与策略演化框架。** 把数据、回测、风险约束、样本外验证和长期策略实验连接起来。核心独立运行，[CGK](https://github.com/Gray2006/AGH-CGK) 是可选的经验学习模块，不需要大模型、智能体或 API 密钥才能进行基础离线研究。
 
-> 当前版本是离线研究与模拟基础版，所有成交均是模拟。未验证真实市场盈利能力，不接入券商、账户或实盘下单。
+> **离线研究与模拟，不是投资建议或实盘交易系统。** 所有成交均为模拟，不保证真实市场收益，不接入交易账户或下单。
 
-**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/EvoQuant-0.2.1-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/agh_cgk_evoquant-0.2.1-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.3.0/EvoQuant-0.3.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.3.0/agh_cgk_evoquant-0.3.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 
 ## 核心能力
 
-- **行情快照**：读取本地日线 CSV，严格检查日期、价格（至少 0.01）、数量和停牌标记，固定输入 SHA-256。原文件只读。
-- **事件回测**：收盘信号最早在下一交易记录的开盘执行，计算整数持仓、现金、固定/比例费用与滑点。
-- **约束与比较**：仅做多、无杠杆，限制买入后的风险敞口和上一日成交量占比；回撤停止后不再开仓，按可成交条件尝试退出。对照现金、目标仓位持有、趋势策略，加倍滑点压力情景。
-- **研究复现**：生成净值图、收益/回撤、费用、逐笔成交及订单拒绝、数据快照和运行清单；可离线重新计算并核对。
-- **多市场统一契约**：将市场、标的、币种、交易规则身份、资产步长和资金可用约束独立适配，复用同一引擎。当前四类市场为声明式离线模拟，具体真实规则仍待验证。[市场接口](#多市场统一契约)
-- **CGK 实验**（可选）：固定时序训练/保留区，记录版本化事实和多参数实验，支持中断后恢复、去重计票与候选筛选；筛选不等于批准上线。
+> **固定数据 → 确定性回测 → 风险约束 → 样本外复验 → 保留或淘汰策略**
+
+与只有一次回测结果的工具相比，EvoQuant 将研究输入、执行成本、风险和候选验证一起保存，便于独立复验与持续学习。
+
+- **数据来源与时序可核查**：本地行情快照绑定摘要和可用时间；信号最早在下一交易记录开盘执行，减少未来数据混入。[历史数据](#授权历史日线导入)
+- **统一多市场研究契约**：A 股、港股、美股、数字资产的步长、价格、费用、资金释放等规则单独声明，共用回测引擎。当前示例市场规则是离线模拟，非全部交易所真实适配。[多市场契约](#多市场统一契约)
+- **风险和成本先于收益筛选**：确定性模拟现金、持仓、手续费、滑点、停牌和订单拒绝；比较现金、固定策略与趋势对照。[滚动验证](#滚动样本外与成本压力)
+- **跨市场迁移与独立复验**：先固定训练、保留区和成本压力，再比较候选在未来窗口或未参与选择的市场；无合格候选不强行推荐。[跨市场研究](#跨市场迁移研究)
+- **CGK 策略演化（可选）**：版本化实验、去重计票、样本外验收、暂停与回滚，不让模型直接控制成交与风控。[CGK 接入](#接入-cgk)
+- **实时行情与持久模拟**：可选公开 OKX 现货只读报价、数据健康状态、独立 SQLite 模拟账本及逐日历史对账。[实时行情](docs/LIVE_DATA.md) · [历史模拟](docs/HISTORY_PAPER.md)
+- **可验证策略工坊**：白名单多指标组合、训练区选参、参数平台稳健性和样本外双成本比较。[策略研究](docs/STRATEGY_DSL.md)
+- **完整可复现的桌面研究**：净值、回撤、费用、逐笔模拟订单、运行清单与离线复验同屏查看。[桌面工作台](#桌面工作台)
+
+> **正式版验证范围：** [v0.3.0 发行验收与限制](docs/releases/v0.3.0.md)。真实历史文件可经快照复核；示例及策略对照不证明盈利能力。实时只读行情、持久模拟账本、历史对账、白名单策略工坊与参数平台研究已纳入当前版本。
 
 ## 桌面工作台
 
@@ -41,44 +49,44 @@ python -m pip install -e .
 python -m evoquant.desktop
 ```
 
-Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/EvoQuant-0.2.1-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
+Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.3.0/EvoQuant-0.3.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
 
-## 实时行情及数据健康（开发候选）
+## 实时行情及数据健康
 
 可选公开 OKX 现货快照与四市场授权本地报价，独立时效标注、持久缓存、失效降级及速率约束，原生工作台可按可见状态刷新。无账户或交易通道。[实时行情与数据边界](docs/LIVE_DATA.md)。
 
-## 历史行情驱动的研究闭环（开发候选）
+## 历史行情驱动的研究闭环
 
 从已核验的冻结行情推导因果信号、确定性模拟成交，逐会话将成交投影至绑定持久账本并独立对账；支持断点继续、严格输入绑定和模型零调用。[历史模拟与实际样本复验](docs/HISTORY_PAPER.md)。
 
-## 持久模拟账户（开发候选）
+## 持久模拟账户
 
-在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。本功能尚未进入正式 v0.2.1 发行包；Studio 仍为独立界面原型。
+在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。Studio 仍为独立界面原型，不连接持久账本。
 
 ## 快速开始
 
-Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 的更新按钮位于右上角。详见[版本说明](docs/releases/v0.2.1.md)。
+Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 的更新按钮位于右上角。详见[版本说明](docs/releases/v0.3.0.md)。
 
-Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/agh_cgk_evoquant-0.2.1-py3-none-any.whl)**，进入下载文件所在目录：
+Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.3.0/agh_cgk_evoquant-0.3.0-py3-none-any.whl)**，进入下载文件所在目录：
 
 ```bash
-python -m pip install --no-index ./agh_cgk_evoquant-0.2.1-py3-none-any.whl
+python -m pip install --no-index ./agh_cgk_evoquant-0.3.0-py3-none-any.whl
 python -m evoquant --version
-python -m evoquant demo --offline --out runs/v021-demo
-python -m evoquant replay runs/v021-demo/manifest.json
+python -m evoquant demo --offline --out runs/v030-demo
+python -m evoquant replay runs/v030-demo/manifest.json
 ```
 
-[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.2.1/agh_cgk_evoquant-0.2.1.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.2.1)。Wheel 下载后，以上核心安装与演示均可离线进行。
+[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.3.0/agh_cgk_evoquant-0.3.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.3.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
 
 也可从固定 Git 标签安装（需 Git 和首次联网安装）：
 
 ```bash
-python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.2.1"
+python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.3.0"
 ```
 
-如需开发测试和完整源码，可执行 `git clone --branch v0.2.1 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
+如需开发测试和完整源码，可执行 `git clone --branch v0.3.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
 
-打开 `runs/v021-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.2.1 按同一契约复验或续接；旧版数据不改写。
+打开 `runs/v030-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.3.0 按同一契约复验或续接；旧版数据不改写。
 
 导入自有数据：
 
@@ -102,10 +110,10 @@ python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
 这一步是可选增强，需要 Git 与联网获取固定依赖；不是核心离线安装的必要步骤。
 
 ```bash
-python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.2.1"
-python -m evoquant research --db runs/v021-research.sqlite --budget 2
-python -m evoquant research --db runs/v021-research.sqlite --budget 2
-python -m evoquant research --db runs/v021-research.sqlite --budget 0
+python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.3.0"
+python -m evoquant research --db runs/v030-research.sqlite --budget 2
+python -m evoquant research --db runs/v030-research.sqlite --budget 2
+python -m evoquant research --db runs/v030-research.sqlite --budget 0
 ```
 
 使用固定 CGK 1.2.0 源码版本的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
@@ -121,10 +129,10 @@ python -m evoquant research --db runs/v021-research.sqlite --budget 0
 记录每个窗口的真实模拟指标，并支持从训练选择、首次保留区到后续窗口的完整重新计算。
 
 ```bash
-python -m evoquant validate --db runs/v021-research.sqlite --demo-fixture --budget-windows 4
-python -m evoquant validate --db runs/v021-research.sqlite --demo-fixture --budget-windows 4
-python -m evoquant validate --db runs/v021-research.sqlite --demo-fixture --budget-windows 2
-python -m evoquant validate --db runs/v021-research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+python -m evoquant validate --db runs/v030-research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/v030-research.sqlite --demo-fixture --budget-windows 4
+python -m evoquant validate --db runs/v030-research.sqlite --demo-fixture --budget-windows 2
+python -m evoquant validate --db runs/v030-research.sqlite --demo-fixture --budget-windows 0 --audit-existing
 ```
 
 该人工回归夹具**故意构建先通过、后退化的场景**，验证实际 CGK 投票、暂停及回滚机制，
@@ -203,7 +211,7 @@ flowchart LR
 ## 文档与测试
 
 - [研发策划](docs/PROJECT_PLAN.md)
-- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.2.1.md)
+- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.3.0.md)
 - [验证方式、数据契约与适用范围](docs/VALIDATION.md)
 - [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
 
@@ -254,6 +262,6 @@ python -m evoquant verify-market runs/aapl/report.json --profile "$SNAP/profile.
 
 在 `verify-history "$SNAP"` 后添加 `--calendar sessions.csv`。提供相同标的、相同区间的独立交易日表，列头为 `market,instrument,currency,date,open_at,close_at`。每个交易日一行，按日期递增，含停牌记录，不含休市日。时间按 UTC 秒填写，提前收市使用实际时间。逐行核对失败时返回非零退出码，成功时输出日历 SHA-256 和快照 ID。未提供日历时仅复核快照自身。
 
-## 安全策略表达式与参数研究（开发候选）
+## 安全策略表达式与参数研究
 
-新增白名单表达式、SMA/EMA/动量/RSI/波动率及滞后指标，所有指标全预热后才生成目标，下一开盘由原确定性引擎执行。参数网格只在训练前缀选参，独立样本外和双倍成本复验，零成交或风控失败不能入选。支持桌面「10 策略工坊」和命令行，报告可完整重放。既有正式版报告契约不变。详见[策略工坊与验证边界](docs/STRATEGY_DSL.md)。
+新增白名单表达式、SMA/EMA/动量/RSI/波动率及滞后指标，所有指标全预热后才生成目标，下一开盘由原确定性引擎执行。参数网格只在训练前缀选参，独立样本外和双倍成本复验，零成交或风控失败不能入选。支持桌面「10 策略工坊」和命令行，报告可完整重放。既有正式版报告契约不变。参数平台要求所有紧邻参数同时通过训练及双成本风控，独立样本外配对趋势对照，样本不足不作统计推断。详见[策略工坊与验证边界](docs/STRATEGY_DSL.md)。
