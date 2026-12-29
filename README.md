@@ -13,7 +13,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 [![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 
-[核心能力](#核心能力) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
+[核心能力](#核心能力) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [跨市场研究](#跨市场迁移研究开发中) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
 
 </div>
 
@@ -138,6 +138,26 @@ python -m evoquant verify-market-walkforward runs/market-study.json --profile ru
 生成的四个市场夹具全部为**人工规则差异测试**，不是已核实的交易所费率、交易日历或真实行情。
 实际使用需提供有权使用的本地 CSV 和明确版本化的规则配置；未支持公司行为、期货、杠杆、日内或真实交易。
 [数据契约与适用范围](docs/VALIDATION.md#多市场数据与规则契约)
+
+## 跨市场迁移研究（开发中）
+
+通过同一 UTC 截止时点冻结四类市场的历史，轮流保留一个市场作为未参与迁移选择的目标。
+只在其余三个市场的训练记录中选择候选，目标市场本地校准仅作为单独对照；
+同时重跑固定基准、现金与双倍成本。没有合格候选时不强行推荐，独立目标失效则直接拒绝。
+
+```bash
+python -m evoquant transfer-demo --out runs/transfer-demo
+python -m evoquant verify-transfer runs/transfer-demo/report.json --manifest runs/transfer-demo/study.json
+```
+
+可选 CGK 仅记录复验过的同业训练证据，不吸收目标保留区作为训练结果：
+
+```bash
+python -m evoquant transfer-learn --manifest runs/transfer-demo/study.json --report runs/transfer-demo/report.json --db runs/transfer-learning.sqlite
+```
+
+目前开发验证使用四条不同人工价格路径，不说明真实市场策略有效或统计独立。
+[交易规则来源与待验边界](docs/MARKET_RULE_SOURCES.md)
 
 ## 架构
 

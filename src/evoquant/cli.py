@@ -86,10 +86,88 @@ def main(argv: list[str] | None = None) -> int:
     mv.add_argument("report", type=Path)
     mv.add_argument("--profile", type=Path, required=True)
     mv.add_argument("--csv", type=Path, required=True)
+    transferdemo = actions.add_parser("transfer-demo", help="four distinct synthetic market paths")
+    transferdemo.add_argument("--out", type=Path, required=True)
+    transfer = actions.add_parser("transfer-study", help="peer-only leave-one-market-out research")
+    transfer.add_argument("--manifest", type=Path, required=True)
+    transfer.add_argument("--out", type=Path, required=True)
+    transfercheck = actions.add_parser("verify-transfer")
+    transfercheck.add_argument("report", type=Path)
+    transfercheck.add_argument("--manifest", type=Path, required=True)
+    tl = actions.add_parser("transfer-learn", help="explicit CGK peer-training evidence import")
+    tl.add_argument("--manifest", type=Path, required=True)
+    tl.add_argument("--report", type=Path, required=True)
+    tl.add_argument("--db", type=Path, required=True)
     try:
         args = p.parse_args(argv)
         if args.action == "replay":
             result = replay(args.manifest)
+        elif args.action in {"transfer-demo", "transfer-study", "verify-transfer", "transfer-learn"}:
+            from dataclasses import asdict
+
+            from .report import encoded
+            from .transfer import (
+                learn_transfer_training,
+                load_study,
+                transfer_fixtures,
+                transfer_study,
+                verify_transfer,
+            )
+
+            if args.action == "transfer-demo":
+                args.out.mkdir(parents=True, exist_ok=False)
+                spec = {
+                    "schema": "evoquant.transfer-input/1",
+                    "cutoff": "2020-06-15T00:00:00Z",
+                    "gap": 1,
+                    "test_sessions": 60,
+                    "initial_cash": "1000000",
+                    "markets": {},
+                }
+                for name, (profile, raw) in transfer_fixtures().items():
+                    root = args.out / name
+                    root.mkdir()
+                    (root / "profile.json").write_bytes(encoded(asdict(profile)))
+                    (root / "market.csv").write_bytes(raw)
+                    spec["markets"][name] = {"profile": f"{name}/profile.json", "csv": f"{name}/market.csv"}
+                manifest = args.out / "study.json"
+                manifest.write_bytes(encoded(spec))
+                datasets, options = load_study(manifest)
+                report = transfer_study(datasets, **options)
+                path = args.out / "report.json"
+                path.write_bytes(encoded(report))
+                result = {"status": "SYNTHETIC_SIMULATION", "markets": len(report["folds"]), "report": str(path)}
+            else:
+                datasets, options = load_study(args.manifest)
+                if args.action == "transfer-study":
+                    report = transfer_study(datasets, **options)
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    with args.out.open("xb") as f:
+                        f.write(encoded(report))
+                    result = {"status": "SIMULATED", "markets": len(report["folds"]), "report": str(args.out)}
+                else:
+                    if (
+                        args.report.is_symlink()
+                        or not args.report.is_file()
+                        or args.report.stat().st_size > 64 * 1024 * 1024
+                    ):
+                        raise ValueError("transfer report must be a regular file <=64 MiB")
+                    report = json.loads(args.report.read_bytes())
+                    if not isinstance(report, dict) or (
+                        report.get("cutoff") != options["cutoff"]
+                        or report.get("gap") != options["gap"]
+                        or report.get("test_sessions") != options["test_sessions"]
+                        or report.get("initial_cash_each_quote_currency") != options["initial_cash"]
+                    ):
+                        raise ValueError("transfer report differs from declared inputs or recomputation")
+                    if args.action == "transfer-learn":
+                        if args.db.resolve() in {args.report.resolve(), args.manifest.resolve()}:
+                            raise ValueError("CGK database must not overwrite report or manifest")
+                        result = learn_transfer_training(datasets, report, args.db)
+                    else:
+                        if not verify_transfer(datasets, report):
+                            raise ValueError("transfer report recomputation differs")
+                        result = {"status": "VERIFIED", "markets": len(report["folds"])}
         elif args.action in {"market-demo", "market-backtest", "verify-market"}:
             from dataclasses import asdict, replace
 

@@ -35,6 +35,8 @@ jobs:
       - run: python -m evoquant verify-market runs/markets/CN_A/report.json --profile runs/markets/CN_A/profile.json --csv runs/markets/CN_A/market.csv
       - run: python -m evoquant market-walkforward --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv --out runs/market-rolling.json --initial-cash 1000000
       - run: python -m evoquant verify-market-walkforward runs/market-rolling.json --profile runs/markets/CRYPTO_SPOT/profile.json --csv runs/markets/CRYPTO_SPOT/market.csv
+      - run: python -m evoquant transfer-demo --out runs/transfer-demo
+      - run: python -m evoquant verify-transfer runs/transfer-demo/report.json --manifest runs/transfer-demo/study.json
   cgk:
     runs-on: ubuntu-latest
     steps:
@@ -53,6 +55,9 @@ jobs:
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 1
       - run: python -m evoquant validate --db runs/research.sqlite --demo-fixture --budget-windows 0 --audit-existing
+      - run: python -m evoquant transfer-demo --out runs/transfer-demo
+      - run: python -m evoquant transfer-learn --manifest runs/transfer-demo/study.json --report runs/transfer-demo/report.json --db runs/transfer-learning.sqlite
+      - run: python -m evoquant transfer-learn --manifest runs/transfer-demo/study.json --report runs/transfer-demo/report.json --db runs/transfer-learning.sqlite
   package:
     runs-on: ubuntu-latest
     steps:
