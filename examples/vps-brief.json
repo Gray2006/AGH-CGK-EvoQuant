@@ -1,0 +1,82 @@
+{
+  "as_of": "2025-03-31T08:00:00Z",
+  "events": [
+    {
+      "available": "2025-03-20T09:00:00Z",
+      "axis": "company",
+      "debt_pct": 56,
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-0",
+      "operating_cash_flow": 8600000,
+      "published": "2025-03-20T08:00:00Z",
+      "roe_pct": 12.4,
+      "source": "模拟材料 1",
+      "title": "年度财务摘要"
+    },
+    {
+      "available": "2025-03-21T09:00:00Z",
+      "axis": "news",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-1",
+      "impact": 45,
+      "published": "2025-03-21T08:00:00Z",
+      "source": "模拟材料 2",
+      "title": "新产品进入试用阶段"
+    },
+    {
+      "available": "2025-03-22T09:00:00Z",
+      "axis": "policy",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-2",
+      "impact": -25,
+      "published": "2025-03-22T08:00:00Z",
+      "source": "模拟材料 3",
+      "title": "行业信息披露要求提高"
+    },
+    {
+      "available": "2025-03-23T09:00:00Z",
+      "axis": "geopolitics",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-3",
+      "impact": -54,
+      "published": "2025-03-23T08:00:00Z",
+      "source": "模拟材料 4",
+      "title": "部分供应线路运输时间延长"
+    },
+    {
+      "available": "2025-03-24T09:00:00Z",
+      "axis": "industry",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-4",
+      "impact": 62,
+      "published": "2025-03-24T08:00:00Z",
+      "source": "模拟材料 5",
+      "title": "下游订单回暖"
+    },
+    {
+      "available": "2025-03-25T09:00:00Z",
+      "axis": "macro",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-5",
+      "impact": 28,
+      "published": "2025-03-25T08:00:00Z",
+      "source": "模拟材料 6",
+      "title": "融资成本小幅回落"
+    },
+    {
+      "available": "2025-03-26T09:00:00Z",
+      "axis": "news",
+      "expires": "2025-06-30T00:00:00Z",
+      "id": "sample-6",
+      "impact": -30,
+      "published": "2025-03-26T08:00:00Z",
+      "source": "模拟材料 7",
+      "title": "部分项目交付延期"
+    }
+  ],
+  "market": "CN_A",
+  "name": "远帆智造（虚构）",
+  "schema": "evoquant.vps-brief/1",
+  "source": "人工演示",
+  "symbol": "DEMO"
+}

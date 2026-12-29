@@ -36,6 +36,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 - **CGK 策略演化（可选）**：版本化训练证据、主动挑选未测参数点、预算与断点恢复、候选冻结和独立复验，不让模型直接控制成交与风控。[CGK 接入](#接入-cgk)
 - **实时行情与持久模拟**：可选公开 OKX 现货只读报价、数据健康状态、独立 SQLite 模拟账本及逐日历史对账。[实时行情](docs/LIVE_DATA.md) · [历史模拟](docs/HISTORY_PAPER.md)
 - **可验证策略工坊**：白名单多指标结构自动生成、训练区选参、参数平台稳健性、样本外双成本比较及外部首次结果承诺。[策略研究](docs/STRATEGY_DSL.md)
+- **开发版多维评估** [VPS 只读接口与使用说明](docs/VPS_FEED.md) · 公司财务、新闻、政策、行业、宏观与地缘事件，支持按时间复盘、定时探索与模拟推进。
 - **VPS 多时段参考与复盘**：现货时序分窗、冻结参数和固定基准、合法本地原始页面校验、按订单来源/模块/标的/周归因，未知来源不猜测。[VPS 研究](docs/VPS_REFERENCE.md)
 - **合约离线研究**：线性 USDT 多空、横截面因子、ATR 风险预算、保证金与资金费、费用归因、训练冻结和独立影子账本；可选 CGK 记录训练门禁。[合约研究](docs/DERIVATIVES.md)
 - **多策略、多资产组合**：同币种共享现金、动态权重与再平衡、组合级风控，训练挖掘结果经复验自动组配并锁定样本外。[组合研究](docs/PORTFOLIO.md) · [冻结组合](docs/PORTFOLIO_COMPOSE.md)

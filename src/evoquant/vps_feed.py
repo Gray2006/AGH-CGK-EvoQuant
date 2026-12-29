@@ -1,0 +1,281 @@
+"""Read-only VPS feed and resumable, bounded local processing."""
+
+import argparse
+import hmac
+import json
+import os
+import re
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .briefing import LIMIT, assess, demo
+from .report import digest, encoded
+
+ROUTE = "/v1/brief"
+
+
+def read_file(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("需要普通 JSON 快照文件")
+    with path.open("rb") as f:
+        return f.read(LIMIT + 1)
+
+
+def _token():
+    token = os.environ.get("EVO_VPS_TOKEN", "")
+    if not re.fullmatch(r"[a-zA-Z0-9._~-]{24,256}", token):
+        raise ValueError("请配置 EVO_VPS_TOKEN（24–256 位 URL 安全字符）")
+    return "Bearer " + token
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise ValueError("VPS 接口禁止重定向")
+
+
+def fetch():
+    origin = os.environ.get("EVO_VPS_ORIGIN", "").rstrip("/")
+    dest = urlsplit(origin)
+    if (
+        not dest.hostname
+        or dest.username is not None
+        or dest.path
+        or dest.query
+        or dest.fragment
+        or (dest.scheme != "https" and not (dest.scheme == "http" and dest.hostname == "127.0.0.1"))
+    ):
+        raise ValueError("EVO_VPS_ORIGIN 仅接受 HTTPS 服务地址或本机 127.0.0.1")
+    req = Request(origin + ROUTE, headers={"Authorization": _token(), "Accept": "application/json"})
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=10) as r:
+            if r.status != 200 or r.headers.get_content_type() != "application/json":
+                raise ValueError("VPS 响应无效")
+            return r.read(LIMIT + 1)
+    except OSError as exc:
+        raise ValueError("无法读取 VPS，请核对服务、证书与访问令牌") from exc
+
+
+def server(path, port):
+    auth = _token().encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path != ROUTE:
+                return self.send_error(404)
+            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), auth):
+                return self.send_error(401)
+            try:
+                raw = read_file(path)
+                assess(raw)
+            except (ValueError, OSError, TypeError):
+                return self.send_error(422)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+def _save(path, raw):
+    if path.is_symlink():
+        raise ValueError("禁止重定向快照路径")
+    if not path.exists():
+        with TemporaryDirectory(dir=path.parent) as tmp:
+            stage = Path(tmp) / "snapshot"
+            stage.write_bytes(raw)
+            stage.replace(path)
+    if path.read_bytes() != raw:
+        raise ValueError("缓存内容与摘要冲突")
+
+
+def pack(raw, folder, calendar):
+    """Combine a verified immutable history and a separately timed context."""
+    from .history import verify_calendar, verify_history
+
+    result, _ = assess(raw)
+    if result["has_history"]:
+        raise ValueError("请选择未携带行情的评估快照")
+    manifest = verify_history(folder)
+    checked = verify_calendar(folder, calendar)
+    if (manifest["market"], manifest["instrument"]) != (result["market"], result["symbol"]):
+        raise ValueError("行情与评估标的不一致")
+    if manifest["as_of"] > result["as_of"]:
+        raise ValueError("行情截止时间晚于评估")
+    data = json.loads(raw.decode("utf-8-sig"))
+    prices = (folder / "history.csv").read_bytes()
+    sessions = calendar.read_bytes()
+    if digest(prices) != manifest["history_sha256"] or digest(sessions) != checked["calendar_sha256"]:
+        raise ValueError("打包期间输入发生变化")
+    data["history"] = {
+        "profile": json.loads((folder / "profile.json").read_bytes()),
+        "csv": prices.decode(),
+        "calendar": sessions.decode(),
+        "revision": manifest["source"],
+        "as_of": manifest["as_of"],
+    }
+    packed = encoded(data)
+    assess(packed)
+    return packed
+
+
+def _probe(folder, profile, config, root, count):
+    from .daily_quality import daily_quality
+    from .factor_exploration import exploration_catalog, explore, prepare
+    from .market import parse_market
+
+    # Generated canonical market.csv has one line per day. Reserve the last
+    # 60 sessions plus a one-session gap before any CGK scope is constructed.
+    lines = (folder / "market.csv").read_bytes().splitlines(keepends=True)
+    if len(lines) < 144:
+        raise ValueError("主动研究至少需要 143 个交易日")
+    train = parse_market(b"".join(lines[:-61]), profile)
+    quality = daily_quality(train.snapshot.bars, profile.market)
+    if quality["issues"]:
+        return {"quality": quality, "new_probes": 0, "blocked": True}
+    catalog = exploration_catalog()
+    manifest, _, _ = prepare(train.snapshot, catalog, config, "market_profile", train)
+    db = root / ("explore-" + manifest["scope_sha256"] + ".sqlite")
+    result = explore(train.snapshot, catalog, db, config, source="market_profile", market=train, budget=count)
+    return {
+        "quality": quality,
+        "blocked": False,
+        **{
+            k: result[k]
+            for k in (
+                "new_probes",
+                "remaining_candidates",
+                "next_proposal",
+                "training_receipt_sha256",
+                "holdout_accessed",
+            )
+        },
+    }
+
+
+def process(raw, root, *, sessions=0, budget=0, probes=0):
+    """Neither contextual scores nor news may select a strategy or change an order."""
+    result, bundle = assess(raw)
+    if type(probes) is not int or not 0 <= probes <= 16:
+        raise ValueError("主动研究预算应为 0..16")
+    if type(sessions) != int or not 0 <= sessions <= 256 or type(budget) != int or not 0 <= budget <= 32:
+        raise ValueError("预算超出限制")
+    if root.is_symlink():
+        raise ValueError("禁止重定向工作区")
+    root.mkdir(exist_ok=True, parents=True)
+    _save(root / (result["sha256"] + ".json"), raw)
+    if not sessions and not budget and not probes:
+        return result
+    if not isinstance(bundle, dict) or set(bundle) - {"as_of"} != {"profile", "csv", "calendar", "revision"}:
+        raise ValueError("推进模拟或学习需要完整 history 数据包")
+    if not all(isinstance(bundle[k], str) for k in ("csv", "calendar", "revision")):
+        raise ValueError("行情、日历和修订号必须为文本")
+    from .engine import Config
+    from .history import CSVSource, import_history
+    from .history_paper import prepare_history, run_history
+    from .market import _utc, load_market, load_profile
+
+    history_time = bundle.get("as_of", result["as_of"])
+    if not isinstance(history_time, str) or _utc(history_time) > _utc(result["as_of"]):
+        raise ValueError("行情截止时间晚于评估")
+
+    with TemporaryDirectory(dir=root) as tmp:
+        base = Path(tmp)
+        for key in ("csv", "calendar"):
+            (base / key).write_bytes(bundle[key].encode())
+        (base / "profile").write_bytes(encoded(bundle["profile"]))
+        profile = load_profile(base / "profile")
+        if (profile.market, profile.instrument) != (result["market"], result["symbol"]):
+            raise ValueError("公司与行情标的不匹配")
+        cache = root / "history"
+        if cache.is_symlink():
+            raise ValueError("禁止重定向历史目录")
+        folder = import_history(CSVSource(bundle["revision"], base / "csv"), profile, history_time, cache)
+        config = Config(fee_bps="0", fee_fixed=profile.fixed_fee)
+        args = {"calendar": base / "calendar", "config": config}
+        plan = prepare_history(folder, **args)
+        result["history_id"] = folder.name
+        if budget:
+            from .factor_family import default_catalog
+            from .factor_learning import learn_family_training
+            from .strategy_research import expression_study
+
+            data = load_market(folder / "market.csv", profile)
+            report = expression_study(
+                data.snapshot, default_catalog(), config, source="market_profile", market=data, robust=True, family=True
+            )
+            study = encoded(report)
+            _save(root / ("family-" + digest(study) + ".json"), study)
+            receipt = learn_family_training(data.snapshot, report, root / "training.sqlite", market=data, budget=budget)
+            result["learning"] = {
+                k: receipt[k]
+                for k in ("new_training_receipts", "remaining_budget", "complete", "quality_blocked_folds")
+            }
+            result["learning"]["report_sha256"] = digest(study)
+        if probes:
+            result["exploration"] = _probe(folder, profile, config, root, probes)
+        if sessions:
+            paper = run_history(folder, root / (plan.binding + ".sqlite"), create=True, max_sessions=sessions, **args)
+            result["paper"] = {
+                k: paper[k] for k in ("binding", "completed_sessions", "fills", "last_session", "observed_quality")
+            }
+            result["paper"]["total_sessions"] = len(plan.days)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["serve", "run", "demo", "pack"])
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--folder", type=Path)
+    parser.add_argument("--calendar", type=Path)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--root", type=Path, default=Path("runs/vps-feed"))
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--sessions", type=int, default=0)
+    parser.add_argument("--budget", type=int, default=0)
+    parser.add_argument("--probes", type=int, default=0)
+    parser.add_argument("--cycles", type=int, default=1)
+    parser.add_argument("--interval", type=int, default=60)
+    a = parser.parse_args()
+    if a.command == "demo":
+        print(demo().decode())
+        return
+    if a.command == "pack":
+        if not (a.file and a.folder and a.calendar and a.out):
+            parser.error("--file --folder --calendar --out required")
+        packed = pack(read_file(a.file), a.folder, a.calendar)
+        with a.out.open("xb") as target:
+            target.write(packed)
+        return
+    if a.command == "serve":
+        if not a.file:
+            parser.error("--file required")
+        with server(a.file, a.port) as http:
+            http.serve_forever()
+        return
+    if not 1 <= a.cycles <= 1440 or not 10 <= a.interval <= 86400:
+        parser.error("cycles 1..1440, interval 10..86400 seconds")
+    for n in range(a.cycles):
+        if (a.root / "PAUSE").exists():
+            break
+        raw = read_file(a.file) if a.file else fetch()
+        print(
+            json.dumps(process(raw, a.root, sessions=a.sessions, budget=a.budget, probes=a.probes), ensure_ascii=False),
+            flush=True,
+        )
+        if n + 1 < a.cycles:
+            time.sleep(a.interval)
+
+
+if __name__ == "__main__":
+    main()

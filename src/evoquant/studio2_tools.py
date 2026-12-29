@@ -306,6 +306,19 @@ add(
     advanced=True,
 )
 add(
+    "vps-brief",
+    "多维评估",
+    "vps",
+    "汇总财务、新闻与政策证据。模拟和学习需附带行情，填 0 可关闭。每个冻结行情快照独立建账。",
+    (
+        choice("feed_mode", "数据来源", ("人工演示", "本地快照", "VPS 在线拉取"), "人工演示"),
+        file("brief", "本地快照 JSON", ".json"),
+        integer("sessions", "模拟推进天数", 0, 0, 256),
+        integer("budget", "CGK 新回执上限", 0, 0, 32),
+        integer("probes", "主动探索次数", 0, 0, 16),
+    ),
+)
+add(
     "vps-spot",
     "VPS 多时段现货验证",
     "vps",
@@ -760,6 +773,17 @@ class LocalTools:
         if action == "swap-learn":
             svc.reopen_swap(a["run"])
             return svc.swap_learning(a["run"], self._owned_path("swap-training", a["run"].name), budget=a["budget"])
+        if action == "vps-brief":
+            from .vps_feed import demo, fetch, process, read_file
+
+            mode = a["feed_mode"]
+            if bool(a["brief"]) != (mode == "本地快照"):
+                raise ValueError("请选择本地快照并指定文件，或清空文件后切换来源")
+            raw = read_file(a["brief"]) if a["brief"] else fetch() if mode == "VPS 在线拉取" else demo()
+            result = process(
+                raw, self._owned_path("feed", "cache", ""), sessions=a["sessions"], budget=a["budget"], probes=a["probes"]
+            )
+            return {"report": result, "feed_mode": mode}
         if action == "vps-spot":
             return svc.vps_spot_experiment(w, a["history"], a["plan"], a["receipt"])
         if action == "vps-audit":
@@ -1024,6 +1048,11 @@ def visible_result(value):
     # Surface actual metrics in a concise table; no synthetic outcomes.
     data = value.get("report", value) if isinstance(value, dict) else value
     table = []
+
+    if isinstance(data, dict) and data.get("schema") == "evoquant.assessment/1":
+        brief = {**data, "mode": value.get("feed_mode"),
+                 "axes": [{**a, "items": a["items"][:12]} for a in data["axes"]]}
+        return {"data": brief, "rows": [], "curves": [], "truncated": any(a["count"] > 12 for a in data["axes"])}
 
     def percent(x):
         return None if x is None else format(D(str(x)) * 100, ".2f") + "%"

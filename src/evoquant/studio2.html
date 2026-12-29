@@ -523,6 +523,26 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
   .risk-panel .note{margin-top:12px}
   .foot small{letter-spacing:.5px}
 }
+
+.brief-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 20px;border:1px solid #28504f;background:linear-gradient(112deg,#123034,#12202e 68%);border-radius:12px;margin-bottom:14px}
+.brief-head h2{font-size:21px;margin:0 0 6px}
+.brief-head small,.intel small{color:#a5b7cd;overflow-wrap:anywhere}
+.brief-head b{color:#59e2c6;font-size:21px}
+.intel{display:grid;grid-template-columns: minmax(295px,4fr) minmax(0,6fr);gap:14px}
+.intel>div{background:#0e1723;border:1px solid var(--line);border-radius:10px;padding:17px}
+.intel h2{margin-bottom:14px}
+.intel button.axis{width:100%;display:grid;align-items:center;grid-template-columns:66px 1fr 48px;gap:12px;text-align:left;background:transparent;padding:12px 8px;color:#d9e3f2;border:1px solid transparent;font-size:13px}
+.intel button.axis:hover,.intel button.axis.on{border-color:#315956;background:#152e32}
+.axis b{text-align:right;font-variant-numeric:tabular-nums}
+.axis i{position:relative;background:#273448;border-radius:4px;height:7px}
+.axis i:after{position:absolute;content:"";height:15px;top:-4px;left:50%;width:1px;background:#8b9bb1}
+.axis i span{position:absolute;height:100%;border-radius:4px}
+.intel article{border-top:1px solid var(--line);padding:11px 0;overflow-wrap:anywhere}
+.intel article strong{display:block;font-size:14px;font-weight:550;margin-bottom:5px}
+.intel article b{float:right;margin-left:12px}
+.events{max-height:300px;overflow:auto;padding-right:8px}
+.intel .dim{color:#9eafc5;font-size:12px;line-height:1.75}
+@media(max-width:980px){.intel{grid-template-columns:1fr}}
 </style></head>
 <body>
 <aside>
@@ -567,7 +587,7 @@ const childNav = {
   2:[["paper","模拟账户"],["history-paper","历史模拟"]],
   3:[["simulation","策略回测"],["strategy","策略工坊"],["portfolio","组合研究"],["rolling","样本外验证"],["transfer","跨市场迁移"],["swap","合约研究"]],
   4:[["cgk","CGK 学习"],["batch","VPS 批量研究"]],
-  6:[["history","历史与审计"],["vps","VPS 复盘与归因"]],
+  6:[["history","历史与审计"],["vps","多维评估与 VPS"]],
 };
 let expandedNav=new Set();
 function allExpanded(){return Object.keys(childNav).every(i=>expandedNav.has(Number(i)))}
@@ -703,7 +723,7 @@ function risk(s){
 const toolNames=Object.fromEntries(Object.values(childNav).flat().map(x=>[x[0],x[1]]));toolNames.settings="系统设置与更新";
 function toolbar(s){
   const source=s?'来源 '+esc(s.source)+' · '+esc(s.date)+' · '+esc(s.currency)+' · 已复验模拟':'尚无已复验报告 · 不展示虚构账户余额';
-  return '<div class="row" style="margin-bottom:12px"><small>'+source+'</small><div class="row">'+action("人工演示","demo()",true)+action("复验历史记录","go(6)")+'</div></div>';
+  return '<div class="row" style="margin-bottom:12px"><small>'+source+'</small><div class="row">'+action("多维评估","openBrief()")+action("人工演示","demo()",true)+action("复验历史记录","go(6)")+'</div></div>';
 }
 function showTool(key){
   if(!(key in toolNames))return;
@@ -771,11 +791,38 @@ function spotReview(r){
     esc(w.excess??"未评估")+'</strong><p>'+esc(noWinner?"仅显示对照":w.failed.map(key=>axes[key]||key).join(" · ")||"各项通过")+'</p></article>').join("")+
     '</div><small>'+(r.raw?"已核对原始页面":"仅本地声明")+' · 对照为未限量的理论等权组合 · 仅作研究，不自动采用</small>';
 }
+function openBrief(){currentAction.vps="vps-brief";showTool("vps")}
+function briefView(d,chosen=-1){
+  const tone=n=>n==null||n===0?"#a8b7cc":n>0?"#4adac4":"#f5aa71";
+  const signed=n=>n==null?"—":(n>0?"+":"")+n;
+  const company=d.axes[0].items[0];
+  const events=d.axes.flatMap((a,i)=>chosen<0||i===chosen?a.items.map(t=>({...t,label:a.label})):[])
+    .sort((a,b)=>b.available.localeCompare(a.available));
+  const axes=d.axes.map((a,i)=>{
+    const n=a.score||0;
+    return '<button class="axis '+(chosen===i?'on':'')+'" onclick="pickAxis('+(i===chosen?-1:i)+')"><span>'+esc(a.label)+'</span><i><span style="left:'+(50+Math.min(n,0)/2)+'%;width:'+Math.abs(n)/2+'%;background:'+tone(n)+'"></span></i><b style="color:'+tone(n)+'">'+signed(a.score)+'</b></button>';
+  }).join("");
+  const list=events.map(t=>'<article><b style="color:'+tone(t.score)+'">'+signed(t.score)+'</b><strong>'+esc(t.title)+'</strong><small>'+esc(t.label)+' · '+esc(t.source)+' · '+esc(t.available.slice(0,16).replace("T"," "))+' UTC 可用</small></article>').join("");
+  let meta=d.paper?'模拟进度 '+d.paper.completed_sessions+' / '+d.paper.total_sessions+' 日 · '+d.paper.fills+' 笔成交　':'';
+  if(d.exploration)meta+=d.exploration.blocked?"行情待复核，探索暂停　":"主动探索 +"+d.exploration.new_probes+" · 剩余 "+d.exploration.remaining_candidates+"　";
+  if(d.learning)meta+='CGK 新增 '+d.learning.new_training_receipts+' 条 · 拦截 '+d.learning.quality_blocked_folds+' 窗';
+  return '<div class="brief-head"><div><h2>'+esc(d.name)+'　<small>'+esc(d.symbol)+'</small></h2><small>'+esc(d.mode)+(d.source===d.mode?'':' · '+esc(d.source))+' · 截至 '+esc(d.as_of)+'</small></div><div><small>证据覆盖　</small><b>'+d.coverage+' / 6</b></div></div>'+
+    (meta?'<p class="note">'+esc(meta)+'</p>':'')+
+    '<div class="intel"><div><h2>维度影响　<small>点击筛选证据</small></h2>'+axes+
+    '<div class="dim">负向 ←　0　→ 正向　 ·　— 缺少证据<br>已排除 '+d.excluded+' 条过期、未到可用时间或旧财报</div></div>'+
+    '<div><h2>证据时间线　<small>'+esc(d.axes.filter(a=>a.conflict).map(a=>a.label+"有分歧").join(" · "))+'</small></h2>'+
+    (company&&(chosen<1)?'<p class="dim">ROE '+company.roe_pct+'%　资产负债率 '+company.debt_pct+'%　经营现金流 '+company.operating_cash_flow.toLocaleString("zh-CN")+'</p>':'')+
+    '<div class="events">'+(list||empty("该维度暂无有效证据"))+'</div></div></div>'+
+    '<p class="note">事件影响由来源提供，财务分按固定规则计算。每维最多展示 12 条，不触发下单或选参。</p>'+
+    '<details class="result-json"><summary>快照摘要与评分明细</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
+}
+function pickAxis(i){$("briefPanel").innerHTML=briefView(toolResults["vps-brief"].result.data,i)}
 function actualResult(id){
   const result=toolResults[id];
   if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
+  if(id==="vps-brief")return '<div id="briefPanel">'+briefView(d)+'</div>';
   let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
   if(v.review)h+=spotReview(v.review);
   if(d['对账结论'])h+='<p class="note">'+esc(d['对账结论'])+'</p>';
@@ -801,7 +848,7 @@ function toolPage(){
   }
   b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
   if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
-  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='vps-brief'?'仅选择 VPS 在线拉取时联网':id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
   if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
   return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
 }
@@ -844,13 +891,16 @@ function render(){
   document.body.classList.toggle("nav-all",allExpanded());
   $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
   $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
-  $("asof").textContent=s?.date||"尚无报告";
+  const isBrief=selectedTool==="vps"&&(!currentAction.vps||currentAction.vps==="vps-brief");
+  $("asof").textContent=isBrief?(toolResults["vps-brief"]?.result?.data?.as_of?.slice(0,10)||"待评估"):(s?.date||"尚无报告");
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
+  $("markets").hidden=isBrief;
+  $("markets").style.display=isBrief?"none":"";
   let body="";
   if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
   else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
-  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
-  else if(page===8)body='<section><h2>'+esc(names[page])+' · 工作台</h2><p class="note">除明确公开行情/版本查询外均本地离线；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式拉取 VPS 快照、公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===8)body='<section><h2>'+esc(names[page])+' · 工作台</h2><p class="note">仅在拉取 VPS 快照、公开行情或查询版本时联网；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
   else if(selectedTool)body=groupTabs()+toolPage();
   $("view").innerHTML=body;
 }
