@@ -446,6 +446,26 @@ nav .subnav button:disabled {opacity:.85}
   header .row:last-child {flex-wrap:wrap;justify-content:flex-end}
   .chart-panel,.research-panel {min-height:260px}
 }
+
+/* Expanded mode is deliberately denser than the reference's seven-item menu.
+   Leave the collapsed normal-height design untouched; short displays keep the
+   complete primary hierarchy visible and secondary entries scroll independently. */
+body.nav-all nav small {margin:7px 8px 3px!important;font-size:10px}
+body.nav-all nav .main-nav {padding:6px 7px;margin:2px 0;font-size:12px;gap:8px;line-height:1.2}
+body.nav-all nav .main-nav svg {width:17px;height:17px}
+body.nav-all nav .subnav {margin:0 6px 4px 21px;padding-left:9px}
+body.nav-all nav .subnav button {padding:3px 4px;margin:0;font-size:12px;line-height:1.2}
+@media (max-height:820px) {
+  aside {padding:12px 8px 8px}
+  aside .brand {padding-left:6px;margin-bottom:4px}
+  aside nav small {margin:8px 8px 3px!important;font-size:10px;display:block}
+  aside nav .main-nav {padding:6px 6px;margin:2px 0;font-size:12px;gap:8px;line-height:1.2}
+  aside nav .main-nav svg {width:16px;height:16px}
+  aside .foot {padding:7px 4px 0;line-height:1.35;flex-shrink:0}
+  aside .foot button, aside .foot #nav-toggle {padding:5px 3px;margin:0;font-size:12px;line-height:1.2}
+  aside .foot small {font-size:10px;letter-spacing:1px}
+}
+
 </style></head>
 <body>
 <aside>
@@ -614,6 +634,7 @@ function historyView(){
 function render(){
   const s=S();
   $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
+  document.body.classList.toggle("nav-all",allExpanded());
   $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
   $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
   $("asof").textContent=s?.date||"尚无报告";

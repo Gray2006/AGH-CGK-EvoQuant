@@ -62,6 +62,8 @@ with sync_playwright() as p:
         assert page.locator("nav [data-subtool]").count() == 14
         assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 14
         if width == 1440:
+            dimensions = page.locator("nav").evaluate("(el)=>({content:el.scrollHeight,viewport:el.clientHeight})")
+            assert dimensions["content"] <= dimensions["viewport"] + 1, dimensions
             page.locator("nav").evaluate("(el)=>el.scrollTop=0")
             page.screenshot(path=str(args.out / "studio2-expanded-sidebar.png"), full_page=False)
         page.close()
