@@ -102,6 +102,7 @@ def backtest(workspace: Path, csv: Path | None, profile: Path | None, config: Co
     return {
         "path": out,
         "results": result,
+        "identity": ({k: raw_report["profile"][k] for k in ("market", "instrument", "currency")} if profile else {}),
         "source": (
             "人工规则及行情"
             if profile and data.profile.source_kind == "synthetic"
@@ -121,6 +122,7 @@ def reopen(run: Path) -> dict:
         return {
             "path": run,
             "results": read_json(run / "results.json"),
+            "identity": {},
             "source": "人工演示" if read_json(run / "manifest.json")["source"] == "synthetic" else "用户提供",
             "verified": True,
         }
@@ -129,6 +131,7 @@ def reopen(run: Path) -> dict:
     return {
         "path": run,
         "results": {"trend": report["result"]},
+        "identity": {k: report["profile"][k] for k in ("market", "instrument", "currency")},
         "source": "人工规则及行情" if report["profile"]["source_kind"] == "synthetic" else "声明式市场",
         "verified": True,
     }

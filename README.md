@@ -21,7 +21,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 > **离线研究与模拟，不是投资建议或实盘交易系统。** 所有成交均为模拟，不保证真实市场收益，不接入交易账户或下单。
 
-**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.7.0/EvoQuant-0.7.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.7.0/agh_cgk_evoquant-0.7.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.8.0/EvoQuant-0.8.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.8.0/agh_cgk_evoquant-0.8.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 
 ## 核心能力
 
@@ -41,7 +41,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 - **多策略、多资产组合**：同币种共享现金、动态权重与再平衡、组合级风控，训练挖掘结果经复验自动组配并锁定样本外。[组合研究](docs/PORTFOLIO.md) · [冻结组合](docs/PORTFOLIO_COMPOSE.md)
 - **完整可复现的桌面研究**：净值、回撤、费用、逐笔模拟订单、运行清单与离线复验同屏查看。[桌面工作台](#桌面工作台)
 
-> **正式版验证范围：** [v0.7.0 发行验收与限制](docs/releases/v0.7.0.md)。真实历史文件可经快照复核；示例及策略对照不证明盈利能力。实时只读行情、持久模拟账本、策略工坊、CGK 有界主动探索、多因子结构挖掘、组合研究、独立外部首次结果承诺与线性永续合约离线研究、独立多时段留出与 VPS 本地复盘均已纳入当前版本。
+> **正式版验证范围：** [v0.8.0 发行验收与限制](docs/releases/v0.8.0.md)。真实历史文件可经快照复核；示例及策略对照不证明盈利能力。实时只读行情、持久模拟账本、策略工坊、CGK 有界主动探索、多因子结构挖掘、组合研究、独立外部首次结果承诺与线性永续合约离线研究、独立多时段留出与 VPS 本地复盘均已纳入当前版本。
 
 ## 桌面工作台
 
@@ -52,7 +52,7 @@ python -m pip install -e .
 python -m evoquant.desktop
 ```
 
-Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.7.0/EvoQuant-0.7.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
+Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.8.0/EvoQuant-0.8.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python。[桌面使用说明](docs/DESKTOP.md)。
 
 ## 实时行情及数据健康
 
@@ -68,28 +68,28 @@ Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK
 
 ## 快速开始
 
-Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 的更新按钮位于右上角。详见[版本说明](docs/releases/v0.7.0.md)。
+Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 采用分组侧栏导航，左下角可检查更新；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.8.0.md)。
 
-Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.7.0/agh_cgk_evoquant-0.7.0-py3-none-any.whl)**，进入下载文件所在目录：
+Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.8.0/agh_cgk_evoquant-0.8.0-py3-none-any.whl)**，进入下载文件所在目录：
 
 ```bash
-python -m pip install --no-index ./agh_cgk_evoquant-0.7.0-py3-none-any.whl
+python -m pip install --no-index ./agh_cgk_evoquant-0.8.0-py3-none-any.whl
 python -m evoquant --version
-python -m evoquant demo --offline --out runs/v070-demo
-python -m evoquant replay runs/v070-demo/manifest.json
+python -m evoquant demo --offline --out runs/v080-demo
+python -m evoquant replay runs/v080-demo/manifest.json
 ```
 
-[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.7.0/agh_cgk_evoquant-0.7.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.7.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
+[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.8.0/agh_cgk_evoquant-0.8.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.8.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
 
 也可从固定 Git 标签安装（需 Git 和首次联网安装）：
 
 ```bash
-python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.7.0"
+python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.8.0"
 ```
 
-如需开发测试和完整源码，可执行 `git clone --branch v0.7.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
+如需开发测试和完整源码，可执行 `git clone --branch v0.8.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
 
-打开 `runs/v070-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.7.0 按同一契约复验或续接；旧版数据不改写。
+打开 `runs/v080-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.8.0 按同一契约复验或续接；旧版数据不改写。
 
 导入自有数据：
 
@@ -113,7 +113,7 @@ python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
 这一步是可选增强，需要 Git 与联网获取固定依赖；不是核心离线安装的必要步骤。
 
 ```bash
-python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.7.0"
+python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.8.0"
 python -m evoquant research --db runs/v070-research.sqlite --budget 2
 python -m evoquant research --db runs/v070-research.sqlite --budget 2
 python -m evoquant research --db runs/v070-research.sqlite --budget 0
@@ -214,7 +214,7 @@ flowchart LR
 ## 文档与测试
 
 - [研发策划](docs/PROJECT_PLAN.md)
-- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.7.0.md)
+- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.8.0.md)
 - [验证方式、数据契约与适用范围](docs/VALIDATION.md)
 - [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
 

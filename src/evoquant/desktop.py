@@ -17,9 +17,10 @@ from tkinter import filedialog, ttk
 
 from . import __version__, updates
 from . import desktop_service as svc
+from .dashboard import MARKETS, backtest_snapshot, portfolio_snapshot
+from .desktop_layout import ACCENT, BG, BORDER, MUTED, PANEL, SELECTED, SIDEBAR, TEXT, Dashboard, Navigation, ScrollPage
 from .engine import Config
 
-BG, PANEL, TEXT, MUTED, ACCENT = "#101923", "#192735", "#ecf1f5", "#9eb2c4", "#64d9bd"
 COLORS = {"trend": "#64d9bd", "hold": "#e6b968", "cash": "#93a6b8", "trend_double_slippage": "#a89de7"}
 NAMES = {"trend": "趋势策略", "hold": "目标仓位持有", "cash": "现金基准", "trend_double_slippage": "双倍滑点"}
 FIELDS = {
@@ -68,8 +69,10 @@ class Workbench:
         self.brand_icon = tk.PhotoImage(master=root, file=str(icon_dir / "project-icon.png"))
         self.header_icon = tk.PhotoImage(master=root, file=str(icon_dir / "header-icon.png"))
         root.iconphoto(True, self.brand_icon)
-        root.geometry("1280x820")
-        root.minsize(1000, 690)
+        # Fit the initial window to actual work area; scrolling preserves
+        # access on smaller displays and at system DPI scaling.
+        root.geometry(f"{min(1440, root.winfo_screenwidth() - 24)}x{min(920, root.winfo_screenheight() - 90)}")
+        root.minsize(850, 580)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
@@ -77,44 +80,97 @@ class Workbench:
         style.configure(
             ".", background=BG, foreground=TEXT, fieldbackground=PANEL, bordercolor="#314657", font=("Segoe UI", 10)
         )
-        style.configure("TButton", background=PANEL, padding=(12, 8))
+        style.configure("TButton", background=PANEL, padding=(9, 6), borderwidth=0, relief="flat")
         style.map("TButton", background=[("active", "#284354"), ("disabled", BG)], foreground=[("disabled", MUTED)])
-        style.configure("TEntry", fieldbackground=PANEL, insertcolor=TEXT, padding=6)
+        style.configure("TEntry", fieldbackground=PANEL, insertcolor=TEXT, padding=4, bordercolor=BORDER)
         style.configure("TFrame", background=BG)
         style.configure("Panel.TFrame", background=PANEL)
-        style.configure("Head.TLabel", foreground=TEXT, font=("Segoe UI", 19, "bold"))
+        style.configure("Sidebar.TFrame", background=SIDEBAR)
+        style.configure("Brand.TLabel", background=SIDEBAR, foreground=TEXT, font=("Segoe UI", 15, "bold"))
+        style.configure("NavGroup.TLabel", background=BG, foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Nav.TButton", background=BG, foreground=MUTED, anchor="w", padding=(9, 4))
+        style.configure("NavSelected.TButton", background=SELECTED, foreground=ACCENT, anchor="w", padding=(9, 4))
+        style.map("NavSelected.TButton", background=[("active", SELECTED)], foreground=[("active", ACCENT)])
+        style.configure("Primary.TButton", background=ACCENT, foreground="#101923", font=("Segoe UI", 10, "bold"))
+        style.map("Primary.TButton", background=[("active", "#8cebd6")], foreground=[("active", "#101923")])
+        style.configure("Mini.TButton", padding=(5, 3), font=("Segoe UI", 9))
+        style.configure("Risk.Horizontal.TProgressbar", background=ACCENT, troughcolor=BORDER, borderwidth=0)
+        style.configure("Breach.Horizontal.TProgressbar", background="#f2798b", troughcolor=BORDER, borderwidth=0)
+        style.configure("Head.TLabel", foreground=TEXT, font=("Segoe UI", 17, "bold"))
         style.configure("Muted.TLabel", foreground=MUTED)
-        style.configure("Accent.TLabel", foreground=ACCENT, font=("Segoe UI", 12, "bold"))
-        style.configure("Treeview", fieldbackground=PANEL, background=PANEL, foreground=TEXT, rowheight=27)
-        style.configure("Treeview.Heading", background="#273847", foreground=TEXT, padding=6)
+        style.configure("Accent.TLabel", foreground=ACCENT, font=("Segoe UI", 11, "bold"))
+        style.configure(
+            "Treeview", fieldbackground=PANEL, background=PANEL, foreground=TEXT, rowheight=23, borderwidth=0
+        )
+        style.configure("Treeview.Heading", background="#1c2a3c", foreground=MUTED, padding=4)
         style.map("Treeview", background=[("selected", "#385667")])
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(16, 10), background=PANEL)
-        style.map("TNotebook.Tab", background=[("selected", "#2a4653")], foreground=[("selected", ACCENT)])
-        header = ttk.Frame(root, padding=(22, 16))
+        style.configure("TNotebook.Tab", padding=(10, 5), background=PANEL)
+        style.map("TNotebook.Tab", background=[("selected", SELECTED)], foreground=[("selected", ACCENT)])
+        for axis in ("Vertical", "Horizontal"):
+            style.configure(axis + ".TScrollbar", background=BORDER, troughcolor=BG, bordercolor=BG, arrowsize=11)
+        shell = ttk.Frame(root)
+        shell.pack(fill="both", expand=True)
+        sidebar = ttk.Frame(shell, style="Sidebar.TFrame", width=186)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+        brand = ttk.Frame(sidebar, style="Sidebar.TFrame", padding=(12, 14))
+        brand.pack(fill="x")
+        ttk.Label(brand, image=self.header_icon, style="Brand.TLabel").pack(side="left", padx=(0, 5))
+        ttk.Label(brand, text="EvoQuant", style="Brand.TLabel").pack(side="left")
+        end = ttk.Frame(sidebar, style="Sidebar.TFrame", padding=(10, 7))
+        end.pack(side="bottom", fill="x")
+        ttk.Button(end, text="检查更新", command=self.manual_update, style="Nav.TButton").pack(fill="x")
+        ttk.Label(end, textvariable=self.update_status, wraplength=155, style="Muted.TLabel").pack(anchor="w", pady=4)
+        ttk.Label(end, text="●  本地模拟 · 无实盘通道", style="Muted.TLabel").pack(anchor="w")
+        sidebar_scroll = ScrollPage(sidebar, padding=0)
+        sidebar_scroll.pack(fill="both", expand=True)
+        sidebar_scroll.horizontal.grid_remove()
+        body = ttk.Frame(shell)
+        body.pack(side="right", fill="both", expand=True)
+        header = ttk.Frame(body, padding=(15, 11))
         header.pack(fill="x")
-        ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 8))
-        ttk.Label(header, text="EVOQUANT", style="Head.TLabel").pack(side="left")
-        ttk.Label(header, text="    RESEARCH / VERIFY / EVOLVE", style="Muted.TLabel").pack(side="left", pady=6)
-        ttk.Label(header, text="●  本地模拟 · 无实盘通道", style="Accent.TLabel").pack(side="right")
-        ttk.Button(header, text="检查更新", command=self.manual_update).pack(side="right", padx=12)
-        ttk.Label(header, textvariable=self.update_status, style="Muted.TLabel").pack(side="right")
-        self.tabs = ttk.Notebook(root)
-        self.tabs.pack(fill="both", expand=True, padx=20)
-        self.data_tab = self.page("01  行情与规则")
-        self.sim_tab = self.page("02  回测工作台")
-        self.rolling_tab = self.page("03  样本外验证")
-        self.transfer_tab = self.page("04  跨市场迁移")
-        self.cgk_tab = self.page("05  CGK 学习")
-        self.history_tab = self.page("06  历史与审计")
-        self.paper_tab = self.page("07  模拟账户")
-        self.history_paper_tab = self.page("08  历史模拟")
-        self.live_tab = self.page("09  实时行情")
-        self.strategy_tab = self.page("10  策略工坊")
-        self.portfolio_tab = self.page("11  组合研究")
-        self.swap_tab = self.page("12  合约研究")
-        self.vps_tab = self.page("13  VPS 复盘")
-        self.help_tab = self.page("帮助")
+        self.page_heading = tk.StringVar(value="工作台")
+        ttk.Label(header, textvariable=self.page_heading, style="Head.TLabel").pack(side="left")
+        ttk.Label(header, text="  模拟研究", style="Accent.TLabel").pack(side="left", padx=8)
+        self.market_var = tk.StringVar(value=MARKETS["GENERIC"])
+        market_picker = ttk.Combobox(
+            header, textvariable=self.market_var, values=tuple(MARKETS.values()), width=10, state="readonly"
+        )
+        market_picker.pack(side="right")
+        market_picker.bind("<<ComboboxSelected>>", self.dashboard_market_changed)
+        ttk.Label(header, text="报告市场", style="Muted.TLabel").pack(side="right", padx=6)
+        ttk.Separator(body).pack(fill="x", padx=12)
+        self.tabs = Navigation(body, sidebar_scroll.content, self.page_heading, root)
+        self.tabs.pack(fill="both", expand=True)
+        self.tabs.group("概览")
+        self.dashboard_tab = self.page("工作台", "工作台", dashboard=True)
+        self.data_tab = self.page("01  行情与规则", "行情与规则")
+        self.live_tab = self.page("09  实时行情", "实时行情")
+        self.paper_tab = self.page("07  模拟账户", "模拟账户")
+        self.history_paper_tab = self.page("08  历史模拟", "历史模拟")
+        self.tabs.group("研究")
+        self.sim_tab = self.page("02  回测工作台", "策略回测")
+        self.strategy_tab = self.page("10  策略工坊", "策略工坊")
+        self.portfolio_tab = self.page("11  组合研究", "组合研究")
+        self.rolling_tab = self.page("03  样本外验证", "样本外验证")
+        self.transfer_tab = self.page("04  跨市场迁移", "跨市场迁移")
+        self.cgk_tab = self.page("05  CGK 学习", "CGK 进化")
+        self.swap_tab = self.page("12  合约研究", "合约研究")
+        self.tabs.group("治理")
+        self.vps_tab = self.page("13  VPS 复盘", "VPS 复盘")
+        self.history_tab = self.page("06  历史与审计", "历史与审计")
+        self.help_tab = self.page("系统设置与帮助", "系统设置与帮助")
+        self.dashboard = Dashboard(
+            self.dashboard_tab,
+            lambda market: self.market_var.set(MARKETS[market]),
+            lambda: self.tabs.select(self.sim_tab),
+            self.dashboard_demo,
+            lambda: self.tabs.select(self.history_tab),
+            lambda: self.tabs.select(self.cgk_tab),
+            lambda: self.tabs.select(self.paper_tab),
+            lambda: self.tabs.select(self.portfolio_tab),
+        )
         self.make_data()
         self.make_sim()
         self.make_rolling()
@@ -134,21 +190,27 @@ class Workbench:
             self.update_result = cached
             self.update_status.set(f"上次发现 {cached.latest} · 待复查")
             self.release_button.configure(state="normal")
-        self.tabs.select(self.sim_tab)
-        footer = ttk.Frame(root, padding=(22, 10))
-        footer.pack(fill="x")
-        ttk.Label(footer, textvariable=self.status).pack(side="left")
-        ttk.Label(footer, text=str(workspace), style="Muted.TLabel").pack(side="right")
+        self.tabs.select(self.dashboard_tab)
+        footer = ttk.Frame(body, padding=(15, 6))
+        footer.pack(side="bottom", fill="x", before=self.tabs)
+        ttk.Label(footer, textvariable=self.status, wraplength=680).pack(side="left", fill="x")
         root.after(50, self.poll)
         root.after(80, self.poll_updates)
         root.after(5000, self.live_tick)
         if not offline:
             root.after(500, self.check_automatic_update)
 
-    def page(self, name):
-        frame = ttk.Frame(self.tabs, padding=16)
-        self.tabs.add(frame, text=name)
-        return frame
+    def page(self, name, label, *, dashboard=False):
+        return self.tabs.add_page(name, label, dashboard=dashboard)
+
+    def dashboard_demo(self):
+        # Explicit demo does not modify user input fields or the existing account.
+        self.start("人工演示回测", lambda: svc.backtest(self.workspace, None, None, Config(), 20), self.show_backtest)
+
+    def dashboard_market_changed(self, _event=None):
+        market = next(k for k, v in MARKETS.items() if v == self.market_var.get())
+        self.dashboard.set_market(market)
+        self.tabs.select(self.dashboard_tab)
 
     def button(self, parent, label, action, **pack):
         widget = ttk.Button(parent, text=label, command=action)
@@ -158,7 +220,7 @@ class Workbench:
 
     def title(self, parent, title, detail):
         ttk.Label(parent, text=title, style="Head.TLabel").pack(anchor="w")
-        ttk.Label(parent, text=detail, style="Muted.TLabel", wraplength=950).pack(anchor="w", pady=(5, 14))
+        ttk.Label(parent, text=detail, style="Muted.TLabel", wraplength=710).pack(anchor="w", pady=(5, 12))
 
     def chooser(self, parent, label, var, extension):
         row = ttk.Frame(parent)
@@ -183,9 +245,13 @@ class Workbench:
             tree.heading(column, text=title)
             tree.column(column, width=110, minwidth=70, anchor="center")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        horizontal = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
         return tree
 
     @staticmethod
@@ -315,6 +381,7 @@ class Workbench:
 
     def show_backtest(self, output):
         self.backtest = output
+        self.dashboard.accept(backtest_snapshot(output))
         results = output["results"]
         trend = results["trend"]
         m = trend["metrics"]
@@ -1785,6 +1852,8 @@ class Workbench:
         self.tabs.select(self.portfolio_tab)
         self.refresh_history()
         r = result["report"]
+        if "results" in r:
+            self.dashboard.accept(portfolio_snapshot(result))
         self.portfolio_canvas.delete("all")
         rows = []
         for key, label in (
@@ -1941,7 +2010,7 @@ class Workbench:
             "市场规则必须显式声明价格/数量增量、费用、时段及资金可用约束。实际规则需自行核实。",
             "回测信号于收盘生成，最早下一交易记录开盘执行；风险停止不保证可成交退出。",
             "本地学习记忆支持重复启动；不自动上线、不提供收益承诺、不连接资金账户。",
-            "当前不支持实时行情、日内、复权公司行为、期货、杠杆、实盘订单或投资建议。",
+            "实时行情为只读快照；永续合约为离线研究。无实盘订单、资金连接或投资建议。",
             "工作目录内保存报告、原始快照与可选 SQLite；不会上传数据。",
         ):
             ttk.Label(self.help_tab, text="•  " + line, wraplength=950).pack(anchor="w", pady=9)
@@ -2035,6 +2104,7 @@ class Workbench:
         if self.busy:
             return
         self.busy = True
+        self.dashboard.task(label, "计算中")
         self.status.set(label + " · 正在计算，请稍候…")
         for button in self.buttons:
             button.configure(state="disabled")
@@ -2057,13 +2127,18 @@ class Workbench:
         for button in self.buttons:
             button.configure(state="normal")
         if error is not None:
+            self.dashboard.task(label, "失败", finish=True)
             self.status.set(f"{label}失败：{error}")
         else:
             try:
                 self.status.set(label + " · 已完成")
                 callback(result)
+                self.dashboard.task(label, "完成", finish=True)
             except Exception as exc:  # noqa: BLE001
+                self.dashboard.task(label, "显示失败", finish=True)
                 self.status.set(f"显示结果失败：{exc}")
+        if self.tabs.current:
+            self.root.after_idle(self.tabs.pages[self.tabs.current][0].resize)
         self.root.after(50, self.poll)
 
     def close(self):
@@ -2145,6 +2220,41 @@ def main(argv=None):
                 assert not updates.load_settings(app.update_path).automatic
                 app.check_automatic_update()
                 assert len(checks) == 2
+            # Real native navigation at minimum window size; every old page
+            # remains selectable and every row can be reached by scrolling.
+            root.geometry("1000x650")
+            root.update()
+            assert len(app.tabs.pages) == 15
+            assert app.tabs.select() in app.tabs.pages
+            app.tabs.select(app.dashboard_tab)
+            root.update()
+            assert app.dashboard.metric_values[0].get() == "—"
+            for key, (page, _) in app.tabs.pages.items():
+                app.tabs.buttons[key].invoke()
+                root.update()
+                page.resize()
+                root.update_idletasks()
+                assert app.tabs.select() == key and page.winfo_ismapped()
+                assert page._size[0] >= page.content.winfo_reqwidth()
+                assert page._size[1] >= page.content.winfo_reqheight()
+                page.canvas.yview_moveto(1)
+                root.update_idletasks()
+                assert page.canvas.yview()[1] >= 0.999
+                page.canvas.yview_moveto(0)
+            app.tabs.select(app.dashboard_tab)
+            wait_for(lambda: app.backtest is not None, app.dashboard_demo)
+            snap = app.dashboard.snapshots["GENERIC"]
+            assert app.dashboard.metric_values[0].get() == f"{snap.equity:,.2f}"
+            assert app.dashboard.task_labels[0].get().endswith("完成")
+            app.market_var.set(MARKETS["CN_A"])
+            app.dashboard_market_changed()
+            assert app.dashboard.metric_values[0].get() == "—"
+            app.market_var.set(MARKETS["GENERIC"])
+            app.dashboard_market_changed()
+            assert app.dashboard.metric_values[0].get() == f"{snap.equity:,.2f}"
+            app.dashboard.set_window("1 月")
+            app.dashboard.set_window("全部")
+            app.tabs.select(app.data_tab)
             wait_for(lambda: len(app.data_table.get_children()) == 200, app.preview)
             wait_for(lambda: app.backtest and len(app.metrics_table.get_children()) == 4, app.run_backtest)
             # Real native workbench callbacks exercise expression simulation and training-only grid selection.
@@ -2239,6 +2349,10 @@ def main(argv=None):
             wait_for(lambda: getattr(app, "portfolio_result", None) is not None, app.run_portfolio)
             assert app.portfolio_result["verified"]
             assert app.portfolio_result["report"]["results"]["base"]["ledger_reconciled_sessions"] == 240
+            portfolio_view = app.dashboard.snapshots["PORTFOLIO"]
+            assert app.dashboard.market == "PORTFOLIO"
+            assert app.dashboard.metric_values[0].get() == f"{portfolio_view.equity:,.2f}"
+            assert len(app.dashboard.holdings.get_children()) == len(portfolio_view.rows)
             wait_for(
                 lambda: app.portfolio_result["report"]["schema"] == "evoquant.portfolio-study/1",
                 lambda: app.run_portfolio(study=True),
@@ -2373,19 +2487,29 @@ def main(argv=None):
             assert app.live_result["status"] == "delayed" and not app.live_result["fresh_for_display"]
             assert app.live_provider.get() == "local:gui-fixture" and not app.live_auto.get()
             wait_for(lambda: app.live_result["samples"] == 1, app.live_refresh)
-            app.tabs.select(app.sim_tab)
+            app.tabs.select(app.dashboard_tab)
+            app.market_var.set(MARKETS["PORTFOLIO"])
+            app.dashboard_market_changed()
             root.update()
+            assert app.dashboard.metric_values[0].get() == f"{portfolio_view.equity:,.2f}"
             if args.screenshot:
+                # Capture only the test window; never the wider desktop.
+                import sys
+
                 from PIL import ImageGrab
 
-                # Capture only the test window; never the wider desktop.
-                x, y = root.winfo_rootx(), root.winfo_rooty()
-                ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save(args.screenshot)
+                if sys.platform == "win32":
+                    import ctypes
+
+                    ImageGrab.grab(window=ctypes.windll.user32.GetAncestor(root.winfo_id(), 2)).save(args.screenshot)
+                else:
+                    x, y = root.winfo_rootx(), root.winfo_rooty()
+                    ImageGrab.grab(bbox=(x, y, x + root.winfo_width(), y + root.winfo_height())).save(args.screenshot)
             if args.receipt:
                 args.receipt.write_text(
                     "GUI PASS: preview/backtest/chart/rolling/transfer/replay"
                     + ("/cgk/resume/dedup" if args.with_cgk else "")
-                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit\n",
+                    + "/updates/interactive-chart/paper-journal-replay/history-paper-reconciliation/live-data-health/strategy-expression-replay/parameter-plateau-replay/factor-family-replay/factor-learning-receipts/external-validation-replay/cgk-active-exploration-replay/sealed-candidate-review/portfolio-replay/factor-grammar-mining/composed-first-result/external-commitment-first-result/swap-research-replay/swap-multiwindow/vps-spot-reference/vps-fill-audit/dashboard-native-scroll-market\n",
                     encoding="utf-8",
                 )
             return 0
