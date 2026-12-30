@@ -36,6 +36,20 @@ jobs:
         env:
           EVO_BROWSER_CHANNEL: msedge
         run: python packaging/audit_workbench_visual_check.py --workspace audit-test-workspace --out receipts/audit-browser
+      - name: Actual loopback explicit calendar on phone and desktop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          EVO_BROWSER_CHANNEL: msedge
+        run: python packaging/online_session_visual_check.py --workspace session-test-workspace --out receipts/session-browser
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && always()
+        with:
+          name: session-calendar-browser-proof
+          path: |
+            receipts/session-browser/*.png
+            receipts/session-browser/receipt.json
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows' && always()
         with:

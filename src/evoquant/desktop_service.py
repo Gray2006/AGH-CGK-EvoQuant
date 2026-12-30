@@ -552,6 +552,37 @@ def reopen_external(path: Path) -> dict:
     return {"path": path, "report": read_object(path / "report.json", REPORT_LIMIT), "verified": True}
 
 
+def external_evidence_experiment(workspace: Path, manifest_path: Path, *, evaluate: bool = False) -> dict:
+    from .external_evidence_audit import audit_report, audited_validation_report
+    from .strategy_research import write_report
+
+    out = _freeze_external(workspace, manifest_path, kind="external-audit")
+    report = audited_validation_report(out / "manifest.json") if evaluate else audit_report(out / "manifest.json")
+    write_report(out / "report.json", report)
+    return reopen_external_evidence(out)
+
+
+def reopen_external_evidence(path: Path) -> dict:
+    from .external_evidence_audit import VALIDATION_SCHEMA, verify
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择独立外部证据审计运行目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    if not verify(path / "manifest.json", report):
+        raise ValueError("外部证据审计复算不一致")
+    audit = report["audit"] if report["schema"] == VALIDATION_SCHEMA else report
+    return {
+        "path": path,
+        "verified": True,
+        "审计范围": "检查精确比例路径重用；未证明样本独立性或市场收益",
+        "复用样本对数": len(audit["reused_path_pairs"]),
+        "允许条件统计推断": audit["conditional_inference_allowed"],
+        "结果状态": audit["status"],
+        "report": report,
+    }
+
+
 def explore_family(
     workspace: Path,
     csv: Path | None,

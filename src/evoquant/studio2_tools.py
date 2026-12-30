@@ -20,7 +20,7 @@ from .market_audit_ui import HISTORICAL, SNAPSHOT, STAGES, file_limit
 
 D = Decimal
 RUN_PATTERN = re.compile(
-    r"(?:backtest|rolling|transfer|strategy|external|sealed-review|portfolio|swap-research|"
+    r"(?:backtest|rolling|transfer|strategy|external-audit|external|sealed-review|portfolio|swap-research|"
     r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision|evolution)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
 )
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
@@ -307,6 +307,17 @@ add(
     "strategy",
     "本地外部样本清单；先冻结输入后计算。",
     (file("manifest", "外部清单", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "external-audit",
+    "独立外部证据审计",
+    "strategy",
+    "检测跨样本重复价格路径，保守阻断条件显著性推断；保留全部描述性结果。",
+    (
+        file("manifest", "外部清单", ".json", required=True),
+        choice("mode", "研究范围", ("仅检查", "验证并复算"), "仅检查"),
+    ),
     advanced=True,
 )
 add(
@@ -939,6 +950,8 @@ class LocalTools:
             )
         if action == "external":
             return svc.external_experiment(w, a["manifest"])
+        if action == "external-audit":
+            return svc.external_evidence_experiment(w, a["manifest"], evaluate=a["mode"] == "验证并复算")
         if action == "exploration-review":
             return svc.exploration_review(w, a["run"], a["manifest"])
         if action == "external-commit":
@@ -1093,6 +1106,7 @@ class LocalTools:
                 ("decision-", svc.reopen_decision),
                 ("evolution-", svc.reopen_evolution),
                 ("portfolio-", svc.reopen_portfolio),
+                ("external-audit-", svc.reopen_external_evidence),
                 ("external-", svc.reopen_external),
                 ("explore-", svc.reopen_exploration),
                 ("mining-", svc.reopen_mining),

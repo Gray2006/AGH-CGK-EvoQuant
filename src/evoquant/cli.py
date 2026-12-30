@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
             online.add_argument("--tls-cert", type=Path)
             online.add_argument("--tls-key", type=Path)
             online.add_argument("--enable-sina", action="store_true", help="explicit opt-in public A-share minute data")
+            online.add_argument("--session-calendar", type=Path, help="optional explicit local CN_A calendar JSON")
     for action in ("decision-study", "verify-decision-study", "decision-learn"):
         decision = actions.add_parser(action, help="causal trade/cash/target-duration research, simulated only")
         decision.add_argument("--csv", type=Path)
@@ -384,7 +385,10 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     import uvicorn
 
-                    app = create_app(args.workspace, enable_sina=args.enable_sina)
+                    from .session_clock import SessionClock
+
+                    calendar = SessionClock.from_path(args.session_calendar) if args.session_calendar else None
+                    app = create_app(args.workspace, enable_sina=args.enable_sina, session_calendar=calendar)
                 except ImportError as exc:
                     raise ValueError("install optional .[online] to run the gateway") from exc
                 uvicorn.run(

@@ -18,6 +18,7 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
@@ -29,6 +30,7 @@ from .live_data import QuoteTransportError
 from .market_audit_ui import HISTORICAL, SNAPSHOT, file_limit
 from .online_quotes import classify, fetch_minute, ticker
 from .report import digest, encoded
+from .session_clock import SessionClock
 from .studio2_tools import ACTIONS, LocalTools, visible_result
 
 ID = re.compile(r"[a-f0-9]{32}")
@@ -311,7 +313,12 @@ def _execute_worker(root, request):
 
 
 class Online:
-    def __init__(self, path, *, enable_sina=False, minute_fetch=fetch_minute, clock=now_ms):
+    def __init__(self, path, *, enable_sina=False, minute_fetch=fetch_minute, clock=now_ms, session_calendar=None):
+        if session_calendar is not None and (
+            not isinstance(session_calendar, SessionClock) or session_calendar.market != "CN_A"
+        ):
+            raise ValueError("the A-share quote page requires an explicit CN_A session calendar")
+        self.session_calendar = session_calendar
         local = Path(path).absolute()
         self.root = local.resolve()
         if local != self.root or not self.root.is_dir():
@@ -381,6 +388,7 @@ class Online:
                 "actions": {k: v for k, v in self.tools.specs().items() if k in ONLINE_ACTIONS},
                 "runs": self.tools.runs(),
                 "quote_provider_enabled": self.enable_sina,
+                "session_calendar_configured": self.session_calendar is not None,
                 "desktop_only_actions": sorted(set(ACTIONS) - ONLINE_ACTIONS),
                 "scope": "single-owner research only",
             }
@@ -650,7 +658,7 @@ class Online:
             row = db.execute("SELECT * FROM quotes WHERE symbol=?", (symbol,)).fetchone()
         observed = json.loads(row["payload"]) if row and row["payload"] else None
         current = self.clock()
-        return {
+        result = {
             "symbol": symbol,
             "enabled": self.enable_sina,
             "kind": "minute_snapshot",
@@ -662,13 +670,20 @@ class Online:
             "not_tick_realtime": True,
             "full_market_live": False,
         }
+        if self.session_calendar is not None:
+            as_of = datetime.fromtimestamp(current / 1000, UTC)
+            source = datetime.fromtimestamp(observed["source_time_ms"] / 1000, UTC) if observed else None
+            result["session_clock"] = self.session_calendar.assess(as_of, source)
+        return result
 
 
-def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, clock=now_ms):
+def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, clock=now_ms, session_calendar=None):
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, Response
 
-    service = Online(path, enable_sina=enable_sina, minute_fetch=minute_fetch, clock=clock)
+    service = Online(
+        path, enable_sina=enable_sina, minute_fetch=minute_fetch, clock=clock, session_calendar=session_calendar
+    )
     # FastAPI resolves deferred annotations in module globals.
     globals()["Request"] = Request
     from contextlib import asynccontextmanager
