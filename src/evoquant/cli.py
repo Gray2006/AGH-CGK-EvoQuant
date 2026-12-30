@@ -18,6 +18,13 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evoquant")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     actions = p.add_subparsers(dest="action", required=True)
+    scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
+    scanner.add_argument("--manifest", type=Path, required=True)
+    scanner.add_argument("--roster", type=Path, required=True)
+    scanner.add_argument("--bars", type=Path, required=True)
+    scan_output = scanner.add_mutually_exclusive_group(required=True)
+    scan_output.add_argument("--out", type=Path)
+    scan_output.add_argument("--verify", type=Path)
     for name in ("demo", "backtest"):
         sub = actions.add_parser(name)
         sub.add_argument("--out", type=Path, required=True)
@@ -305,6 +312,11 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action == "market-scan":
+            from .market_scan import run_cli
+
+            run_cli(args)
+            return 0
         if args.action in {"vps-batch-create", "vps-batch-run", "vps-batch-status", "vps-batch-export"}:
             from .vps_batch import batch_status, create_batch, export_result, run_batch
 

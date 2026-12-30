@@ -1,0 +1,278 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import date, timedelta
+
+import pytest
+
+from evoquant import market_scan as s
+from evoquant.cli import main
+from evoquant.report import encoded
+
+
+def raw(fields, rows):
+    f = io.StringIO(newline="")
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(fields)
+    w.writerows(rows)
+    return f.getvalue().encode()
+
+
+def rows(blob):
+    return list(csv.reader(io.StringIO(blob.decode())))[1:]
+
+
+def dates(n):
+    day = date(2024, 1, 2)
+    output = []
+    while len(output) < n:
+        if day.weekday() < 5:
+            output.append(day.isoformat())
+        day += timedelta(days=1)
+    return output
+
+
+def fixture(n=22, count=20, kind="sample", scope="mainboard"):
+    sessions = dates(n)
+    cfg = {"schema": s.SCHEMA, "as_of": sessions[-1] + "T10:00:00Z", "sessions": sessions, "scope": scope,
+           "dataset_kind": kind, "source": "synthetic fixture", "roster_source": "synthetic point-in-time roster"}
+    roster, bars = [], []
+    symbols = [str(600001+i) for i in range(count)]
+    prices = {symbol: 10. for symbol in symbols}
+    for ix,d in enumerate(sessions):
+        for j,sym in enumerate(symbols):
+            sector = f"sector-{j % 4}"
+            # Persistent labelled event groups, varied sector exposure and low/high closes.
+            r = (.10 if j % 4 == 0 else .065 if j % 4 == 1 else -.012 if j % 4 == 2 else .01)
+            if j % 4 != 0:
+                r += ((ix+j) % 3 - 1) * .001
+            prev = prices[sym]
+            hi_limit = round(prev * 1.1, 6)
+            close = min(hi_limit, round(prev * (1+r), 6))
+            op = round(prev, 6)
+            high = min(hi_limit, round(max(op,close)*1.001, 6))
+            low = round(min(op,close)*.999, 6)
+            volume = 100000 + (j % 11)*1000 + (ix % 5)*5000
+            roster.append([d,sym,sector,"normal",d+"T01:00:00Z"])
+            bars.append([d,sym,f"{op:.6f}",f"{high:.6f}",f"{low:.6f}",f"{close:.6f}",str(volume),
+                         f"{volume*close:.2f}",f"{hi_limit:.6f}",d+"T07:30:00Z"])
+            prices[sym] = close
+    return cfg, raw(s.ROSTER,roster), raw(s.BARS,bars)
+
+
+def latest(r, target="limit_touch"):
+    return {f["symbol"]:{**f, **r["features"][f["symbol"]]} for f in r["rankings"][target]}
+
+
+def test_cross_section_and_sector_peer_features_complete():
+    cfg, roster, bars = fixture()
+    report = s.scan(cfg,roster,bars)
+    assert report["coverage_status"] == "sample_or_incomplete_roster"
+    assert report["coverage"][cfg["sessions"][-1]]["feature_ready"] == 20
+    assert all(len(report["rankings"][t]) == 20 for t in s.TARGETS)
+    assert all(v["historical_calibrated_estimate"] is None for v in latest(report).values())
+    assert all(m["status"]=="sample_only_no_calibration" for m in report["models"].values())
+    first=latest(report)["600001"]["factors"]
+    assert first["sector_limit_rate"]==1.0 and first["sector_breadth"]==1.0
+    assert latest(report)["600003"]["factors"]["sector_breadth"]==0.0
+    assert first["sector_relative"]>0
+    assert report["model_tokens"] == 0
+    assert any(latest(report,"limit_touch")[k]["score"] != latest(report,"close_ge5")[k]["score"] for k in latest(report))
+
+
+def test_own_return_excluded_from_sector_peer_factors():
+    cfg, roster, bars = fixture()
+    prior=s.scan(cfg,roster,bars)
+    values=rows(bars)
+    for row in values:
+        if row[:2]==[cfg["sessions"][-1],"600001"]:
+            op=float(row[2]);row[3]=f"{op:.6f}";row[4]=f"{op*.99:.6f}";row[5]=f"{op*.99:.6f}"
+    changed=s.scan(cfg,roster,raw(s.BARS,values))
+    a,b=latest(prior)["600001"]["factors"],latest(changed)["600001"]["factors"]
+    for k in ("sector_return","sector_breadth","sector_limit_rate","sector_relative","market_breadth"):
+        assert a[k] == b[k]
+    assert a["stock_relative"] != b["stock_relative"]
+
+
+def test_late_price_payload_does_not_change_signals_and_missing_coverage_blocks():
+    cfg, roster, bars=fixture(count=40)
+    values=rows(bars)
+    for r in values:
+        if r[:2]==[cfg["sessions"][-1],"600001"]:
+            r[-1]=cfg["sessions"][-1]+"T11:00:00Z"
+    first=s.scan(cfg,roster,raw(s.BARS,values))
+    for r in values:
+        if r[:2]==[cfg["sessions"][-1],"600001"]:
+            r[2:9]=["UNAVAILABLE"]*7
+    second=s.scan(cfg,roster,raw(s.BARS,values))
+    assert first["rankings"]==second["rankings"]
+    assert first["price_sha256"]!=second["price_sha256"]
+    assert "600001" not in latest(first)
+    last=cfg["sessions"][-1]
+    values=[r for r in values if not (r[0]==last and r[1] in {"600002","600003"})]
+    report=s.scan(cfg,roster,raw(s.BARS,values))
+    assert report["coverage"][last]["coverage"]==.925
+    assert not latest(report)
+
+
+def test_missing_prior_session_resets_history():
+    cfg, roster,bars=fixture(count=40)
+    values=[r for r in rows(bars) if r[:2]!=[cfg["sessions"][-3],"600001"]]
+    report=s.scan(cfg,roster,raw(s.BARS,values))
+    assert "600001" not in latest(report)
+    assert "600002" in latest(report)
+
+
+def test_filter_mainboard_st_suspended_and_no_small_sector():
+    cfg, roster,bars=fixture(count=40)
+    r=rows(roster);b=rows(bars)
+    mapping={"600001":"300001","600002":"688001","600003":"920001"}
+    for x in r:
+        x[1]=mapping.get(x[1],x[1])
+        if x[1]=="600005":
+            x[3]="st"
+        if x[1]=="600006":
+            x[3]="suspended"
+        if x[1]=="600007":
+            x[2]="alone"
+    for x in b:
+        x[1]=mapping.get(x[1],x[1])
+    out=s.scan(cfg,raw(s.ROSTER,r),raw(s.BARS,b))
+    assert not ({"300001","688001","920001","600005","600006","600007"} & latest(out).keys())
+    cfg["scope"]="all"
+    out=s.scan(cfg,raw(s.ROSTER,r),raw(s.BARS,b))
+    assert {"300001","688001","920001"}<=latest(out).keys()
+    assert "600005" not in latest(out)
+
+
+def test_distinct_label_targets_use_next_session_declared_limit():
+    a=s.Bar(10,10,10,10,1,1,11)
+    b=s.Bar(10,11,9,10.4,1,1,11)
+    assert s._labels("X",{"X":a},{"X":b})=={"limit_touch": 1,"limit_close": 0,"intraday_ge5": 1,"close_ge5": 0}
+    c=s.Bar(10,11,9,10.5,1,1,None)
+    assert s._labels("X",{"X":a},{"X":c})=={"limit_touch": None,"limit_close": None,"intraday_ge5": 1,"close_ge5": 1}
+
+
+def test_training_has_disjoint_date_blocks_and_synthetic_never_exposes_probability():
+    cfg,r,b=fixture(n=70,count=24,kind="synthetic")
+    out=s.scan(cfg,r,b)
+    for m in out["models"].values():
+        blocks=m["feature_dates"]
+        assert blocks[0][-1]<blocks[1][0]<blocks[2][0]
+        sessions=cfg["sessions"]
+        assert sessions.index(blocks[1][0])-sessions.index(blocks[0][-1])>=2
+        assert sessions.index(blocks[2][0])-sessions.index(blocks[1][-1])>=2
+        assert m["status"] in ("validated_on_declared_history","holdout_gate_failed")
+        assert m["observed_dates"][0]>=18
+        assert all(x>25 for x in m["sample_counts"])
+        assert "holdout" in m
+    assert all(v["historical_calibrated_estimate"] is None for t in s.TARGETS for v in out["rankings"][t])
+
+
+def test_small_declared_full_panel_cannot_be_marketwide_or_calibrated():
+    cfg,r,b=fixture(n=55,kind="declared_full")
+    out=s.scan(cfg,r,b)
+    assert out["coverage_status"]=="sample_or_incomplete_roster"
+    assert all(m["status"]!="validated_on_declared_history" for m in out["models"].values())
+
+
+@pytest.mark.parametrize("mutate",["duplicate","outside","known_late","future","close_early","ohlc","upper"])
+def test_input_invalid_cases_reject(mutate):
+    cfg,r,b=fixture()
+    rr,bb=rows(r),rows(b)
+    if mutate=="duplicate":
+        bb.append(bb[0])
+    elif mutate=="outside":
+        bb[0][1]="600099"
+    elif mutate=="known_late":
+        rr[0][-1]=rr[0][0]+"T11:00:00Z"
+    elif mutate=="future":
+        cfg["as_of"]=cfg["sessions"][-1]+"T06:00:00Z"
+    elif mutate=="close_early":
+        bb[0][-1]=bb[0][0]+"T06:00:00Z"
+    elif mutate=="ohlc":
+        bb[0][4]="999"
+    elif mutate=="upper":
+        bb[0][-2]="1"
+    with pytest.raises(ValueError):
+        s.scan(cfg,raw(s.ROSTER,rr),raw(s.BARS,bb))
+
+
+def test_tied_percentiles_are_not_symbol_order():
+    assert s._percentiles([1.,1.,1.])==[.5,.5,.5]
+    assert s._percentiles([3.,1.,1.,2.])==[1.,1/6,1/6,2/3]
+
+
+def test_cli_actual_main_entry_and_exact_replay(tmp_path, capsys):
+    cfg,r,b=fixture()
+    manifest,roster,bars,out=[tmp_path/f for f in ("manifest.json","roster.csv","bars.csv","report.json")]
+    manifest.write_bytes(encoded(cfg)); roster.write_bytes(r); bars.write_bytes(b)
+    args=["market-scan","--manifest",str(manifest),"--roster",str(roster),"--bars",str(bars)]
+    assert main(args+["--out",str(out)])==0
+    assert json.loads(out.read_bytes())["schema"]==s.REPORT
+    assert main(args+["--verify",str(out)])==0
+    assert "VERIFIED" in capsys.readouterr().out
+    assert main(args+["--out",str(out)])!=0
+    out.write_bytes(b"{}")
+    assert main(args+["--verify",str(out)])!=0
+
+
+def test_row_permutation_preserves_scores_and_sector_evidence():
+    cfg,r,b=fixture()
+    a=s.scan(cfg,r,b)
+    z=s.scan(cfg,raw(s.ROSTER,list(reversed(rows(r)))),raw(s.BARS,list(reversed(rows(b)))))
+    assert a["rankings"]==z["rankings"] and a["sectors"]==z["sectors"]
+    assert a["price_sha256"]!=z["price_sha256"]
+
+
+def test_holdout_labels_cannot_retrain_or_recalibrate_model():
+    cfg,r,b=fixture(n=70,count=24,kind="synthetic")
+    sessions,roster,data,late=s._load(cfg,r,b)
+    feats,coverage,_=s._market_features(cfg,sessions,roster,data,late)
+    old,_=s._training(cfg,sessions,feats,coverage,data,"close_ge5")
+    # Change exclusively untouched holdout outcomes, retaining the already frozen features.
+    idx=sessions.index(old["feature_dates"][2][0])
+    for day in sessions[idx+1:]:
+        data[day]={sym:s.Bar(x.opening,x.high,x.low,x.opening,x.volume,x.amount,x.upper)
+                   for sym,x in data[day].items()}
+    # Preserve both classes in holdout so metrics can still be evaluated.
+    for day in sessions[idx+1:]:
+        for sym,x in list(data[day].items())[::4]:
+            data[day][sym]=s.Bar(x.opening,x.high,x.low,x.opening*1.1,x.volume,x.amount,x.upper)
+    new,_=s._training(cfg,sessions,feats,coverage,data,"close_ge5")
+    assert old["weights"]==new["weights"]
+    assert old["calibration_rates"]==new["calibration_rates"]
+    assert old["holdout"]!=new["holdout"]
+
+
+def test_calibration_rejects_high_row_count_from_one_day():
+    feat=s.Feature("600001","sector",tuple(.5 for _ in s.FEATURES),tuple(.5 for _ in s.FEATURES))
+    w=[0.]*(len(s.FEATURES)+1)
+    rates,counts,days=s._calibrate(w,[("2024-01-02",feat,j%2) for j in range(100)])
+    assert counts[2]==100 and days[2]==1 and rates[2] is None
+
+
+def test_studio_action_uses_same_actual_scanner_and_local_file_scope(tmp_path):
+    from evoquant.studio2 import Studio2
+    from evoquant.studio2_tools import ACTIONS
+
+    cfg,r,b=fixture()
+    paths={k:tmp_path/f for k,f in (("scan_manifest","config.json"),("scan_roster","roster.csv"),("scan_bars","bars.csv"))}
+    for path,blob in zip(paths.values(),(encoded(cfg),r,b),strict=True):
+        path.write_bytes(blob)
+    w=Studio2(tmp_path/"work")
+    assert ACTIONS["market-scan"].tool=="strategy"
+    assert not w.run_action("market-scan",{k:str(v) for k,v in paths.items()})["ok"]
+    choices={k:w._tools._register_selection("market-scan",k,v)["token"] for k,v in paths.items()}
+    result=w.run_action("market-scan",choices)
+    assert result["ok"], result
+    assert result["result"]["data"]["ranked_count"]==20
+    assert not result["result"]["data"]["verified"]
+    assert len(result["result"]["rows"])==20
+    path=tmp_path/"work"/"studio2-managed"/result["result"]["data"]["path"]
+    assert json.loads(path.read_bytes())==s.scan(cfg,r,b)
+    token=w._tools._register_selection("market-scan","scan_report",path)["token"]
+    checked=w.run_action("market-scan",{**choices,"scan_report":token})
+    assert checked["ok"] and checked["result"]["data"]["verified"]
