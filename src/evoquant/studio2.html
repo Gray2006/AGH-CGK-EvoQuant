@@ -938,6 +938,11 @@ function actualResult(id){
   if(id==="managed")return managedView(d);
   if(id==="vps-brief")return '<div id="briefPanel">'+briefView(d)+'</div>';
   let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  if(id==="learn-seconds"){
+    h+='<div class="brief-head"><div><h2>'+esc(d.decision)+'</h2><small>已完成 '+rows.length+' / 12 · 本轮新增 '+d.new_trials+' · 仅离线研究</small></div></div>';
+    if(d.selected)h+='<p>压力 '+d.selected.pressure+'% · 持有 '+(d.selected.holding?d.selected.holding+' 秒':'动态')+' · 留出检验 '+esc(d.holdout_gate)+'</p>';
+    if(d.control)h+='<p class="note">留出净损益（基础 / 双费） · 入选方案 '+(d.holdout?d.holdout.map(x=>money(x.net)).join(" / "):"空仓 0 / 0")+' · 固定对照 '+d.control.map(x=>money(x.net)).join(" / ")+'</p>';
+  }
   if(v.review)h+=spotReview(v.review);
   if(d['对账结论'])h+='<p class="note">'+esc(d['对账结论'])+'</p>';
   if(d['训练诊断结论'])h+='<p class="note">'+esc(d['训练诊断结论'])+'；本次回执 '+esc(d.new_gate_receipts)+' · 剩余预算 '+esc(d.remaining_budget)+' · 模型调用 '+esc(d.model_calls)+'</p>';

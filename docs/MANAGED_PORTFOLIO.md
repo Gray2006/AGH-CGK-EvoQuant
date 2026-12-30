@@ -61,3 +61,5 @@ python -m evoquant.vps_feed run --file bundle.json --evolve --probes 3
 模拟本金 10000，单次买入最高 10%。买卖一档数量差除以总和大于 0.5 且价差不超过 5 基点时发出买入意向。执行延迟后才按首个可用对手价和一档数量模拟成交，计入单边费用。持有期按当前盘口失衡调整，超过 0.25 为 30 秒，非负为 10 秒，负值为 3 秒。低于 −0.4、买一较买入价下跌 0.5% 或权益跌到初始的 99% 时提前退出。超过 3 秒无报价撤销待执行意向，余仓在恢复后尝试退出。结束不虚构平仓。账单保存在 studio2-managed/seconds-*.json。未模拟队列、冲击、交易所撮合、真实账户或网络连接。
 
 [LOBSTER 苹果样本镜像](https://github.com/sohaibelkarmi/High-Frequency-Trading-Simulator/tree/HEAD/data/lobster/LOBSTER_SampleFile_AAPL_2012-06-21_10) 提供 2012-06-21 的 message 和 orderbook 文件。运行 `python examples/seconds_aapl.py MESSAGE.csv ORDERBOOK.csv runs/aapl-seconds` 核对指纹，逐行配对，每秒取首次更新。400391 个快照得到 21031 条报价，231 次间隔超过 3 秒。1000 毫秒延迟，1 基点费用成交 694 笔，期末 9899.90 美元。10 基点成交 148 笔，期末 9898.85 美元。两者均触发停机并退出。单日、单市场的盘口采样仅可用于模拟执行检验。
+
+[CGK 秒级择时与空仓实验、断点续跑及历史验证](research/seconds-cgk/README.md)

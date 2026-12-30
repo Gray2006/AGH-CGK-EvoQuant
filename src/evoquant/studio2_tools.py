@@ -107,6 +107,17 @@ def add(key, title, tool, detail, fields=(), *, advanced=False):
     ACTIONS[key] = Action(title, tool, detail, tuple(fields), advanced)
 
 
+add(
+    "learn-seconds", "CGK 秒级择时与空仓", "cgk",
+    "只学习训练段。隔离 35 秒，比较三档入场压力、四种持有规则和双倍费用。预算为本轮新增组合数。",
+    (file("quotes", "秒级回放同格式 CSV", ".csv", required=True),
+     integer("train_rows", "训练报价行数", 14000, 100, 249900),
+     integer("budget", "本轮预算（0 复查）", 4, 0, 12),
+     integer("latency_ms", "模拟延迟（毫秒）", 1000, 1, 5000),
+     integer("taker_bps", "单边手续费（基点）", 1, 1, 50)),
+    advanced=True,
+)
+
 add("seconds", "秒级盘口回放 · 现货", "strategy",
     "只读 BTC-USDT、ETH-USDT 或 AAPL.XNAS 毫秒一档报价。初始 10000 计价币，单次最多 10%，回撤至初始资金的 99% 停机。",
     (file("quotes","单品种一档报价 CSV",".csv",required=True),
@@ -685,6 +696,15 @@ class LocalTools:
         w = self.workspace
         csv, profile = a.get("csv"), a.get("profile")
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
+        if action == "learn-seconds":
+            from .seconds_learning import learn
+            from .report import encoded
+
+            report = learn(a.pop("quotes").read_bytes(), self._owned_path("learning","seconds"), **a)
+            target = self._owned_path("seconds-study", uuid4().hex, ".json")
+            with target.open("xb") as stream:
+                stream.write(encoded(report))
+            return {"path": target, "report": report}
         if action == "seconds":
             from .seconds import replay
             from .report import encoded
@@ -1128,6 +1148,13 @@ def visible_result(value):
     data = value.get("report", value) if isinstance(value, dict) else value
     table = []
 
+    if isinstance(data, dict) and data.get("schema") == "evoquant.seconds-learning/1":
+        rows = []
+        for trial in data["trials"]:
+            rows.append({"入场压力": f'{trial["pressure"]}%', "持有": f'{trial["holding"]} 秒' if trial["holding"] else "动态",
+                         "训练净损益": trial["base"]["net"], "双费净损益": trial["stress"]["net"],
+                         "成交": trial["base"]["fills"], "结果": trial["gate"]})
+        return {"data": {**data, "path": value["path"].name}, "rows": rows, "curves": [], "truncated": False}
     if isinstance(data, dict) and data.get("schema") == "evoquant.seconds/1":
         rows = [{"信号时间 ms":f["signal_ms"],"成交时间 ms":f["fill_ms"],"方向":f["side"],
                  "价格":f["price"],"数量":f["quantity"],"持有毫秒":f["held_ms"],"原因":f["reason"]}

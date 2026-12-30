@@ -1,0 +1,286 @@
+{
+  "automatic_deployment": false,
+  "cgk_version": "1.2.0",
+  "complete": true,
+  "control": [
+    {
+      "fills": 842,
+      "net": "-100.000729",
+      "open_position": false,
+      "stopped": true
+    },
+    {
+      "fills": 542,
+      "net": "-100.051276",
+      "open_position": false,
+      "stopped": true
+    }
+  ],
+  "decision": "空仓",
+  "effects": [
+    {
+      "axis": "holding",
+      "control": 0,
+      "gains": 0,
+      "losses": 0,
+      "missing": 0,
+      "ties": 3,
+      "treatment": 3
+    },
+    {
+      "axis": "holding",
+      "control": 0,
+      "gains": 0,
+      "losses": 0,
+      "missing": 0,
+      "ties": 3,
+      "treatment": 10
+    },
+    {
+      "axis": "holding",
+      "control": 0,
+      "gains": 0,
+      "losses": 0,
+      "missing": 0,
+      "ties": 3,
+      "treatment": 30
+    },
+    {
+      "axis": "pressure",
+      "control": 50,
+      "gains": 0,
+      "losses": 0,
+      "missing": 0,
+      "ties": 4,
+      "treatment": 65
+    },
+    {
+      "axis": "pressure",
+      "control": 50,
+      "gains": 0,
+      "losses": 0,
+      "missing": 0,
+      "ties": 4,
+      "treatment": 80
+    }
+  ],
+  "latency_ms": 1000,
+  "model_calls": 0,
+  "new_trials": 12,
+  "schema": "evoquant.seconds-learning/1",
+  "selected": null,
+  "source_sha256": "5d3a0d3d11e184bbd1c5410d76df7303634269a29882507f729c10a0b772fa98",
+  "symbol": "AAPL.XNAS",
+  "taker_bps": 1,
+  "test_first_ms": 1340301099433,
+  "test_rows": 7004,
+  "train_last_ms": 1340301064204,
+  "train_rows": 14000,
+  "train_sha256": "b3d0d5e76f5ad32b359829fc6f27d8d112afb74e336cc19891bd4c4489f27053",
+  "trials": [
+    {
+      "base": {
+        "fills": 694,
+        "net": "-100.098105",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 0,
+      "pressure": 50,
+      "stress": {
+        "fills": 490,
+        "net": "-100.292166",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 688,
+        "net": "-100.034306",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 0,
+      "pressure": 65,
+      "stress": {
+        "fills": 494,
+        "net": "-100.173678",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 692,
+        "net": "-100.050248",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 0,
+      "pressure": 80,
+      "stress": {
+        "fills": 492,
+        "net": "-100.170576",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 682,
+        "net": "-100.075335",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 3,
+      "pressure": 50,
+      "stress": {
+        "fills": 482,
+        "net": "-99.986224",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 698,
+        "net": "-99.993251",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 10,
+      "pressure": 50,
+      "stress": {
+        "fills": 492,
+        "net": "-100.346762",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 690,
+        "net": "-100.161879",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 30,
+      "pressure": 50,
+      "stress": {
+        "fills": 494,
+        "net": "-100.272302",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 690,
+        "net": "-100.009436",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 3,
+      "pressure": 65,
+      "stress": {
+        "fills": 482,
+        "net": "-100.050742",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 702,
+        "net": "-100.081455",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 3,
+      "pressure": 80,
+      "stress": {
+        "fills": 500,
+        "net": "-100.157668",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 692,
+        "net": "-100.019843",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 10,
+      "pressure": 65,
+      "stress": {
+        "fills": 496,
+        "net": "-100.187470",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 690,
+        "net": "-100.244151",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 10,
+      "pressure": 80,
+      "stress": {
+        "fills": 494,
+        "net": "-100.025812",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 688,
+        "net": "-100.008930",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 30,
+      "pressure": 65,
+      "stress": {
+        "fills": 500,
+        "net": "-100.403892",
+        "open_position": false,
+        "stopped": true
+      }
+    },
+    {
+      "base": {
+        "fills": 692,
+        "net": "-100.177498",
+        "open_position": false,
+        "stopped": true
+      },
+      "gate": "风险停机",
+      "holding": 30,
+      "pressure": 80,
+      "stress": {
+        "fills": 492,
+        "net": "-100.006444",
+        "open_position": false,
+        "stopped": true
+      }
+    }
+  ]
+}

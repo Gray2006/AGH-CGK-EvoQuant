@@ -11,7 +11,15 @@ from .report import digest
 FIELDS = ["timestamp_ms", "symbol", "bid", "ask", "bid_size", "ask_size"]
 
 
-def replay(raw: bytes, latency_ms=1000, taker_bps=10):
+def replay(raw: bytes, latency_ms=1000, taker_bps=10, *, pressure=50, holding=0):
+    if (
+        type(pressure) is not int
+        or pressure not in (50, 65, 80)
+        or type(holding) is not int
+        or holding not in (0, 3, 10, 30)
+    ):
+        raise ValueError("invalid pressure or holding rule")
+    threshold = D(pressure) / 100
     if (
         type(latency_ms) is not int
         or not 1 <= latency_ms <= 5000
@@ -92,6 +100,8 @@ def replay(raw: bytes, latency_ms=1000, taker_bps=10):
         imbalance = (bsize - asize) / (bsize + asize)
         if qty:
             limit = 30000 if imbalance > D("0.25") else 10000 if imbalance >= 0 else 3000
+            if holding:
+                limit = holding * 1000
             reason = (
                 "risk_stop"
                 if halted
@@ -107,7 +117,7 @@ def replay(raw: bytes, latency_ms=1000, taker_bps=10):
             )
             if reason:
                 pending = (t, "sell", reason, qty)
-        elif not halted and imbalance > D("0.5") and ask / bid <= D("1.0005"):
+        elif not halted and imbalance > threshold and ask / bid <= D("1.0005"):
             pending = (t, "buy", "bid_pressure", cash * D("0.1") / (ask * (1 + rate)))
     if len(seconds) < 3 or not any(s % 60 for s in seconds) or gaps == i - 1:
         raise ValueError("缺少连续秒级报价，拒绝分钟数据")
@@ -115,6 +125,8 @@ def replay(raw: bytes, latency_ms=1000, taker_bps=10):
         "schema": "evoquant.seconds/1",
         "sha256": digest(raw),
         "symbol": symbol,
+        "pressure": pressure,
+        "holding": holding,
         "currency": "USD" if symbol == "AAPL.XNAS" else "USDT",
         "latency_ms": latency_ms,
         "taker_bps": taker_bps,
