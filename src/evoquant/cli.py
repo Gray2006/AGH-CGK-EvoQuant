@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     from .ashare_execution_model import configure_parser as configure_ashare_execution
 
     configure_ashare_execution(actions.add_parser("ashare-execution-model", help="conditional fill and net return research"))
+    from .market_batch_import import configure_parser as configure_market_batch
+
+    configure_market_batch(actions.add_parser("market-batch-import", help="local permission-declared historical batch audit and new archive creation"))
     from .net_return_policy import configure_parser as configure_net_return
 
     configure_net_return(
@@ -498,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "ashare-execution-model":
             from .ashare_execution_model import run_cli
+            run_cli(args)
+            return 0
+        if args.action == "market-batch-import":
+            from .market_batch_import import run_cli
             run_cli(args)
             return 0
         if args.action == "net-return-policy":

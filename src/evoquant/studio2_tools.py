@@ -191,6 +191,21 @@ add(
     advanced=True,
 )
 add(
+    "market-batch-audit",
+    "历史行情批量导入前审计",
+    "data",
+    "检查本地数据授权声明、逐日文件哈希、历史交易日、缺失日期与可用覆盖；不填补、不训练。",
+    (file("batch_manifest","本地批量历史行情清单 JSON",".json",required=True),),
+)
+add(
+    "market-batch-import",
+    "批量导入历史行情归档",
+    "data",
+    "由已声明的本地授权数据创建新的不可变SQLite归档；缺日拒绝，不覆盖旧档案。",
+    (file("batch_manifest","本地批量历史行情清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -1052,6 +1067,19 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action in ("market-batch-audit","market-batch-import"):
+            from .market_batch_import import audit_batch, import_new
+            from .strategy_research import write_report
+
+            archive = None
+            if action == "market-batch-import":
+                archive = self._owned_path(action,uuid4().hex,".sqlite3")
+                report = import_new(a["batch_manifest"],archive)
+            else:
+                report = audit_batch(a["batch_manifest"])
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"archive_path":archive.name if archive else None,"verified":False,"report":report}
         if action == "ashare-execution-model":
             from . import market_rank_audit as ra
             from . import market_scan as ms
@@ -1702,6 +1730,16 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") in ("evoquant.market-batch-audit/1","evoquant.market-batch-import/1"):
+            audit = data["audit"] if data["schema"]=="evoquant.market-batch-import/1" else data
+            for r in audit["daily_coverage"]:
+                table.append({"日期":r["session"],"缺整日数据":r.get("missing_capture",False),
+                              "声明应有":r.get("expected"),"实际观察":r.get("observed"),
+                              "缺失或迟到":r.get("missing_or_late")})
+            for r in audit["nonoverlapping_window_plan"]:
+                table.append({"窗口起点":r["start"],"窗口终点":r["end"],"交易日数":len(r["sessions"]),
+                              "档案完整":r["complete_capture"],"每日覆盖阈值":r["daily_coverage_threshold_met"],
+                              "可研究长度":r["scan_length_eligible"]})
         if data.get("schema") == "evoquant.ashare-execution-model/1":
             for key,rank in data["latest_shadow_rankings"].items():
                 for i,c in enumerate(rank["selected"],1):
