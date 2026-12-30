@@ -28,11 +28,27 @@ class Exchange:
             return []
         if path == "account/trade-fee":
             return [{"taker": "-0.001", "takerU": "-0.0005"}]
+        if path == "public/funding-rate":
+            return [
+                {
+                    "instId": inst,
+                    "ts": self.now,
+                    "fundingTime": self.now + 3600000,
+                    "fundingRate": getattr(self, "funding", "0"),
+                }
+            ]
         if path == "account/balance":
             return [
                 {
                     "totalEq": getattr(self, "equity", "200"),
-                    "details": [{"ccy": "USDT", "availBal": "200"}, {"ccy": "BTC", "cashBal": self.qty}],
+                    "details": [
+                        {
+                            "ccy": "USDT",
+                            "availBal": getattr(self, "available", "200"),
+                            "eq": getattr(self, "equity", "200"),
+                        },
+                        {"ccy": "BTC", "cashBal": self.qty},
+                    ],
                 }
             ]
         if path == "account/positions":
@@ -336,4 +352,72 @@ def test_spot_base_fee_is_converted_once(tmp_path):
         info = s.snapshot()
         assert info["fees"] == {"BTC": "0.0002"}
         assert D(info["fee_spent"]) == D(".02") and info["qty"] == "0.1998"
+    s.db.close()
+
+
+@pytest.mark.parametrize(
+    ("cash", "level", "amount", "rule"),
+    [("40", None, 0, "突破确认"), ("65", 1, 10, "突破确认"), ("110", 2, 20, "动量确认"), ("160", 3, 30, "均线趋势")],
+)
+def test_free_cash_tiers(tmp_path, cash, level, amount, rule):
+    api = Exchange()
+    api.available = cash
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3)
+    s.cycle()
+    assert s.info["entry_strategy"] == rule and D(s.info["reserved"]) == 40
+    assert D(s.info["entry_limit"]) == amount
+    if level:
+        assert int(api.lever) == level and D(api.orders[0]["sz"]) == amount
+        assert s.state["allocation"]["entry_strategy"] == rule
+    else:
+        assert not api.orders and not hasattr(api, "lever")
+    s.db.close()
+
+
+@pytest.mark.parametrize(("exchange", "funding"), [(Exchange, ".003"), (ShortExchange, "-.003")])
+def test_net_filter_before_leverage_and_exit_unaffected(tmp_path, exchange, funding):
+    api = exchange()
+    api.funding = funding
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "20", "100", 3, shorts=True)
+    s.cycle()
+    assert s.info["entry_block"] == "净动量不足" and not hasattr(api, "lever")
+    assert s.state["used"] == "0"
+    api.funding = str(-D(funding))
+    s.cycle()
+    assert D(s.info["funding_bps"]) == 0 and len(api.orders) == 1
+    api.available = "0"
+    api.funding = "invalid"
+    api.price = "103" if exchange == ShortExchange else "97"
+    s.cycle()
+    assert api.orders[-1]["reduceOnly"]
+    s.db.close()
+
+
+def test_equity_cap_and_config_binding(tmp_path):
+    api = Exchange()
+    path = tmp_path / "db"
+    s = Strategy(api, path, "BTC-USDT", "20", "100", allocation_pct="4", slippage_bps="15")
+    s.cycle()
+    assert D(s.info["entry_limit"]) == 8 and D(s.info["cost_bps"]) == 50 and not api.orders
+    s.db.close()
+    s = Strategy(api, path, "BTC-USDT", "20", "100")
+    with pytest.raises(ValueError, match="配置"):
+        s.snapshot()
+    s.db.close()
+
+
+@pytest.mark.parametrize("cash", ["65", "110"])
+def test_tighter_entry_confirmation(tmp_path, cash):
+    class Pullback(Exchange):
+        def call(self, path, params=None, *, body=None):
+            data = super().call(path, params, body=body)
+            if path == "market/candles":
+                data[1][4] = "1001"
+            return data
+
+    api = Pullback()
+    api.available = cash
+    s = Strategy(api, tmp_path / "db", "BTC-USDT", "30", "100")
+    s.cycle()
+    assert s.info["entry_block"].startswith("等待") and not api.orders
     s.db.close()

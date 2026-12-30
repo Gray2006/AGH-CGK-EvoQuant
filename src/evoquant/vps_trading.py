@@ -183,6 +183,10 @@ def main():
     parser.add_argument("--instrument", choices=INSTRUMENTS, required=True)
     parser.add_argument("--amount", required=True)
     parser.add_argument("--budget", required=True)
+    parser.add_argument("--reserve-pct", default="20", help="预留 USDT 权益百分比")
+    parser.add_argument("--allocation-pct", default="25", help="单笔占 USDT 权益上限百分比")
+    parser.add_argument("--slippage-bps", default="2", help="单边滑点基点")
+    parser.add_argument("--min-net-bps", default="5", help="扣费后动量门槛基点")
     parser.add_argument("--fee-budget", help="累计手续费开仓阈值 (USDT)")
     parser.add_argument("--shorts", action="store_true")
     parser.add_argument("--native-stop", action="store_true")
@@ -201,6 +205,10 @@ def main():
         shorts=args.shorts,
         native_stop=args.native_stop,
         fee_budget=args.fee_budget,
+        reserve_pct=args.reserve_pct,
+        allocation_pct=args.allocation_pct,
+        slippage_bps=args.slippage_bps,
+        min_net_bps=args.min_net_bps,
     )
     token = os.environ["EVO_CONTROL_" + args.mode.upper() + "_TOKEN"]
     with server(Controller(strategy, args.enable_orders), token, args.port) as http:

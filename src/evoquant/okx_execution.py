@@ -70,17 +70,31 @@ def trend(candles, now):
     long = prices[-1] > fast > slow and vol < D("0.025")
     level = 3 if vol < D(".004") else 2 if vol < D(".01") else 1
     short = prices[-1] < fast < slow and vol < D("0.025")
-    return bars[-1][0], long, short, level
+    return bars[-1][0], long, short, level, prices
 
 
 def signal(candles, now, max_leverage):
-    bar, long, _, level = trend(candles, now)
+    bar, long, _, level, _ = trend(candles, now)
     return bar, long, min(level, max_leverage) if long else 1
 
 
 class Strategy:
     def __init__(
-        self, api, db_path, instrument, amount, budget, leverage=1, *, shorts=False, native_stop=False, fee_budget=None
+        self,
+        api,
+        db_path,
+        instrument,
+        amount,
+        budget,
+        leverage=1,
+        *,
+        shorts=False,
+        native_stop=False,
+        fee_budget=None,
+        reserve_pct="20",
+        allocation_pct="25",
+        slippage_bps="2",
+        min_net_bps="5",
     ):
         check(instrument in INSTRUMENTS and type(leverage) is int and 1 <= leverage <= 3, "品种或杠杆不支持")
         self.api, self.inst, self.amount, self.budget = api, instrument, D(amount), D(budget)
@@ -91,6 +105,17 @@ class Strategy:
         self.shorts, self.native_stop = shorts, native_stop
         self.fee_budget = D(fee_budget) if fee_budget is not None else None
         check(self.fee_budget is None or (self.fee_budget.is_finite() and self.fee_budget > 0), "手续费预算无效")
+        self.reserve, self.allocation, self.slip, self.hurdle = map(
+            D, (reserve_pct, allocation_pct, slippage_bps, min_net_bps)
+        )
+        check(
+            all(x.is_finite() for x in (self.reserve, self.allocation, self.slip, self.hurdle))
+            and 0 <= self.reserve <= 100
+            and 0 < self.allocation <= 100
+            and 0 <= self.slip <= 10000
+            and 0 <= self.hurdle <= 10000,
+            "资金比例或成本参数无效",
+        )
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.execute("PRAGMA locking_mode=EXCLUSIVE")
         self.db.execute("BEGIN EXCLUSIVE")
@@ -110,6 +135,13 @@ class Strategy:
             "amount": str(self.amount),
             "budget": str(self.budget),
             "max_leverage": self.leverage,
+            "capital": dict(
+                zip(
+                    ("reserve_pct", "allocation_pct", "slippage_bps", "min_net_bps"),
+                    map(str, (self.reserve, self.allocation, self.slip, self.hurdle)),
+                    strict=True,
+                )
+            ),
             **({"fee_budget": str(self.fee_budget)} if self.fee_budget else {}),
             **({"shorts": True} if shorts else {}),
             **({"native_stop": True} if native_stop else {}),
@@ -170,6 +202,14 @@ class Strategy:
             "需要无提现权限的单向账户",
         )
         binding = {**self.profile, "uid": uid}
+        if "binding" in s and "capital" not in s["binding"]:
+            legacy = {k: v for k, v in binding.items() if k != "capital"}
+            check(
+                s["binding"] == legacy and (self.reserve, self.allocation, self.slip, self.hurdle) == (20, 25, 2, 5),
+                "旧账本必须使用默认资金配置",
+            )
+            s["binding"] = binding
+            self.save("capital_defaults")
         if "binding" not in s:
             s["binding"] = binding
             self.save("bound")
@@ -217,6 +257,7 @@ class Strategy:
             "uid_tail": uid[-4:],
             "actual_leverage": actual_leverage,
             "available": str(usdt),
+            "usdt_equity": details["USDT"]["eq"],
             "qty": str(qty),
             "used": s["used"],
             "last_order": s.get("last_order"),
@@ -245,12 +286,29 @@ class Strategy:
         lot = D(spec["lotSz"])
         check(unit > 0 and lot > 0 and D(spec["minSz"]) > 0, "交易单位无效")
         bars = call("market/candles", {**params, "bar": "1H", "limit": "24"})
-        bar, long, short, band = trend(bars, int(time.time() * 1000))
+        bar, long, short, band, prices = trend(bars, int(time.time() * 1000))
         direction = 1 if long else -1 if short and self.shorts else 0
         dd = D(info["drawdown"])
         cap = 1 if dd >= D(".05") else 2 if dd >= D(".03") else 3
-        level = min(band, cap, self.leverage) if direction else 1
-        amount = (self.amount * min(band, cap) / 3).quantize(D(".00000001"), rounding=ROUND_DOWN).normalize()
+        equity = D(info["usdt_equity"])
+        available = D(info["available"])
+        check(equity.is_finite() and available.is_finite(), "资金数据无效")
+        reserve = max(D(0), equity) * self.reserve / 100
+        free = max(D(0), min(equity, available) - reserve)
+        tier = 1 if free < 2 * self.amount else 2 if free < 4 * self.amount else 3
+        level = min(band, cap, tier, self.leverage) if direction else 1
+        limit = min(
+            self.amount * min(band, cap, tier) / 3,
+            free / D("1.02"),
+            max(D(0), equity) * self.allocation / 100,
+            self.budget - D(s["used"]),
+        )
+        amount = max(D(0), limit).quantize(D(".00000001"), rounding=ROUND_DOWN).normalize()
+        info.update(
+            reserved=format(reserve, "f"),
+            deployable=format(free, "f"),
+            entry_strategy={1: "突破确认", 2: "动量确认", 3: "均线趋势"}[tier],
+        )
         info.update(
             signal={1: "long", -1: "short", 0: "cash"}[direction],
             target_leverage=level,
@@ -260,6 +318,15 @@ class Strategy:
         if not qty:
             check(not s["locked"], "已触发止损锁定")
             if not direction or bar <= s["bar"]:
+                return
+            if not amount:
+                info["entry_block"] = "可调资金或预算不足"
+                return
+            if tier == 1 and (prices[-1] <= max(prices[-11:-1]) if long else prices[-1] >= min(prices[-11:-1])):
+                info["entry_block"] = "等待突破前十小时收盘区间"
+                return
+            if tier == 2 and any(direction * (a - b) <= 0 for a, b in zip(prices[-3:], prices[-4:-1], strict=True)):
+                info["entry_block"] = "等待连续三小时同向"
                 return
             check(not info["unknown_fee"], "手续费币种待核对")
             query = (
@@ -277,18 +344,23 @@ class Strategy:
                 return
             if self.native_stop:
                 check(not call("trade/orders-algo-pending", {"ordType": "conditional"}), "存在未清理止损")
-            check(
-                D(s["used"]) + amount <= self.budget and D(info["available"]) >= amount * D("1.01") + estimated,
-                "超出预算或余额不足",
-            )
+            if amount * D("1.01") + estimated > free:
+                info["entry_block"] = "费用将占用预留资金"
+                return
+            funding = D(0)
             if self.swap:
-                lev = {**params, "mgnMode": "isolated"}
-                call("account/set-leverage", body={**lev, "lever": str(level)})
-                actual = call("account/leverage-info", lev)[0]
+                data = call("public/funding-rate", params)[0]
+                now = int(time.time() * 1000)
+                rate_paid = D(data["fundingRate"])
                 check(
-                    actual["instId"] == self.inst and actual["mgnMode"] == "isolated" and D(actual["lever"]) == level,
-                    "杠杆未确认",
+                    data["instId"] == self.inst
+                    and 0 <= now - int(data["ts"]) <= 60000
+                    and int(data["fundingTime"]) > now
+                    and rate_paid.is_finite()
+                    and abs(rate_paid) < 1,
+                    "资金费率无效或过期",
                 )
+                funding = max(D(0), direction * rate_paid)
         quote = call("market/ticker", params)[0]
         check(quote["instId"] == self.inst and 0 <= int(time.time() * 1000) - int(quote["ts"]) <= 5000, "报价过期")
         bid, ask = D(quote["bidPx"]), D(quote["askPx"])
@@ -330,10 +402,44 @@ class Strategy:
                     info["native_verified"] = True
                 return
         else:
-            check(ask / bid <= D("1.002"), "价差过大")
+            spread = ask / bid - 1
+            gross = direction * (prices[-1] / prices[-5] - 1) * 10000
+            cost = (estimated / amount + funding + spread) * 10000 + 2 * self.slip
+            net = gross - cost
+            info.update(gross_bps=str(gross), cost_bps=str(cost), net_bps=str(net), funding_bps=str(funding * 10000))
+            if spread > D(".002") or net <= self.hurdle:
+                info["entry_block"] = "价差过大" if spread > D(".002") else "净动量不足"
+                return
         size = abs(qty) if qty else amount / (unit * price)
         size = (size / lot).to_integral_value(rounding=ROUND_DOWN) * lot
+        if not qty and size < D(spec["minSz"]):
+            info["entry_block"] = "不足最小交易量"
+            return
         check(size >= D(spec["minSz"]), "不足最小交易量")
+        if not qty:
+            if self.swap:
+                lev = {**params, "mgnMode": "isolated"}
+                call("account/set-leverage", body={**lev, "lever": str(level)})
+                actual = call("account/leverage-info", lev)[0]
+                check(
+                    actual["instId"] == self.inst and actual["mgnMode"] == "isolated" and D(actual["lever"]) == level,
+                    "杠杆未确认",
+                )
+                check(0 <= int(time.time() * 1000) - int(quote["ts"]) <= 5000, "杠杆确认后报价过期")
+            s["allocation"] = {
+                key: info[key]
+                for key in (
+                    "entry_strategy",
+                    "reserved",
+                    "deployable",
+                    "entry_limit",
+                    "target_leverage",
+                    "gross_bps",
+                    "cost_bps",
+                    "net_bps",
+                    "funding_bps",
+                )
+            }
         side = "buy" if buy else "sell"
         order = {
             **params,
