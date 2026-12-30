@@ -169,6 +169,11 @@ add(
     (file("csv", "训练行情 CSV（留空＝人工数据）", ".csv"), integer("budget", "本轮预算", 4, 0, 32)),
 )
 add(
+    "cn-daily","A 股盘前 / 盘后出票与盘中预警","strategy",
+    "按北京时间自动识别交易阶段。读取本地授权行情目录，仅供研究，不发单。",
+    (Field("folder","日历与每日行情目录","folder",required=True),integer("count","候选上限",6,1,20)),
+)
+add(
     "market-scan",
     "A股全市场 / 板块选股",
     "strategy",
@@ -521,6 +526,7 @@ class LocalTools:
 
     def __init__(self, workspace: Path):
         self.workspace = workspace.resolve()
+        self._daily_cache = {}
         self._selected = OrderedDict()
         self._guard = threading.Lock()
 
@@ -625,7 +631,10 @@ class LocalTools:
                 if p.is_symlink() or p.resolve() != p.absolute():
                     raise ValueError("已选择输入路径发生转移")
                 st = p.stat()
-                if (st.st_size, st.st_mtime_ns, st.st_ino) != selection[3:]:
+                if action=="cn-daily" and f.kind=="folder":
+                    if not p.is_dir() or st.st_ino!=selection[5]:
+                        raise ValueError("行情目录已替换")
+                elif (st.st_size, st.st_mtime_ns, st.st_ino) != selection[3:]:
                     raise ValueError("已选择输入发生变化；请重新选择")
                 parsed[f.key] = p
             elif f.kind == "run":
@@ -724,6 +733,10 @@ class LocalTools:
             return {"path":target,"report":report}
         if action == "preview":
             return svc.preview(csv, profile)
+        if action=="cn-daily":
+            from .cn_daily import run
+
+            return run(a["folder"],count=a["count"],cache=self._daily_cache)
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded

@@ -93,6 +93,12 @@ def simulate(markets, initial, max_names, profile, single_pct="20", reserve_pct=
             net = prices[-1] / prices[-5] - 1 - (p.buy_fee_bps + p.sell_fee_bps + 4) / 10000
             if strength >= 2 and net > 0 and risk < D(".05"):
                 ranked.append((net * strength / (risk + D(".005")), k, risk))
+        weak = False
+        if first.profile.market == "CN_A" and i >= 2 and len(data) >= 4:
+            returns = [x.snapshot.bars[i - 1].close / x.snapshot.bars[i - 2].close - 1 for x in data.values()]
+            weak = sum(r > 0 for r in returns) * 100 < 35 * len(returns) or sum(returns) <= D("-.02") * len(returns)
+            if weak:
+                ranked.clear()
         active = profile
         if active == "adaptive":
             active = (
@@ -194,6 +200,7 @@ def simulate(markets, initial, max_names, profile, single_pct="20", reserve_pct=
                 "slots": sum(q > 0 for q in targets.values()),
                 "single": str(budget),
                 "tier": active,
+                "weak_basket": weak,
                 "drawdown": str(drawdown),
             }
         )

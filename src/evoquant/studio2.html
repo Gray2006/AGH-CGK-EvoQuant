@@ -940,9 +940,18 @@ function actualResult(id){
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
   if(id==="seconds")return '<div class="brief-head"><div><h2>'+esc(d.symbol)+' · 秒级模拟</h2><small>标记权益 '+money(d.marked_equity)+' '+esc(d.currency)+' · 手续费 '+money(d.fees)+' · 未平数量 '+esc(d.position)+'</small></div><b>'+(d.risk_stop?"停机":d.fill_count+" 笔成交")+'</b></div><p class="note">报价断档 '+d.gaps+' 次 · 待执行 '+esc(d.pending||"无")+' · 模拟账单 '+esc(d.text_report)+'</p>'+secondsTable(rows);
+  if(id==="cn-daily"){
+    const rows=d.candidates||[],alerts=d.alerts||[];
+    return '<h3>'+esc(d.session)+' · '+esc(d.phase)+' · '+rows.length+' 只候选</h3>'+
+      (d.coverage?'<p class="note">'+(d.full_declared?'声明全市场':'样本 / 限定范围')+' · 数据日 '+esc(d.basis)+' · 覆盖 '+d.coverage.observed+'/'+d.coverage.expected+' · 上涨占比 '+percent(d.breadth)+'</p>':'')+
+      '<p>'+esc(d.reason||'')+'</p>'+
+      alerts.map(a=>'<p class="down">⚠ '+esc(a.symbol)+' · '+esc(a.reason)+' '+esc(a.price??'')+'</p>').join('')+
+      rows.map(x=>'<p><b>'+esc(x.symbol)+'</b>　'+esc(x.sector)+'　评分 '+x.score+'　收盘 '+x.close+'　5 日 '+percent(x.momentum5)+'　量比 '+x.volume_ratio+'</p>').join('')+
+      '<small>评分不是概率 · '+esc(d.checked||'')+'</small>';
+  }
   if(id==="market-basket"){
     const x=d.last;
-    return '<p class="note">'+esc(d.market)+' · '+esc(x.date)+(d.synthetic?' · 人工样本模拟 · ':' · 离线模拟 · ')+esc(d.currency)+'</p><p>权益 '+money(x.equity)+'　可用资金 '+money(x.available)+'　累计费用 '+money(d.fees)+'</p><p>实际持仓 '+x.count+' / 目标 '+x.slots+'　单标的预算 '+money(x.single)+'　累计成交 '+d.fill_count+'</p><p>'+Object.entries(d.positions).map(([k,q])=>esc(k)+' × '+esc(q)).join('　')+'</p>'+d.fills.slice().reverse().map(f=>'<p class="note">'+esc(f.date)+'　'+esc(f.symbol)+'　'+esc(f.side)+' '+esc(f.quantity)+' × '+money(f.price)+'　金额 '+money(f.value)+'　费用 '+money(f.fee)+'</p>').join('');
+    return '<p class="note">'+esc(d.market)+' · '+esc(x.date)+(d.synthetic?' · 人工样本模拟 · ':' · 离线模拟 · ')+esc(d.currency)+(x.weak_basket?' · 组合弱势，目标空仓':'')+'</p><p>权益 '+money(x.equity)+'　可用资金 '+money(x.available)+'　累计费用 '+money(d.fees)+'</p><p>实际持仓 '+x.count+' / 目标 '+x.slots+'　单标的预算 '+money(x.single)+'　累计成交 '+d.fill_count+'</p><p>'+Object.entries(d.positions).map(([k,q])=>esc(k)+' × '+esc(q)).join('　')+'</p>'+d.fills.slice().reverse().map(f=>'<p class="note">'+esc(f.date)+'　'+esc(f.symbol)+'　'+esc(f.side)+' '+esc(f.quantity)+' × '+money(f.price)+'　金额 '+money(f.value)+'　费用 '+money(f.fee)+'</p>').join('');
   }
   if(id==="managed")return managedView(d);
   if(id==="vps-brief")return '<div id="briefPanel">'+briefView(d)+'</div>';
@@ -1048,6 +1057,7 @@ function toolPanel(tool){
   b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
   if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
   b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='vps-brief'?'仅选择 VPS 在线拉取时联网':id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  if(id==="cn-daily")b+='<button data-id="cn-daily" onclick="dailyAuto=!dailyAuto;render();if(dailyAuto)runTool(this.dataset.id)">'+(dailyAuto?'停止刷新':'每 15 秒刷新当前页面')+'</button>';
   if(id==="managed")b=tierGuide(formDraft(id).tier)+b;
   if(id==="vps-brief")b+='<p class="note">挖掘模式需设置探索次数。每轮额外评估 48 个因子组合，仅训练，不自动部署。</p>';
   if(id==="vps-brief"&&formDraft(id).feed_mode==="VPS 在线拉取"){
@@ -1071,6 +1081,12 @@ function setQuoteAuto(enabled){
   if(enabled&&!confirm("启用当前行情页面的公开 OKX 定时只读刷新？不连接账户、不交易、不用于学习；离开该页面即不请求。"))enabled=false;
   autoQuote=enabled;render();
 }
+let dailyAuto=false;
+setInterval(()=>{
+  if(!dailyAuto||busy||document.visibilityState!=="visible")return;
+  if(page!==3||!document.querySelector('button[data-action="cn-daily"]')){dailyAuto=false;return}
+  runTool("cn-daily",true);
+},15000);
 function quoteTick(){
   if(!autoQuote||busy||page!==1||currentAction.live!=="quote-poll"||document.visibilityState!=="visible")return;
   const d=formDraft("quote-poll");
@@ -1090,7 +1106,7 @@ async function runTool(id,automated=false){
   try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
     if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}
       else if(!automated)message("本地操作完成")}
-    else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
+    else {if(automated){if(id==="cn-daily")dailyAuto=false;else autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
   }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
   finally{busy=false;await loadCatalog();await refresh(true);}
 }

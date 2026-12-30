@@ -276,3 +276,86 @@ def test_studio_action_uses_same_actual_scanner_and_local_file_scope(tmp_path):
     token=w._tools._register_selection("market-scan","scan_report",path)["token"]
     checked=w.run_action("market-scan",{**choices,"scan_report":token})
     assert checked["ok"] and checked["result"]["data"]["verified"]
+
+
+def daily_fixture(root):
+    from datetime import datetime
+
+    config, roster, bars = fixture()
+    day = dates(23)[-1]
+    (root / "calendar.json").write_bytes(encoded(dates(23)))
+    folder = root / config["sessions"][-1]
+    folder.mkdir()
+    (root / day).mkdir()
+    (folder / "manifest.json").write_bytes(encoded(config))
+    (folder / "roster.csv").write_bytes(roster)
+    (folder / "bars.csv").write_bytes(bars)
+    return folder, day, datetime.fromisoformat(day + "T09:00:00+08:00")
+
+
+def test_daily_session_isolation_and_alerts(tmp_path):
+    from unittest.mock import patch
+
+    from evoquant.cn_daily import run
+    from evoquant.studio2 import Studio2
+
+    folder, day, now = daily_fixture(tmp_path)
+    pre = run(tmp_path, now)
+    assert pre["candidates"] and pre["basis"] == folder.name and pre["phase"] == "盘前"
+    assert not pre["full_declared"]
+    assert run(tmp_path, now.replace(hour=12))["phase"] == "休市"
+    with pytest.raises(ValueError):
+        run(tmp_path, now.replace(hour=16))
+    packet = {
+        "holdings": ["600003", "600004"],
+        "quotes": {
+            "600003": {"at": day + "T02:00:00Z", "last": "9.6", "high": "10", "prev_close": "10"},
+            "600004": {"at": day + "T02:00:01Z", "last": "15", "high": "15", "prev_close": "10"},
+        },
+    }
+    (tmp_path / day / "quotes.json").write_bytes(encoded(packet))
+    live = run(tmp_path, now.replace(hour=10))
+    assert live["candidates"] == pre["candidates"]
+    assert len([a for a in live["alerts"] if a["symbol"] == "600003"]) == 2
+    assert [a["reason"] for a in live["alerts"] if a["symbol"] == "600004"] == ["行情过期或时间异常"]
+    b = Studio2(tmp_path / "work")
+    token = b._tools._register_selection("cn-daily", "folder", tmp_path)["token"]
+    with patch("evoquant.cn_daily.datetime") as clock:
+        clock.now.return_value = now.replace(hour=10)
+        clock.fromisoformat.side_effect = type(now).fromisoformat
+        out = b.run_action("cn-daily", {"folder": token})
+    assert out["ok"], out
+    assert out["result"]["data"]["phase"] == "盘中"
+
+
+def test_daily_weak_market_holdings_and_cutoff(tmp_path):
+    from evoquant.cn_daily import run
+
+    folder, day, now = daily_fixture(tmp_path)
+    r = run(tmp_path, now)
+    symbol = r["candidates"][0]["symbol"]
+    (tmp_path / day / "holdings.json").write_bytes(encoded({"at": day + "T00:00:00Z", "symbols": [symbol]}))
+    assert all(x["symbol"] != symbol for x in run(tmp_path, now)["candidates"])
+    post = now.replace(hour=18) - timedelta(days=(now.date() - date.fromisoformat(folder.name)).days)
+    assert run(tmp_path, post)["phase"] == "盘后"
+    with pytest.raises(ValueError, match="尚未发布"):
+        run(tmp_path, post.replace(hour=16))
+    path = folder / "bars.csv"
+    records = rows(path.read_bytes())
+    for row in records:
+        if row[0] == folder.name:
+            row[4] = row[5] = str(round(float(row[2]) * 0.95, 6))
+    path.write_bytes(raw(s.BARS, records))
+    assert "弱市" in run(tmp_path, now)["reason"]
+
+
+def test_daily_missing_feed_and_dedup(tmp_path, capsys):
+    from evoquant.cn_daily import run, save
+
+    _, day, now = daily_fixture(tmp_path)
+    live = run(tmp_path, now.replace(hour=10))
+    assert "不可用" in live["alerts"][0]["reason"]
+    save(live, tmp_path)
+    save(live, tmp_path)
+    assert capsys.readouterr().out.count("预警") == 1
+    assert (tmp_path / (day + "-盘中.json")).exists()

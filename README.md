@@ -19,6 +19,8 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 **EvoQuant 是跨市场量化研究与策略演化框架。** 把数据、回测、风险约束、样本外验证和长期策略实验连接起来。核心独立运行，[CGK](https://github.com/Gray2006/AGH-CGK) 是可选的经验学习模块，不需要大模型、智能体或 API 密钥才能进行基础离线研究。
 
+[A 股每日盘前、盘后出票与盘中预警](docs/MARKET_SCAN.md)
+
 [多标的交易与资金调度（含 A 股）](docs/MARKET_BASKET.md)
 
 > **默认离线研究与模拟。** [OKX VPS 快连](docs/OKX_TRADING.md) 为独立实验功能，启用实盘自动交易后会使用真实资金下单。尚未完成交易所联机验收。
