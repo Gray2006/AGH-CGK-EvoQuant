@@ -1,0 +1,1014 @@
+{
+  "exchange_coverage_verified": false,
+  "folds": [
+    {
+      "basket_holdout": {
+        "mean_rank_ic": 0.00273904,
+        "periods": 29
+      },
+      "coverage": [
+        {
+          "entry": "2018-02-12",
+          "labels": 2934,
+          "signals": 2949,
+          "unpriced": 15
+        },
+        {
+          "entry": "2018-02-26",
+          "labels": 2949,
+          "signals": 2978,
+          "unpriced": 29
+        },
+        {
+          "entry": "2018-03-05",
+          "labels": 2950,
+          "signals": 2974,
+          "unpriced": 24
+        },
+        {
+          "entry": "2018-03-12",
+          "labels": 2960,
+          "signals": 2981,
+          "unpriced": 21
+        },
+        {
+          "entry": "2018-03-19",
+          "labels": 2966,
+          "signals": 2989,
+          "unpriced": 23
+        },
+        {
+          "entry": "2018-03-26",
+          "labels": 3000,
+          "signals": 3025,
+          "unpriced": 25
+        },
+        {
+          "entry": "2018-04-02",
+          "labels": 3025,
+          "signals": 3056,
+          "unpriced": 31
+        },
+        {
+          "entry": "2018-04-11",
+          "labels": 3010,
+          "signals": 3042,
+          "unpriced": 32
+        },
+        {
+          "entry": "2018-04-18",
+          "labels": 3020,
+          "signals": 3043,
+          "unpriced": 23
+        },
+        {
+          "entry": "2018-04-25",
+          "labels": 3016,
+          "signals": 3047,
+          "unpriced": 31
+        },
+        {
+          "entry": "2018-05-04",
+          "labels": 3014,
+          "signals": 3031,
+          "unpriced": 17
+        },
+        {
+          "entry": "2018-05-11",
+          "labels": 3024,
+          "signals": 3040,
+          "unpriced": 16
+        },
+        {
+          "entry": "2018-05-18",
+          "labels": 3034,
+          "signals": 3062,
+          "unpriced": 28
+        },
+        {
+          "entry": "2018-05-25",
+          "labels": 3023,
+          "signals": 3062,
+          "unpriced": 39
+        },
+        {
+          "entry": "2018-06-01",
+          "labels": 3054,
+          "signals": 3092,
+          "unpriced": 38
+        },
+        {
+          "entry": "2018-06-08",
+          "labels": 3064,
+          "signals": 3098,
+          "unpriced": 34
+        },
+        {
+          "entry": "2018-06-15",
+          "labels": 3074,
+          "signals": 3104,
+          "unpriced": 30
+        },
+        {
+          "entry": "2018-06-25",
+          "labels": 3092,
+          "signals": 3095,
+          "unpriced": 3
+        },
+        {
+          "entry": "2018-07-02",
+          "labels": 3119,
+          "signals": 3125,
+          "unpriced": 6
+        },
+        {
+          "entry": "2018-07-09",
+          "labels": 3148,
+          "signals": 3153,
+          "unpriced": 5
+        },
+        {
+          "entry": "2018-07-16",
+          "labels": 3178,
+          "signals": 3182,
+          "unpriced": 4
+        },
+        {
+          "entry": "2018-07-23",
+          "labels": 3192,
+          "signals": 3196,
+          "unpriced": 4
+        },
+        {
+          "entry": "2018-07-30",
+          "labels": 3225,
+          "signals": 3228,
+          "unpriced": 3
+        },
+        {
+          "entry": "2018-08-06",
+          "labels": 3250,
+          "signals": 3257,
+          "unpriced": 7
+        },
+        {
+          "entry": "2018-08-13",
+          "labels": 3270,
+          "signals": 3277,
+          "unpriced": 7
+        },
+        {
+          "entry": "2018-08-20",
+          "labels": 3289,
+          "signals": 3294,
+          "unpriced": 5
+        },
+        {
+          "entry": "2018-08-27",
+          "labels": 3289,
+          "signals": 3298,
+          "unpriced": 9
+        },
+        {
+          "entry": "2018-09-03",
+          "labels": 3293,
+          "signals": 3306,
+          "unpriced": 13
+        },
+        {
+          "entry": "2018-09-10",
+          "labels": 3292,
+          "signals": 3308,
+          "unpriced": 16
+        }
+      ],
+      "decisions": {
+        "low_downside": "selected",
+        "momentum_10": "selected",
+        "momentum_20": "insufficient_or_nonpositive",
+        "momentum_5": "insufficient_or_nonpositive",
+        "near_high": "selected",
+        "reversal_5": "selected"
+      },
+      "holdout": {
+        "low_downside": {
+          "mean_rank_ic": 0.01816576,
+          "periods": 29
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.03710871,
+          "periods": 29
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.0529524,
+          "periods": 29
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.05640521,
+          "periods": 29
+        },
+        "near_high": {
+          "mean_rank_ic": -0.02985254,
+          "periods": 29
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.05640521,
+          "periods": 29
+        }
+      },
+      "label_coverage_passed": true,
+      "selected": [
+        "low_downside",
+        "near_high",
+        "reversal_5",
+        "momentum_10"
+      ],
+      "test_first": "2018-01-12",
+      "test_last": "2018-09-17",
+      "train_last": "2018-01-10",
+      "training": {
+        "low_downside": {
+          "mean_rank_ic": 0.05731849,
+          "periods": 45
+        },
+        "momentum_10": {
+          "mean_rank_ic": 0.0021032,
+          "periods": 45
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.02620134,
+          "periods": 45
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.00565813,
+          "periods": 45
+        },
+        "near_high": {
+          "mean_rank_ic": 0.02433601,
+          "periods": 45
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.00565813,
+          "periods": 45
+        }
+      }
+    },
+    {
+      "basket_holdout": {
+        "mean_rank_ic": 0.00325714,
+        "periods": 29
+      },
+      "coverage": [
+        {
+          "entry": "2018-10-25",
+          "labels": 3306,
+          "signals": 3328,
+          "unpriced": 22
+        },
+        {
+          "entry": "2018-11-01",
+          "labels": 3317,
+          "signals": 3327,
+          "unpriced": 10
+        },
+        {
+          "entry": "2018-11-08",
+          "labels": 3335,
+          "signals": 3341,
+          "unpriced": 6
+        },
+        {
+          "entry": "2018-11-15",
+          "labels": 3345,
+          "signals": 3349,
+          "unpriced": 4
+        },
+        {
+          "entry": "2018-11-22",
+          "labels": 3344,
+          "signals": 3349,
+          "unpriced": 5
+        },
+        {
+          "entry": "2018-11-29",
+          "labels": 3361,
+          "signals": 3369,
+          "unpriced": 8
+        },
+        {
+          "entry": "2018-12-06",
+          "labels": 3378,
+          "signals": 3384,
+          "unpriced": 6
+        },
+        {
+          "entry": "2018-12-13",
+          "labels": 3396,
+          "signals": 3399,
+          "unpriced": 3
+        },
+        {
+          "entry": "2018-12-20",
+          "labels": 3398,
+          "signals": 3408,
+          "unpriced": 10
+        },
+        {
+          "entry": "2018-12-27",
+          "labels": 3413,
+          "signals": 3417,
+          "unpriced": 4
+        },
+        {
+          "entry": "2019-01-07",
+          "labels": 3427,
+          "signals": 3432,
+          "unpriced": 5
+        },
+        {
+          "entry": "2019-01-14",
+          "labels": 3435,
+          "signals": 3445,
+          "unpriced": 10
+        },
+        {
+          "entry": "2019-01-21",
+          "labels": 3434,
+          "signals": 3441,
+          "unpriced": 7
+        },
+        {
+          "entry": "2019-01-28",
+          "labels": 3437,
+          "signals": 3439,
+          "unpriced": 2
+        },
+        {
+          "entry": "2019-02-11",
+          "labels": 3447,
+          "signals": 3450,
+          "unpriced": 3
+        },
+        {
+          "entry": "2019-02-18",
+          "labels": 3446,
+          "signals": 3455,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-02-25",
+          "labels": 3448,
+          "signals": 3456,
+          "unpriced": 8
+        },
+        {
+          "entry": "2019-03-04",
+          "labels": 3451,
+          "signals": 3460,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-03-11",
+          "labels": 3449,
+          "signals": 3460,
+          "unpriced": 11
+        },
+        {
+          "entry": "2019-03-18",
+          "labels": 3437,
+          "signals": 3456,
+          "unpriced": 19
+        },
+        {
+          "entry": "2019-03-25",
+          "labels": 3429,
+          "signals": 3452,
+          "unpriced": 23
+        },
+        {
+          "entry": "2019-04-01",
+          "labels": 3416,
+          "signals": 3431,
+          "unpriced": 15
+        },
+        {
+          "entry": "2019-04-09",
+          "labels": 3405,
+          "signals": 3422,
+          "unpriced": 17
+        },
+        {
+          "entry": "2019-04-16",
+          "labels": 3400,
+          "signals": 3412,
+          "unpriced": 12
+        },
+        {
+          "entry": "2019-04-23",
+          "labels": 3364,
+          "signals": 3407,
+          "unpriced": 43
+        },
+        {
+          "entry": "2019-04-30",
+          "labels": 3345,
+          "signals": 3379,
+          "unpriced": 34
+        },
+        {
+          "entry": "2019-05-10",
+          "labels": 3367,
+          "signals": 3372,
+          "unpriced": 5
+        },
+        {
+          "entry": "2019-05-17",
+          "labels": 3377,
+          "signals": 3381,
+          "unpriced": 4
+        },
+        {
+          "entry": "2019-05-24",
+          "labels": 3388,
+          "signals": 3393,
+          "unpriced": 5
+        }
+      ],
+      "decisions": {
+        "low_downside": "selected",
+        "momentum_10": "insufficient_or_nonpositive",
+        "momentum_20": "insufficient_or_nonpositive",
+        "momentum_5": "insufficient_or_nonpositive",
+        "near_high": "selected",
+        "reversal_5": "selected"
+      },
+      "holdout": {
+        "low_downside": {
+          "mean_rank_ic": 0.0014698,
+          "periods": 29
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.09605348,
+          "periods": 29
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.13003358,
+          "periods": 29
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.07393686,
+          "periods": 29
+        },
+        "near_high": {
+          "mean_rank_ic": -0.06926397,
+          "periods": 29
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.07393686,
+          "periods": 29
+        }
+      },
+      "label_coverage_passed": true,
+      "selected": [
+        "low_downside",
+        "near_high",
+        "reversal_5"
+      ],
+      "test_first": "2018-09-18",
+      "test_last": "2019-05-31",
+      "train_last": "2018-09-14",
+      "training": {
+        "low_downside": {
+          "mean_rank_ic": 0.04271301,
+          "periods": 79
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.00175831,
+          "periods": 79
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.03240252,
+          "periods": 79
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.00578884,
+          "periods": 79
+        },
+        "near_high": {
+          "mean_rank_ic": 0.0090687,
+          "periods": 79
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.00578884,
+          "periods": 79
+        }
+      }
+    },
+    {
+      "basket_holdout": {
+        "mean_rank_ic": 0.04141556,
+        "periods": 29
+      },
+      "coverage": [
+        {
+          "entry": "2019-07-03",
+          "labels": 3479,
+          "signals": 3488,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-07-10",
+          "labels": 3476,
+          "signals": 3482,
+          "unpriced": 6
+        },
+        {
+          "entry": "2019-07-17",
+          "labels": 3474,
+          "signals": 3483,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-07-24",
+          "labels": 3486,
+          "signals": 3492,
+          "unpriced": 6
+        },
+        {
+          "entry": "2019-07-31",
+          "labels": 3492,
+          "signals": 3496,
+          "unpriced": 4
+        },
+        {
+          "entry": "2019-08-07",
+          "labels": 3494,
+          "signals": 3501,
+          "unpriced": 7
+        },
+        {
+          "entry": "2019-08-14",
+          "labels": 3497,
+          "signals": 3505,
+          "unpriced": 8
+        },
+        {
+          "entry": "2019-08-21",
+          "labels": 3526,
+          "signals": 3529,
+          "unpriced": 3
+        },
+        {
+          "entry": "2019-08-28",
+          "labels": 3536,
+          "signals": 3538,
+          "unpriced": 2
+        },
+        {
+          "entry": "2019-09-04",
+          "labels": 3539,
+          "signals": 3546,
+          "unpriced": 7
+        },
+        {
+          "entry": "2019-09-11",
+          "labels": 3541,
+          "signals": 3549,
+          "unpriced": 8
+        },
+        {
+          "entry": "2019-09-19",
+          "labels": 3542,
+          "signals": 3552,
+          "unpriced": 10
+        },
+        {
+          "entry": "2019-09-26",
+          "labels": 3537,
+          "signals": 3549,
+          "unpriced": 12
+        },
+        {
+          "entry": "2019-10-10",
+          "labels": 3535,
+          "signals": 3541,
+          "unpriced": 6
+        },
+        {
+          "entry": "2019-10-17",
+          "labels": 3537,
+          "signals": 3543,
+          "unpriced": 6
+        },
+        {
+          "entry": "2019-10-24",
+          "labels": 3530,
+          "signals": 3541,
+          "unpriced": 11
+        },
+        {
+          "entry": "2019-10-31",
+          "labels": 3531,
+          "signals": 3541,
+          "unpriced": 10
+        },
+        {
+          "entry": "2019-11-07",
+          "labels": 3536,
+          "signals": 3543,
+          "unpriced": 7
+        },
+        {
+          "entry": "2019-11-14",
+          "labels": 3539,
+          "signals": 3544,
+          "unpriced": 5
+        },
+        {
+          "entry": "2019-11-21",
+          "labels": 3540,
+          "signals": 3549,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-11-28",
+          "labels": 3549,
+          "signals": 3558,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-12-05",
+          "labels": 3565,
+          "signals": 3572,
+          "unpriced": 7
+        },
+        {
+          "entry": "2019-12-12",
+          "labels": 3572,
+          "signals": 3578,
+          "unpriced": 6
+        },
+        {
+          "entry": "2019-12-19",
+          "labels": 3579,
+          "signals": 3588,
+          "unpriced": 9
+        },
+        {
+          "entry": "2019-12-26",
+          "labels": 3584,
+          "signals": 3594,
+          "unpriced": 10
+        },
+        {
+          "entry": "2020-01-03",
+          "labels": 3586,
+          "signals": 3596,
+          "unpriced": 10
+        },
+        {
+          "entry": "2020-01-10",
+          "labels": 3597,
+          "signals": 3604,
+          "unpriced": 7
+        },
+        {
+          "entry": "2020-01-17",
+          "labels": 3606,
+          "signals": 3609,
+          "unpriced": 3
+        },
+        {
+          "entry": "2020-02-03",
+          "labels": 3616,
+          "signals": 3617,
+          "unpriced": 1
+        }
+      ],
+      "decisions": {
+        "low_downside": "selected",
+        "momentum_10": "insufficient_or_nonpositive",
+        "momentum_20": "insufficient_or_nonpositive",
+        "momentum_5": "insufficient_or_nonpositive",
+        "near_high": "insufficient_or_nonpositive",
+        "reversal_5": "selected"
+      },
+      "holdout": {
+        "low_downside": {
+          "mean_rank_ic": 0.04430335,
+          "periods": 29
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.02857075,
+          "periods": 29
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.02114438,
+          "periods": 29
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.01252211,
+          "periods": 29
+        },
+        "near_high": {
+          "mean_rank_ic": 0.01308896,
+          "periods": 29
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.01252211,
+          "periods": 29
+        }
+      },
+      "label_coverage_passed": true,
+      "selected": [
+        "low_downside",
+        "reversal_5"
+      ],
+      "test_first": "2019-06-03",
+      "test_last": "2020-02-10",
+      "train_last": "2019-05-30",
+      "training": {
+        "low_downside": {
+          "mean_rank_ic": 0.03710592,
+          "periods": 112
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.0223317,
+          "periods": 112
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.05343376,
+          "periods": 112
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.01843839,
+          "periods": 112
+        },
+        "near_high": {
+          "mean_rank_ic": -0.00474315,
+          "periods": 112
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.01843839,
+          "periods": 112
+        }
+      }
+    },
+    {
+      "basket_holdout": {
+        "mean_rank_ic": 0.08145863,
+        "periods": 23
+      },
+      "coverage": [
+        {
+          "entry": "2020-03-11",
+          "labels": 3661,
+          "signals": 3670,
+          "unpriced": 9
+        },
+        {
+          "entry": "2020-03-18",
+          "labels": 3663,
+          "signals": 3670,
+          "unpriced": 7
+        },
+        {
+          "entry": "2020-03-25",
+          "labels": 3665,
+          "signals": 3669,
+          "unpriced": 4
+        },
+        {
+          "entry": "2020-04-01",
+          "labels": 3661,
+          "signals": 3667,
+          "unpriced": 6
+        },
+        {
+          "entry": "2020-04-09",
+          "labels": 3660,
+          "signals": 3666,
+          "unpriced": 6
+        },
+        {
+          "entry": "2020-04-16",
+          "labels": 3655,
+          "signals": 3662,
+          "unpriced": 7
+        },
+        {
+          "entry": "2020-04-23",
+          "labels": 3611,
+          "signals": 3659,
+          "unpriced": 48
+        },
+        {
+          "entry": "2020-04-30",
+          "labels": 3572,
+          "signals": 3618,
+          "unpriced": 46
+        },
+        {
+          "entry": "2020-05-12",
+          "labels": 3566,
+          "signals": 3575,
+          "unpriced": 9
+        },
+        {
+          "entry": "2020-05-19",
+          "labels": 3577,
+          "signals": 3583,
+          "unpriced": 6
+        },
+        {
+          "entry": "2020-05-26",
+          "labels": 3593,
+          "signals": 3605,
+          "unpriced": 12
+        },
+        {
+          "entry": "2020-06-02",
+          "labels": 3611,
+          "signals": 3620,
+          "unpriced": 9
+        },
+        {
+          "entry": "2020-06-09",
+          "labels": 3664,
+          "signals": 3671,
+          "unpriced": 7
+        },
+        {
+          "entry": "2020-06-16",
+          "labels": 3654,
+          "signals": 3665,
+          "unpriced": 11
+        },
+        {
+          "entry": "2020-06-23",
+          "labels": 3655,
+          "signals": 3667,
+          "unpriced": 12
+        },
+        {
+          "entry": "2020-07-02",
+          "labels": 3648,
+          "signals": 3655,
+          "unpriced": 7
+        },
+        {
+          "entry": "2020-07-09",
+          "labels": 0,
+          "signals": 3677,
+          "unpriced": 3677
+        },
+        {
+          "entry": "2020-07-16",
+          "labels": 0,
+          "signals": 0,
+          "unpriced": 0
+        },
+        {
+          "entry": "2020-07-23",
+          "labels": 0,
+          "signals": 0,
+          "unpriced": 0
+        },
+        {
+          "entry": "2020-07-30",
+          "labels": 0,
+          "signals": 0,
+          "unpriced": 0
+        },
+        {
+          "entry": "2020-08-06",
+          "labels": 0,
+          "signals": 0,
+          "unpriced": 0
+        },
+        {
+          "entry": "2020-08-13",
+          "labels": 0,
+          "signals": 0,
+          "unpriced": 0
+        },
+        {
+          "entry": "2020-08-20",
+          "labels": 3828,
+          "signals": 3838,
+          "unpriced": 10
+        },
+        {
+          "entry": "2020-08-27",
+          "labels": 3835,
+          "signals": 3843,
+          "unpriced": 8
+        },
+        {
+          "entry": "2020-09-03",
+          "labels": 3843,
+          "signals": 3856,
+          "unpriced": 13
+        },
+        {
+          "entry": "2020-09-10",
+          "labels": 3851,
+          "signals": 3861,
+          "unpriced": 10
+        },
+        {
+          "entry": "2020-09-17",
+          "labels": 3856,
+          "signals": 3868,
+          "unpriced": 12
+        },
+        {
+          "entry": "2020-09-24",
+          "labels": 3889,
+          "signals": 3894,
+          "unpriced": 5
+        },
+        {
+          "entry": "2020-10-09",
+          "labels": 3897,
+          "signals": 3903,
+          "unpriced": 6
+        }
+      ],
+      "decisions": {
+        "low_downside": "selected",
+        "momentum_10": "insufficient_or_nonpositive",
+        "momentum_20": "insufficient_or_nonpositive",
+        "momentum_5": "insufficient_or_nonpositive",
+        "near_high": "insufficient_or_nonpositive",
+        "reversal_5": "selected"
+      },
+      "holdout": {
+        "low_downside": {
+          "mean_rank_ic": 0.03331217,
+          "periods": 23
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.03567284,
+          "periods": 23
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.04517486,
+          "periods": 23
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.07993072,
+          "periods": 23
+        },
+        "near_high": {
+          "mean_rank_ic": -0.01673855,
+          "periods": 23
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.07993072,
+          "periods": 23
+        }
+      },
+      "label_coverage_passed": false,
+      "selected": [
+        "low_downside",
+        "reversal_5"
+      ],
+      "test_first": "2020-02-11",
+      "test_last": "2020-10-16",
+      "train_last": "2020-02-07",
+      "training": {
+        "low_downside": {
+          "mean_rank_ic": 0.03521623,
+          "periods": 146
+        },
+        "momentum_10": {
+          "mean_rank_ic": -0.02874643,
+          "periods": 146
+        },
+        "momentum_20": {
+          "mean_rank_ic": -0.05218043,
+          "periods": 146
+        },
+        "momentum_5": {
+          "mean_rank_ic": -0.02061751,
+          "periods": 146
+        },
+        "near_high": {
+          "mean_rank_ic": -0.00665079,
+          "periods": 146
+        },
+        "reversal_5": {
+          "mean_rank_ic": 0.02061751,
+          "periods": 146
+        }
+      }
+    }
+  ],
+  "market": "cn",
+  "rows": 3600000,
+  "sessions": 920,
+  "source_sha256": "f05683b79ad06fd54e6ffd645b29f70007c21f4edc27c104e9573f46e3c5e191",
+  "symbols": 4147,
+  "valid_rows": 3085539
+}
