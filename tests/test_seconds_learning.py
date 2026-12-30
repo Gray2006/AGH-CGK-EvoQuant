@@ -19,6 +19,9 @@ def sample(winning=False, change_test=False):
 def test_training_resumes_and_cash_is_explicit(tmp_path):
     db = tmp_path / "cgk.sqlite"
     first = learn(sample(), db, train_rows=150, budget=4)
+    from agh_cgk import __version__
+
+    assert first["cgk_version"] == __version__
     assert not first["complete"] and "control" not in first
     final = learn(sample(), db, train_rows=150, budget=12)
     assert final["new_trials"] == 8 and final["decision"] == "空仓"
@@ -52,3 +55,13 @@ def test_invalid_split_and_bridge(tmp_path):
     view = result["result"]
     assert len(view["rows"]) == 12 and view["data"]["decision"] == "空仓"
     assert (tmp_path / "work" / "studio2-managed" / view["data"]["path"]).is_file()
+
+
+def test_unsupported_runtime_cannot_create_learning_ledger(tmp_path, monkeypatch):
+    import agh_cgk
+
+    monkeypatch.setattr(agh_cgk, "__version__", "1.4.1")
+    ledger = tmp_path / "unsupported.sqlite"
+    with pytest.raises(ValueError, match="tested CGK"):
+        learn(sample(), ledger, train_rows=150)
+    assert not ledger.exists()

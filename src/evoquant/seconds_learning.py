@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict
 from decimal import Decimal as D
 
+from .cgk_compat import require_supported
 from .report import digest, encoded
 from .seconds import replay
 
@@ -65,9 +66,10 @@ def learn(raw, db, *, train_rows=14000, budget=4, latency_ms=1000, taker_bps=1):
         from agh_cgk.experiments import Design, contrasts
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError as exc:
-        raise ValueError("请安装 CGK 1.2.0") from exc
-    if __version__ != "1.2.0" or type(budget) is not int or not 0 <= budget <= 12:
-        raise ValueError("需要 CGK 1.2.0，预算 0–12")
+        raise ValueError("请安装项目支持的 CGK 运行时") from exc
+    require_supported(__version__)
+    if type(budget) is not int or not 0 <= budget <= 12:
+        raise ValueError("预算必须为整数 0–12")
     if (
         type(taker_bps) is not int
         or not 1 <= taker_bps <= 50

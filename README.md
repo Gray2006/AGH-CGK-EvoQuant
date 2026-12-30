@@ -142,7 +142,7 @@ python -m evoquant research --db runs/v070-research.sqlite --budget 2
 python -m evoquant research --db runs/v070-research.sqlite --budget 0
 ```
 
-使用固定 CGK 1.2.0 源码版本的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
+使用固定 CGK 1.4.0 源码版本（兼容已验证的 1.2.0、1.3.0）的 `TaskLedger` 与 `Design`，真实本地 SQLite 实验，
 前两次分别预算两项训练回测，最终查询不重复计算。训练区按净收益和风险筛选候选；
 后 40% 保留区在候选冻结后才计算。保留区从现金重新开始并独立预热，不跨区持仓。
 布尔判分只用于 CGK 记录与对照，完整连续指标保留在宿主日志。

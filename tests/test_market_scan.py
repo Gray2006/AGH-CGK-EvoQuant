@@ -451,3 +451,31 @@ def test_forward_missed_session_and_frozen_list(tmp_path):
     (folder / "bars.csv").write_bytes(bars.replace(b"\n", b"\r\n"))
     with pytest.raises(ValueError, match="冻结"):
         run(tmp_path, now, tracking=out)
+
+
+def test_forward_memory_uses_supported_runtime_and_is_idempotent(tmp_path, monkeypatch):
+    agh_cgk = pytest.importorskip("agh_cgk")
+    from evoquant.cn_tracking import remember
+
+    db = tmp_path / "forward.sqlite"
+    row = {
+        "checked": "2026-01-05T18:00:00+08:00",
+        "session": "2026-01-05",
+        "phase": "盘后",
+        "symbol": "600001",
+        "horizon": 1,
+        "status": "已观察",
+        "return": 0.01,
+        "drawdown": 0.02,
+        "score": 65,
+        "momentum5": 0.03,
+        "volume_ratio": 1.2,
+    }
+    assert remember(db, "test-fixture", [row]) == "CGK 已记忆"
+    assert remember(db, "test-fixture", [row]) == "CGK 已记忆"
+    with pytest.raises(ValueError, match="跟踪记录不一致"):
+        remember(db, "test-fixture", [{**row, "return": 0.02}])
+    monkeypatch.setattr(agh_cgk, "__version__", "1.4.1")
+    unsupported = tmp_path / "unsupported.sqlite"
+    assert remember(unsupported, "test-fixture", [row]) == "CGK 版本不匹配"
+    assert not unsupported.exists()

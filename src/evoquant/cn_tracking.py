@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime
 from statistics import fmean
 
+from .cgk_compat import require_supported
 from .report import digest, encoded
 
 HORIZONS = (1, 3, 5, 10)
@@ -35,7 +36,9 @@ def remember(db, scope, rows):
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError:
         return "未安装 CGK"
-    if __version__ != "1.2.0":
+    try:
+        require_supported(__version__)
+    except ValueError:
         return "CGK 版本不匹配"
     ledger = TaskLedger(db)
     project = "evoquant:cn-daily:" + scope
