@@ -236,6 +236,23 @@ add(
     advanced=True,
 )
 add(
+    "archive-strategy-learning",
+    "归档行情持续学习",
+    "strategy",
+    "验证授权本地A股归档、交易日日历和普通涨跌停连续性；首日仅作前收锚点，成熟新增日线自动续接同一研究账本。",
+    (
+        file("archive", "原始冻结行情归档 SQLite", ".sqlite", required=True),
+        file("calendar", "完整追加交易日列表 JSON（含前收首日）", ".json", required=True),
+        file("profile", "同标的固定规则 JSON", ".json", required=True),
+        text("as_of", "数据已知截至 UTC（YYYY-MM-DDTHH:MM:SSZ）"),
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+    )
+    + CONF,
+    advanced=True,
+)
+add(
     "decision-study",
     "交易、空仓与目标持有期限研究",
     "strategy",
@@ -831,6 +848,21 @@ class LocalTools:
             return svc.strategy_evolution(
                 w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"], cycles=a["cycles"]
             )
+        if action == "archive-strategy-learning":
+            from .archive_learning import convert
+            from .evolution_journal import advance, export_report
+            from .market import load_profile
+            from .market_archive import _input_json
+
+            market, capture = convert(a["archive"], _input_json(a["calendar"]), a["as_of"], load_profile(profile))
+            config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+            journal = self._owned_path("strategy-learning", "journal")
+            r = advance(
+                journal, market, config, train=a["train"], test=a["test"], gap=a["gap"], archive_receipt=capture
+            )
+            r["archive_input"] = capture
+            receipt = export_report(journal.parent, r)
+            return {"path": receipt, "verified": r["replayed_state"], "source": "已验证声明归档", "report": r}
         if action == "strategy-learning":
             from .evolution_journal import advance, export_report
             from .market import load_market, load_profile
@@ -1246,6 +1278,16 @@ def visible_result(value):
                     }
                 )
         if data.get("schema") == "evoquant.evolution-journal/1":
+            archive_input = data.get("archive_input")
+            if archive_input:
+                table.append(
+                    {
+                        "归档范围": archive_input["dataset_kind"],
+                        "数据截至": archive_input["as_of"],
+                        "前收锚点": archive_input["anchor"],
+                        "有效日线": archive_input["learning_sessions"],
+                    }
+                )
             table.append(
                 {
                     "状态": "等待新增成熟日线"

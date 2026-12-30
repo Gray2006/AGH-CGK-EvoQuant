@@ -16,6 +16,10 @@ SNAPSHOT = "intraday-snapshot"
 
 
 def file_limit(action, key):
+    if action == "archive-strategy-learning" and key == "archive":
+        return 160 << 20
+    if action == "archive-strategy-learning" and key == "calendar":
+        return 65536
     if action in ("market-scan", HISTORICAL) and key in ("scan_bars", "scan_roster"):
         return 160 << 20
     if action == HISTORICAL and key == "scan_report":

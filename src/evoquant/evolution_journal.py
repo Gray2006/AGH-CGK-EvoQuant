@@ -96,7 +96,38 @@ def _resolve(market, config, plan, frozen):
     )
 
 
-def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
+def _archive_binding(market, receipt):
+    from .archive_learning import SCHEMA as ARCHIVE_SCHEMA
+
+    if (
+        type(receipt) is not dict
+        or receipt.get("schema") != ARCHIVE_SCHEMA
+        or receipt.get("receipt_sha256") != digest(encoded({k: v for k, v in receipt.items() if k != "receipt_sha256"}))
+    ):
+        raise ValueError("invalid archive input receipt")
+    dates = [str(b.day) for b in market.snapshot.bars]
+    captures = receipt.get("captures")
+    if (
+        receipt.get("symbol") != market.profile.instrument
+        or receipt.get("source") != market.profile.data_source
+        or receipt.get("profile_sha256") != market.profile_sha256
+        or receipt.get("market_csv_sha256") != digest(market.snapshot.raw)
+        or type(captures) is not list
+        or len(captures) != len(dates) + 1
+        or any(type(r) is not dict for r in captures)
+        or [r.get("session") for r in captures] != [receipt.get("anchor"), *dates]
+        or receipt.get("session") != dates[-1]
+        or receipt.get("learning_sessions") != len(dates)
+    ):
+        raise ValueError("archive receipt differs from exact learning input")
+    import re
+
+    if any(type(r) is not dict or not re.fullmatch(r"[a-f0-9]{64}", r.get("capture_sha256", "")) for r in captures):
+        raise ValueError("invalid immutable capture identity")
+    return {k: receipt[k] for k in ("schema", "symbol", "dataset_kind", "source", "roster_source", "anchor")}, captures
+
+
+def advance(db_path: Path, market, config, *, train=80, test=40, gap=1, archive_receipt=None):
     """One exclusive atomic transition. Duplicate uploads do not spend a generation."""
     _identity(market.snapshot, config, "market_profile", market)
     if any(type(x) is not int for x in (train, test, gap)) or not (
@@ -112,6 +143,7 @@ def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
         raise ValueError("archive includes a future or not-yet-closed session")
     plan = {"train": train, "test": test, "gap": gap}
     scope = encoded([market.profile.market, market.profile.instrument, market.profile.currency]).decode()
+    provenance, captures = _archive_binding(market, archive_receipt) if archive_receipt is not None else (None, None)
     identity = _stamp(
         {
             "schema": SCHEMA,
@@ -121,6 +153,7 @@ def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
             "config": asdict(config),
             "plan": plan,
             "scope": scope,
+            **({"archive_contract": provenance} if provenance else {}),
         }
     )
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,6 +166,13 @@ def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
             state = json.loads(row[0]) if row else {"identity": identity, "history": [], "pending": None}
             if state["identity"] != identity:
                 raise ValueError("market profile, risk rules or plan differs; no silent learning reset")
+            prior_captures = state.get("archive_captures")
+            if (
+                captures is not None
+                and row is not None
+                and (type(prior_captures) is not list or captures[: len(prior_captures)] != prior_captures)
+            ):
+                raise ValueError("immutable archive capture provenance changed or truncated")
             history = state["history"]
             pending = state["pending"]
             if not isinstance(history, list) or len(history) > MAX_GENERATIONS:
@@ -191,6 +231,8 @@ def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
                     datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
             state = {"identity": identity, "history": history, "pending": pending}
+            if captures is not None:
+                state["archive_captures"] = captures
             db.execute(
                 "INSERT INTO evolution VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET payload=excluded.payload",
                 (scope, encoded(state)),
@@ -209,7 +251,7 @@ def advance(db_path: Path, market, config, *, train=80, test=40, gap=1):
         "session": str(market.snapshot.bars[-1].day),
         "completed_generations": len(history),
         "resolved_this_call": resolved,
-        "replayed_state": row is not None and not resolved,
+        "replayed_state": row is not None and not resolved and (captures is None or captures == prior_captures),
         "research_incumbent": incumbent,
         "pending_challenger": pending["challenger"] if pending else None,
         "pending_cutoff": pending["cutoff"] if pending else None,
