@@ -26,7 +26,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD:docs/studio.html)" = "5ca0029f6ac930e11627c705329e6add7c44e0b4"
           test "$(git rev-parse HEAD:docs/studio.png)" = "3a9c981fef2909212fd98f6f33f4e9cbac088f87"
-          git diff --exit-code 21dda45d36ea05b39e6abd2287ab91112fda31f3 HEAD -- src/evoquant/desktop.py src/evoquant/desktop_layout.py docs/studio.html docs/studio.png
+          # Pin the reviewed v0.11 Tk adapter for VPS report v3, training diagnostics and rotation.
+          test "$(git rev-parse HEAD:src/evoquant/desktop.py)" = "a9507c89dac6dc7c1bdc6806a65c78278eda983b"
+          git diff --exit-code 21dda45d36ea05b39e6abd2287ab91112fda31f3 HEAD -- src/evoquant/desktop_layout.py docs/studio.html docs/studio.png
       - name: Verify actual source and full-window HTML layout
         run: |
           python -m pytest -q tests/test_studio2.py tests/test_studio2_tools.py
