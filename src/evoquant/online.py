@@ -26,6 +26,7 @@ from uuid import uuid4
 
 from . import __version__
 from .live_data import QuoteTransportError
+from .market_audit_ui import HISTORICAL, SNAPSHOT, file_limit
 from .online_quotes import classify, fetch_minute, ticker
 from .report import digest, encoded
 from .studio2_tools import ACTIONS, LocalTools, visible_result
@@ -51,6 +52,8 @@ ONLINE_ACTIONS = frozenset(
         "strategy-robust",
         "strategy-family",
         "market-scan",
+        HISTORICAL,
+        SNAPSHOT,
         "mining",
         "learn",
         "learn-family",
@@ -369,7 +372,7 @@ class Online:
         f = self.tools._field(action, field)
         if f.kind not in {"file", "folder"}:
             raise ValueError("field cannot accept a file")
-        limit = MAX_FILE if action == "market-scan" and field in {"scan_bars", "scan_roster"} else 64 << 20
+        limit = file_limit(action, field)
         filename = unquote(filename, errors="strict")
         if len(_safe_parts(filename)) != 1 or raw.stat().st_size > limit:
             raise ValueError("invalid upload input")
@@ -673,7 +676,7 @@ def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, cloc
             raise HTTPException(400, "explicit filename required")
         if action not in ONLINE_ACTIONS:
             raise HTTPException(400, "operation not enabled")
-        limit = MAX_FILE if action == "market-scan" and field in {"scan_bars", "scan_roster"} else 64 << 20
+        limit = file_limit(action, field)
         async with upload_slots:
             temp_path = None
             try:

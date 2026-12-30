@@ -1,0 +1,239 @@
+"""Bounded shared desktop/online adapters for fixed market research contracts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import market_scan as ms
+from .report import encoded
+
+STAGES = ("全市场排名审计", "T+1交易成本审计", "净收益模型审计", "共享资金组合审计")
+HISTORICAL = "market-research-audit"
+SNAPSHOT = "intraday-snapshot"
+
+
+def file_limit(action, key):
+    if action in ("market-scan", HISTORICAL) and key in ("scan_bars", "scan_roster"):
+        return 160 << 20
+    if action == HISTORICAL and key == "scan_report":
+        return 100 << 20
+    if action in (HISTORICAL, SNAPSHOT) and key == "scan_manifest":
+        return 65536
+    if action == SNAPSHOT and key in ("scan_bars", "scan_roster"):
+        return 4 << 20
+    if action == SNAPSHOT and key == "scan_report":
+        return 8 << 20
+    return 64 << 20
+
+
+def _summary(report):
+    schema = report["schema"]
+    result = {k: report[k] for k in ("schema", "session", "dataset_kind", "warning") if k in report}
+    if schema == "evoquant.market-ranking-audit/1":
+        result.update(
+            as_of=report["as_of"],
+            coverage=report["coverage"][report["session"]],
+            current_full_declared_coverage=report["current_full_declared_coverage"],
+            targets={
+                k: {
+                    "rank_gate_pass": v["rank_gate_pass"],
+                    "probability_gate_pass": v["probability_gate_pass"],
+                    "holdout": v["holdout"],
+                }
+                for k, v in report["models"].items()
+            },
+        )
+    elif schema == "evoquant.ranked-cohort-replay/1":
+        result["targets"] = {
+            k: {
+                "rank_gate_pass": v["rank_gate_pass"],
+                "proxy_policy_gate_pass": v["proxy_policy_gate_pass"],
+                "costs": {
+                    c: {"model": x["model"], "heuristic": x["heuristic"], "pass": x["pass"]}
+                    for c, x in v["variants"].items()
+                },
+            }
+            for k, v in report["targets"].items()
+        }
+    elif schema == "evoquant.net-return-policy/1":
+        result.update(
+            training=report["training"], policy_gate_pass=report["policy_gate_pass"], summaries=report["summaries"]
+        )
+    elif schema == "evoquant.persistent-portfolio/1":
+        result.update(
+            pre_holdout_calibration_approval=report["pre_holdout_calibration_approval"],
+            blocked_reasons=report["blocked_reasons"],
+            holdout_gate_for_future_only=report["holdout_gate_for_future_only"],
+            research_performance_gate=report["research_performance_gate"],
+            costs={
+                k: {
+                    a: x[a]
+                    for a in (
+                        "starting_cash",
+                        "ending_cash",
+                        "ending_positions",
+                        "observed_ending_equity",
+                        "fully_liquidated",
+                        "fees",
+                        "realized_return_if_flat",
+                        "counts",
+                    )
+                }
+                for k, x in report["variants"].items()
+            },
+        )
+    elif schema == "evoquant.intraday-snapshot/1":
+        result.update(
+            {
+                k: report[k]
+                for k in (
+                    "as_of",
+                    "phase",
+                    "state",
+                    "market",
+                    "exchanges",
+                    "both_batches_ok",
+                    "source_timestamp_skew_seconds",
+                    "batch_receipt_skew_seconds",
+                    "unknown_sector_present",
+                    "finalized_daily_research_eligible",
+                    "intraday_model_validated",
+                )
+            }
+        )
+        result["sector_count"] = len(report["sectors"])
+        # Detailed sectors are in the immutable artifact; top observed groups in display only.
+        result["sectors"] = {
+            k: v for k, v in sorted(report["sectors"].items(), key=lambda x: (-x[1]["expected"], x[0]))[:10]
+        }
+    else:
+        raise ValueError("unsupported research output schema")
+    return result
+
+
+def execute(action, values, target: Path):
+    from . import market_rank_audit as ra
+
+    if action not in (HISTORICAL, SNAPSHOT):
+        raise ValueError("unapproved market audit action")
+    cfg = json.loads(ms._read(values["scan_manifest"], 65536), object_pairs_hook=ra._unique)
+    roster = ms._read(values["scan_roster"], file_limit(action, "scan_roster"))
+    prices = ms._read(values["scan_bars"], file_limit(action, "scan_bars"))
+    if action == SNAPSHOT:
+        from .intraday_snapshot import evaluate
+    else:
+        mode = values["stage"]
+        if mode == STAGES[0]:
+            evaluate = ra.audit
+        elif mode == STAGES[1]:
+            from .ranked_cohort_replay import replay as evaluate
+        elif mode == STAGES[2]:
+            from .net_return_policy import evaluate
+        elif mode == STAGES[3]:
+            from .persistent_portfolio import evaluate
+        else:
+            raise ValueError("unapproved historical research stage")
+    report = evaluate(cfg, roster, prices)
+    raw = encoded(report)
+    prior = values.get("scan_report")
+    if prior is not None and ms._read(prior, file_limit(action, "scan_report")) != raw:
+        raise ValueError("审计报告复验不一致")
+    with target.open("xb") as f:
+        f.write(raw)
+    return {
+        "path": target,
+        "verified": prior is not None,
+        "source": "local authorized input",
+        "report": _summary(report),
+    }
+
+
+def rows(report):
+    schema = report.get("schema")
+    table = []
+
+    def pct(x):
+        return None if x is None else f"{x * 100:.2f}%"
+
+    def gate(x):
+        return "通过（历史研究）" if x else "未通过 / 未晋级"
+
+    labels = {"limit_touch": "盘中触板", "limit_close": "收盘封板", "intraday_ge5": "盘中+5%", "close_ge5": "收盘+5%"}
+    if schema == "evoquant.market-ranking-audit/1":
+        for k, v in report["targets"].items():
+            h = v["holdout"]
+            table.append(
+                {
+                    "目标": labels[k],
+                    "日期数": h.get("decision_dates", 0),
+                    "模型命中": h.get("model_hits"),
+                    "模型计划数": h.get("model_planned"),
+                    "固定因子命中": h.get("heuristic_hits"),
+                    "排名门槛": gate(v["rank_gate_pass"]),
+                    "概率门槛": gate(v["probability_gate_pass"]),
+                }
+            )
+    elif schema == "evoquant.ranked-cohort-replay/1":
+        for k, v in report["targets"].items():
+            for cost, x in v["costs"].items():
+                m = x["model"]
+                table.append(
+                    {
+                        "目标": labels[k],
+                        "成本倍数": cost,
+                        "完整组数": m["complete_cohorts"],
+                        "未决槽位": m["unresolved_slots"],
+                        "平均模拟净收益": pct(m["mean_all_cohort_net_return"]),
+                        "策略晋级": gate(v["proxy_policy_gate_pass"]),
+                    }
+                )
+    elif schema == "evoquant.net-return-policy/1":
+        for k, v in report["summaries"].items():
+            for c, x in v["variants"].items():
+                table.append(
+                    {
+                        "区间": "校准" if k == "calibration" else "留出",
+                        "成本倍数": c,
+                        "已平仓代理": x["model"]["closed_fills"],
+                        "主动现金槽位": x["intentional_cash_slots"],
+                        "未决槽位": x["model"]["unresolved_slots"],
+                        "完整模拟净收益": pct(x["model"]["mean_all_cohort_net_return"]),
+                        "策略晋级": gate(report["policy_gate_pass"]),
+                    }
+                )
+    elif schema == "evoquant.persistent-portfolio/1":
+        for c, x in report["costs"].items():
+            table.append(
+                {
+                    "成本倍数": c,
+                    "买入代理": x["counts"]["buy"],
+                    "卖出代理": x["counts"]["sell"],
+                    "锁仓事件": x["counts"]["hold_locked"],
+                    "期末现金": x["ending_cash"],
+                    "期末可核实权益": x["observed_ending_equity"],
+                    "仅平仓时模拟收益": pct(x["realized_return_if_flat"]),
+                    "策略门槛": gate(report["research_performance_gate"]),
+                }
+            )
+    elif schema == "evoquant.intraday-snapshot/1":
+        for k, v in [("主板合计", report["market"]), *report["exchanges"].items(), *report["sectors"].items()]:
+            breadth = v["breadth"] or {}
+            table.append(
+                {
+                    "范围": k,
+                    "预期": v["expected"],
+                    "有效": v["fresh"],
+                    "陈旧": v["stale"],
+                    "缺失": v["missing"],
+                    "覆盖": pct(v["coverage"]),
+                    "可用上涨数": breadth.get("positive"),
+                    "可用下跌数": breadth.get("negative"),
+                    "状态": {
+                        "live_display_snapshot": "盘中快照（仅展示）",
+                        "nonlive_session_snapshot": "非实时（午休/收盘）",
+                        "stale_or_incomplete": "陈旧或不完整",
+                    }[report["state"]],
+                }
+            )
+    return table

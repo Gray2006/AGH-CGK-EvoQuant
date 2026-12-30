@@ -16,6 +16,7 @@ from . import __version__, updates
 from . import desktop_service as svc
 from .engine import Config
 from .factor_family import default_catalog
+from .market_audit_ui import HISTORICAL, SNAPSHOT, STAGES, file_limit
 
 D = Decimal
 RUN_PATTERN = re.compile(
@@ -160,6 +161,31 @@ add(
         file("scan_manifest", "扫描清单 JSON", ".json", required=True),
         file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
         file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
+    HISTORICAL,
+    "A股历史研究验证链",
+    "portfolio",
+    "按阶段复验历史排名、T+1成本、净收益与共享资金组合；不等于实盘或盈利。",
+    (
+        choice("stage", "研究阶段", STAGES, STAGES[0]),
+        file("scan_manifest", "已授权日线清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场/板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "已验证收盘日线 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
+    SNAPSHOT,
+    "盘中快照与板块覆盖",
+    "data",
+    "本地授权的批次快照、时间戳、覆盖、午休/重开审查；仅展示，不是收盘日线或实时预测。",
+    (
+        file("scan_manifest", "快照清单 JSON", ".json", required=True),
+        file("scan_roster", "当日主板与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "盘中快照 CSV", ".csv", required=True),
         file("scan_report", "已有报告（留空＝新建）", ".json"),
     ),
 )
@@ -515,7 +541,7 @@ class LocalTools:
             not p.is_file()
             or p.suffix.lower() not in f.extensions
             or p.stat().st_size
-            > ((160 if action == "market-scan" and key in {"scan_bars", "scan_roster"} else 64) * 1024**2)
+            > file_limit(action, key)
         ):
             raise ValueError("文件类型或大小不符合约束")
         if f.kind == "folder" and not p.is_dir():
@@ -678,6 +704,10 @@ class LocalTools:
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
         if action == "preview":
             return svc.preview(csv, profile)
+        if action in (HISTORICAL, SNAPSHOT):
+            from .market_audit_ui import execute
+
+            return execute(action, a, self._owned_path(action, uuid4().hex, ".json"))
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded
@@ -1117,6 +1147,9 @@ def visible_result(value):
         )
 
     if isinstance(data, dict):
+        from .market_audit_ui import rows as market_audit_rows
+
+        table.extend(market_audit_rows(data))
         if data.get("schema") == "evoquant.market-scan-report/1":
             labels = {
                 "limit_touch": "盘中触板",
