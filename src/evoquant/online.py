@@ -69,6 +69,7 @@ ONLINE_ACTIONS = frozenset(
         "decision-learn",
         "portfolio",
         "portfolio-study",
+        "portfolio-shock",
         "transfer",
         "learn-transfer",
         "replay",

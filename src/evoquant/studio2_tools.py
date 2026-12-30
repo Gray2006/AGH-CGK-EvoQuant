@@ -406,6 +406,18 @@ add(
     ),
 )
 add(
+    "portfolio-shock",
+    "组合极端行情冲击",
+    "portfolio",
+    "冻结既有组合清单和历史持仓；在每个收盘估值施加预先声明的价格冲击（非实际成交、非预测）。",
+    (
+        runid("run", "已生成的组合研究目录", ("portfolio-",)),
+        file("shock_plan", "明确冲击方案 JSON（留空＝固定10%与25%示例）", ".json"),
+        file("shock_report", "已有冲击报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     "portfolio-study",
     "组合训练优化与样本外",
     "portfolio",
@@ -1015,6 +1027,48 @@ class LocalTools:
             return svc.commit_external_experiment(w, a["manifest"], training=a["training"])
         if action == "external-evaluate":
             return svc.reopen_committed_external(a["run"], evaluate=True)
+        if action == "portfolio-shock":
+            from .portfolio_shock import audit, default_plan
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            manifest = a["run"] / "manifest.json"
+            plan = read_object(a["shock_plan"]) if a["shock_plan"] else default_plan(manifest)
+            result = audit(manifest, plan)
+            if a["shock_report"] and encoded(read_object(a["shock_report"], REPORT_LIMIT)) != encoded(result):
+                raise ValueError("组合冲击报告复验不一致")
+            target = self._owned_path("portfolio-shock", uuid4().hex, ".json")
+            write_report(target, result)
+            summary = {
+                k: result[k] for k in ("schema", "currency", "session", "scenarios", "warning", "automatic_promotion")
+            }
+            summary["results"] = {
+                key: {
+                    "scenarios": {
+                        ident: {
+                            "status": case["status"],
+                            "exposed_sessions": case["exposed_sessions"],
+                            "loss_limit_breach_sessions": case["loss_limit_breach_sessions"],
+                            "drawdown_limit_breach_sessions": case["drawdown_limit_breach_sessions"],
+                            "stressed_cap_breach_sessions": case["stressed_cap_breach_sessions"],
+                            "worst_loss": case["worst_loss_witness"]["immediate_loss"]
+                            if case["worst_loss_witness"]
+                            else None,
+                            "worst_drawdown": case["worst_drawdown_witness"]["drawdown_from_unshocked_high_water"]
+                            if case["worst_drawdown_witness"]
+                            else None,
+                        }
+                        for ident, case in variant["scenarios"].items()
+                    }
+                }
+                for key, variant in result["results"].items()
+            }
+            return {
+                "path": target,
+                "verified": a["shock_report"] is not None,
+                "source": "local declared portfolio research",
+                "report": summary,
+            }
         if action in {"portfolio", "portfolio-study"}:
             overrides = {} if a["allocation_mode"] == "原清单" else {"allocation_mode": a["allocation_mode"]}
             for name in ("rebalance_every", "max_asset_weight"):

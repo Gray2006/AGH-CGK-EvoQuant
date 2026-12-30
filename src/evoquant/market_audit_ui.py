@@ -352,6 +352,33 @@ def rows(report):
                         "自动晋级": "否",
                     }
                 )
+    elif schema == "evoquant.portfolio-shock/1":
+        names = {
+            "base": "基础成本",
+            "double_cost": "双倍成本",
+            "equal_hold_benchmark": "等权持有对照",
+            "equal_hold_double_cost": "等权持有双成本",
+        }
+        verdicts = {
+            "no_exposure": "无持仓暴露",
+            "stress_limit_breached": "触及声明风控限值",
+            "no_declared_snapshot_breach": "未触及声明快照限值（非安全保证）",
+        }
+        for variant, v in report["results"].items():
+            for ident, case in v["scenarios"].items():
+                table.append(
+                    {
+                        "对照": names[variant],
+                        "冲击场景": ident,
+                        "最大瞬时模拟损失": pct(float(case["worst_loss"])) if case["worst_loss"] is not None else None,
+                        "冲击后最大回撤": pct(float(case["worst_drawdown"]))
+                        if case["worst_drawdown"] is not None
+                        else None,
+                        "损失限值触及次数": case["loss_limit_breach_sessions"],
+                        "权重限值触及次数": case["stressed_cap_breach_sessions"],
+                        "状态": verdicts[case["status"]],
+                    }
+                )
     elif schema == "evoquant.minute-feed-audit/1":
         total = report["totals"]
         statuses = {
