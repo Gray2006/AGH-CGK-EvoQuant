@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+import pytest
 from test_intraday_snapshot import fixture as snapshot_fixture
 from test_market_scan import fixture as history_fixture
 from test_market_scan import raw
@@ -39,6 +40,7 @@ def test_desktop_four_modes_and_no_generic_commands(tmp_path):
     p = Studio2(tmp_path / "work")
     files = _files(tmp_path, HISTORICAL)
     assert ACTIONS[HISTORICAL].tool == "portfolio" and ACTIONS[SNAPSHOT].tool == "data"
+    assert next(k for k, v in ACTIONS.items() if v.tool == "portfolio" and not v.advanced) == "portfolio"
     expected = [
         "evoquant.market-ranking-audit/1",
         "evoquant.ranked-cohort-replay/1",
@@ -75,6 +77,8 @@ def test_snapshot_stale_and_wrong_schema_desktop(tmp_path):
 
 
 def test_online_shared_contract_exact_hash_and_auth(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     root = tmp_path / "host"
     online.initialize(root)
     auth = {"Authorization": "Bearer " + (root / "owner.token").read_text().strip()}

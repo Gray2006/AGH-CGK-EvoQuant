@@ -165,19 +165,6 @@ add(
     ),
 )
 add(
-    HISTORICAL,
-    "A股历史研究验证链",
-    "portfolio",
-    "按阶段复验历史排名、T+1成本、净收益与共享资金组合；不等于实盘或盈利。",
-    (
-        choice("stage", "研究阶段", STAGES, STAGES[0]),
-        file("scan_manifest", "已授权日线清单 JSON", ".json", required=True),
-        file("scan_roster", "逐日市场/板块名单 CSV", ".csv", required=True),
-        file("scan_bars", "已验证收盘日线 CSV", ".csv", required=True),
-        file("scan_report", "已有报告（留空＝新建）", ".json"),
-    ),
-)
-add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -314,6 +301,19 @@ add(
         ),
         Field("rebalance_every", "再平衡间隔（可选）", "int", minimum=1, maximum=2000),
         decimal("max_asset_weight", "单资产上限（可选）", "", False),
+    ),
+)
+add(
+    HISTORICAL,
+    "A股历史研究验证链",
+    "portfolio",
+    "按阶段复验历史排名、T+1成本、净收益与共享资金组合；不等于实盘或盈利。",
+    (
+        choice("stage", "研究阶段", STAGES, STAGES[0]),
+        file("scan_manifest", "已授权日线清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场/板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "已验证收盘日线 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
     ),
 )
 add(
