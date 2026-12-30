@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_net_return(
         actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research")
     )
+    from .persistent_portfolio import configure_parser as configure_persistent
+
+    configure_persistent(
+        actions.add_parser("persistent-portfolio", help="shared-cash T+1 research account with calibrated gating")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -449,6 +454,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "net-return-policy":
             from .net_return_policy import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "persistent-portfolio":
+            from .persistent_portfolio import run_cli
 
             run_cli(args)
             return 0
