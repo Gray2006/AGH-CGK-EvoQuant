@@ -369,6 +369,8 @@ def test_portfolio_uploaded_bundle_and_manifest_containment(owner, tmp_path):
 
 
 def test_cached_quote_watchlist_is_bounded_consistent_and_never_fetches(owner):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
     root, auth = owner
     observation = tick()
     t = [observation["source_time_ms"] + 30000]

@@ -59,8 +59,9 @@ with sync_playwright() as p:
             }
         )
         page.locator("#nav-toggle").click()
-        assert page.locator("nav [data-subtool]").count() == 14
-        assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 14
+        assert page.locator("nav [data-subtool]").count() == 15
+        assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 15
+        assert page.locator("nav [data-subtool=company]").count() == 1
         if width == 1440:
             page.locator("nav").evaluate("(el)=>el.scrollTop=0")
             # Full child controls, not blank trailing margins, must fit in the

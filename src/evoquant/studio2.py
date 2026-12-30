@@ -519,7 +519,11 @@ def _webview_smoke(
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
-        expect_js('document.querySelectorAll("nav [data-subtool]").length===14')
+        expect_js(
+            'document.querySelectorAll("nav [data-subtool]").length===15 && '
+            'new Set([...document.querySelectorAll("nav [data-subtool]")].map(x=>x.dataset.subtool)).size===15 && '
+            'document.querySelector("nav [data-subtool=company]")!==null'
+        )
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
         expect_js('document.querySelectorAll("nav [data-subtool]").length===0')
         window.evaluate_js('document.querySelector("[data-scope=CN_A]").click(); true')
@@ -533,10 +537,36 @@ def _webview_smoke(
         # Actual unified operations run through JS -> allowlisted bridge, not subprocess.
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[1].click(); true')
         expect_js(
-            'selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null && document.querySelectorAll("nav [data-subtool]").length===2'
+            'selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null && document.querySelectorAll("nav [data-subtool]").length===3 && document.querySelector("nav [data-subtool=company]")!==null'
         )
         window.evaluate_js('document.querySelector(".runbar button[data-action=preview]").click(); true')
         expect_js("!busy && toolResults.preview && toolResults.preview.ok && toolResults.preview.result.rows.length>0")
+        # Company analysis is a new real native action, not merely a navigation label.
+        company_input = bridge._workspace / f"native-company-{uuid4().hex}.json"
+        company_input.write_bytes(encoded({
+            "schema": "evoquant.company-input/1", "dataset_kind": "synthetic",
+            "as_of": "2025-05-01T12:00:00Z",
+            "company": {"symbol": "DEMO", "name": "人工验收公司", "exchange": "SYNTHETIC",
+                        "currency": "CNY", "available_at": "2020-01-01T00:00:00Z", "source": "人工验收"},
+            "annual": [
+                {"period_start": "2023-01-01", "period_end": "2023-12-31", "available_at": "2024-04-20T08:00:00Z",
+                 "source": "人工验收", "currency": "CNY", "revenue": 100, "net_income": 10},
+                {"period_start": "2024-01-01", "period_end": "2024-12-31", "available_at": "2025-04-20T08:00:00Z",
+                 "source": "人工验收", "currency": "CNY", "revenue": 120, "net_income": 12},
+            ], "market": [],
+        }))
+        company_token = bridge._tools._register_selection("company-analysis", "company_input", company_input)["token"]
+        window.evaluate_js('showTool("company"); true')
+        expect_js('selectedTool==="company" && document.querySelector(".runbar button[data-action=company-analysis]")!==null')
+        window.evaluate_js(f'writeDraft("company-analysis","company_input","{company_token}"); true')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=company-analysis]").click(); true')
+        expect_js(
+            '!busy && toolResults["company-analysis"]?.ok && '
+            'toolResults["company-analysis"].result.data.report.metrics.revenue_growth.value===0.2 && '
+            'toolResults["company-analysis"].result.data.report.source_verified===false && '
+            'document.querySelector(".result-table").textContent.includes("人工验收公司")'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[3].click(); true')
         expect_js(
             'selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null && document.querySelectorAll("nav [data-subtool]").length===6 && !document.querySelector("#subnav-1")'
@@ -663,7 +693,7 @@ def _webview_smoke(
             "durable task history visible through native bridge, read-only after restart, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
-            + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            + "7 icons and all 15 child tools, native synthetic company analysis, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)

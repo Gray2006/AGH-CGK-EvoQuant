@@ -49,7 +49,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 ## 桌面工作台
 
-Studio 2 中文桌面工作台采用单窗口、七大分类与十四个二级入口，默认展开当前分类。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。48 个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
+Studio 2 中文桌面工作台采用单窗口、七大分类与十五个二级入口，默认展开当前分类。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。多个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
 
 ```bash
 python -m pip install -e ".[studio]"
