@@ -586,12 +586,20 @@ add(
         text("instrument", "标的", "BTC-USDT"),
     ),
 )
+
 add(
     "replay",
     "历史报告独立复验",
     "history",
     "按明确记录调用对应验证器，所有结果为本地研究。",
     (runid("run", "工作区报告"),),
+)
+add(
+    "task-history",
+    "查看跨会话任务记录",
+    "history",
+    "只读显示开始、完成与未确认状态。不自动重跑，也不代表报告已经重新验证。",
+    (integer("limit", "最近任务数", 30, 1, 100),),
 )
 
 add(
@@ -683,14 +691,18 @@ class LocalTools:
     def runs(self):
         result = []
         for p in self.workspace.iterdir():
-            if (
-                RUN_PATTERN.fullmatch(p.name)
-                and not p.is_symlink()
-                and p.is_dir()
-                and p.resolve().parent == self.workspace
-            ):
-                result.append(p.name)
-        return sorted(result, reverse=True)[:300]
+            try:
+                if (
+                    RUN_PATTERN.fullmatch(p.name)
+                    and not p.is_symlink()
+                    and p.is_dir()
+                    and p.resolve().parent == self.workspace
+                ):
+                    # UUID lexical order is random, not creation/update order.
+                    result.append((p.stat().st_mtime_ns, p.name))
+            except OSError:
+                continue
+        return [name for _, name in sorted(result, reverse=True)[:300]]
 
     def _parse(self, action, values):
         if not isinstance(action, str) or action not in ACTIONS or type(values) is not dict:
@@ -800,6 +812,10 @@ class LocalTools:
         w = self.workspace
         csv, profile = a.get("csv"), a.get("profile")
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
+        if action == "task-history":
+            from .desktop_task_log import DesktopTaskLog
+
+            return {"schema": "evoquant.desktop-task-history/1", "tasks": DesktopTaskLog(w).recent(a["limit"])}
         if action == "preview":
             return svc.preview(csv, profile)
         if action in (HISTORICAL, SNAPSHOT):
@@ -1605,6 +1621,12 @@ def visible_result(value):
         table = [
             {"日期": row[0], "开盘": row[1], "收盘": row[2], "成交量": row[3], "可交易": row[4]}
             for row in value["rows"][:200]
+        ]
+    elif isinstance(data, dict) and data.get("schema") == "evoquant.desktop-task-history/1":
+        table = [
+            {"任务": t["title"], "开始（UTC）": t["started_at"], "完成（UTC）": t["finished_at"],
+             "状态": t["status"], "说明": t["detail"], "报告标识": t["run"]}
+            for t in data["tasks"]
         ]
     elif isinstance(data, dict) and isinstance(data.get("tasks"), list):
         table = data["tasks"]

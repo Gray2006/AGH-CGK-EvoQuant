@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ from . import __version__
 from . import desktop_service as svc
 from .dashboard import MARKETS, Snapshot, backtest_snapshot, portfolio_snapshot
 from .data import FIELDS
+from .desktop_task_log import DesktopTaskLog
 from .engine import Config
 from .market import mechanism_fixtures
 from .portfolio import DSL_SCHEMA, SCHEMA, load_portfolio
@@ -204,31 +206,69 @@ class Studio2:
         self._native_process = None
         self._window = None
         self._tools = LocalTools(self._workspace)
+        self._task_log = DesktopTaskLog(self._workspace)
 
     def state(self) -> dict:
+        warning = ""
+        try:
+            tasks = self._task_log.recent()
+        except (OSError, ValueError, sqlite3.Error):
+            # Keep the application and existing result views available. Do not repair
+            # or silently replace a user's unreadable history database.
+            warning = "持久任务记录暂不可读取；未覆盖原记录"
+            with self._state_lock:
+                tasks = [dict(task) for task in self._tasks]
         with self._state_lock:
             return {
                 "version": __version__,
                 "snapshots": {scope: _view(snap) for scope, snap in self._snapshots.items()},
-                "tasks": [dict(task) for task in self._tasks],
+                "tasks": tasks,
+                "task_history_warning": warning,
             }
 
-    def _execute(self, title, action):
+    def _begin_task(self, operation, title, task):
+        ident = self._task_log.begin(operation, title)
+        with self._state_lock:
+            self._tasks.appendleft(task)
+        return ident
+
+    def _finish_task(self, ident, task, *, success, run_id=None):
+        try:
+            self._task_log.finish(ident, success=success, run_id=run_id)
+        except (OSError, ValueError, sqlite3.Error):
+            with self._state_lock:
+                task.update(status="待核对", detail="本地操作已返回，但任务完成回执写入失败；不会自动重跑")
+            return "任务完成回执未写入；已有报告保留，请另行复验"
+        with self._state_lock:
+            task.update(status="完成" if success else "失败",
+                        detail="本地操作已返回；报告与收益状态须另行复验" if success else "未接受此次新结果")
+        return ""
+
+    def _known_run(self, output):
+        path = output.get("path") if isinstance(output, dict) else None
+        if isinstance(path, Path):
+            try:
+                return self._tools._run_path(path.name).name if path.parent.resolve() == self._workspace else None
+            except (OSError, ValueError):
+                return None
+        return None
+
+    def _execute(self, title, action, operation):
         if not self._run_lock.acquire(blocking=False):
             return {"ok": False, "error": "已有研究执行中，请等待该项完成。"}
         task = {"title": title, "status": "运行中", "detail": "本地引擎 · 尚无结果"}
-        with self._state_lock:
-            self._tasks.appendleft(task)
+        ident = None
         try:
+            ident = self._begin_task(operation, title, task)
             record = action()
             scope = record.snapshot.market
             with self._state_lock:
                 self._snapshots[scope] = record
-                task.update(status="完成", detail="本地独立复验通过")
-            return {"ok": True, "scope": scope}
+            warning = self._finish_task(ident, task, success=True, run_id=record.snapshot.run)
+            return {"ok": True, "scope": scope, **({"message": warning} if warning else {})}
         except Exception as exc:  # noqa: BLE001
-            with self._state_lock:
-                task.update(status="失败", detail="未接受新结果")
+            if ident is not None:
+                self._finish_task(ident, task, success=False)
             return {"ok": False, "error": str(exc)[:400]}
         finally:
             self._run_lock.release()
@@ -255,7 +295,7 @@ class Studio2:
             )
             return _backtest_record(output)
 
-        return self._execute(MARKETS[scope] + " · 人工演示", run)
+        return self._execute(MARKETS[scope] + " · 人工演示", run, "demo")
 
     def reports(self) -> list:
         # Only known immediate run directories; no arbitrary paths exposed.
@@ -283,7 +323,7 @@ class Studio2:
                 return _backtest_record(svc.reopen(path))
             return _portfolio_with_prices(svc.reopen_portfolio(path))
 
-        return self._execute("历史报告复验", run)
+        return self._execute("历史报告复验", run, "replay")
 
     def tool_catalog(self) -> dict:
         return {"actions": self._tools.specs(), "runs": self._tools.runs(), "updates": self._tools.update_status()}
@@ -312,9 +352,10 @@ class Studio2:
         if not self._run_lock.acquire(blocking=False):
             return {"ok": False, "error": "已有研究执行中，请等待"}
         task = {"title": ACTIONS[action].title, "status": "运行中", "detail": "本地操作"}
+        ident = None
         try:
-            with self._state_lock:
-                self._tasks.appendleft(task)
+            if action not in {"task-history", "quote-poll"}:
+                ident = self._begin_task(action, ACTIONS[action].title, task)
             output = self._tools.execute(action, values)
             # Update the dashboard only from verified continuous reports.
             record = None
@@ -330,17 +371,19 @@ class Studio2:
             with self._state_lock:
                 if record:
                     self._snapshots[record.snapshot.market] = record
-                task.update(status="完成", detail="本地操作完成；结果状态以实际报告为准")
+            runs = self._tools.runs()
+            warning = self._finish_task(ident, task, success=True, run_id=self._known_run(output)) if ident else ""
             return {
                 "ok": True,
                 "tool": ACTIONS[action].tool,
                 "action": action,
                 "result": payload,
-                "runs": self._tools.runs(),
+                "runs": runs,
+                **({"journal_warning": warning} if warning else {}),
             }
         except Exception as exc:  # noqa: BLE001
-            with self._state_lock:
-                task.update(status="失败", detail="未接受新结果")
+            if ident is not None:
+                self._finish_task(ident, task, success=False)
             return {"ok": False, "error": str(exc)[:400]}
         finally:
             self._run_lock.release()
@@ -602,8 +645,22 @@ def _webview_smoke(
         expect_js(
             '!busy && selectedTool==="history" && toolResults.replay && toolResults.replay.ok && toolResults.replay.result.data.verified===true'
         )
+        # Actual rendered task-history query is read-only and survives a new bridge instance.
+        run_id = bridge.state()["snapshots"]["GENERIC"]["run"]
+        reopened = Studio2(bridge._workspace)
+        assert not reopened.state()["snapshots"] and reopened.state()["tasks"][0]["run"] == run_id
+        window.evaluate_js('selectAction("task-history"); true')
+        expect_js('document.querySelector(".runbar button[data-action=task-history]")!==null')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=task-history]").click(); true')
+        expect_js(
+            '!busy && toolResults["task-history"]?.ok && '
+            'document.querySelector(".result-table").textContent.includes("报告标识") && '
+            'document.querySelector(".result-table").textContent.includes("历史报告独立复验")'
+        )
+        assert reopened.state()["tasks"][0]["operation"] == "replay"
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
+            "durable task history visible through native bridge, read-only after restart, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
             + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",

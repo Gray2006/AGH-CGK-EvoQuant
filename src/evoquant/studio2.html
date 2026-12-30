@@ -633,7 +633,7 @@ function chart(s){
 }
 function tasks(){
   const list=state.tasks.slice(0,page===0?3:6);
-  return box("本次会话 · 研究任务",list.length?list.map((t,i)=>'<div class="task"><div class="row"><b>'+esc(t.title)+'</b><small class="'+(t.status==="失败"?"down":"up")+'">'+esc(t.status)+'</small></div><div class="track '+(t.status==="运行中"?"indeterminate":"")+'"><div style="width:'+(t.status==="运行中"?"100":"100")+'%;background:'+(t.status==="失败"?"#ff8494":i===1?"#819eff":"#44dfbe")+'"></div></div><small>'+esc(t.detail)+'</small></div>').join(""):empty("本次会话尚无运行任务"),"research-panel",4);
+  return box("最近研究任务 · 跨会话",list.length?list.map((t,i)=>'<div class="task"><div class="row"><b>'+esc(t.title)+'</b><small class="'+(t.status==="失败"||t.status==="待核对"?"down":"up")+'">'+esc(t.status)+'</small></div><div class="track '+(t.status==="运行中"?"indeterminate":"")+'"><div style="width:'+(t.status==="运行中"?"100":"100")+'%;background:'+(t.status==="失败"||t.status==="待核对"?"#ff8494":i===1?"#819eff":"#44dfbe")+'"></div></div><small>'+esc(t.detail)+(t.started_at?' · '+esc(t.started_at):'')+'</small></div>').join(""):empty(state.task_history_warning||"尚无任务记录"),"research-panel",4);
 }
 function holdings(s){
   let body=s?.rows?.length?'<div class="table-scroll"><table><thead><tr>'+["标的","期末价","日涨跌","数量","市值","占总权益"].map(v=>"<th>"+v+"</th>").join("")+'</tr></thead><tbody>'+s.rows.map(([n,q,p,v,w],i)=>'<tr><td><i class="dot" style="background:'+["#44dfbe","#819eff","#b69bff","#f4be71"][i%4]+'"></i>'+esc(n)+'</td><td>'+money(p)+'</td><td class="'+(num(s.daily_changes?.[n])>=0?'up':'down')+'">'+percent(s.daily_changes?.[n])+'</td><td>'+esc(q)+'</td><td>'+money(v)+'</td><td>'+percent(w)+'</td></tr>').join("")+'</tbody></table></div>':empty(s?"该报告期末无持仓":"尚无已复验持仓");
@@ -736,6 +736,7 @@ function toolPage(){
   b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
   if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
   b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  if(selectedTool==="history"&&id==="task-history")b+='<p class="note">历史回执不是已复验报告。选择“历史报告独立复验”手动核对；未知状态不自动重跑。</p>';
   if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
   return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
 }
@@ -772,7 +773,7 @@ async function runTool(id,automated=false){
   busy=true;render();
   try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
     if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}
-      else if(!automated)message("本地操作完成")}
+      else if(!automated)message(r.journal_warning||"本地操作完成")}
     else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
   }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
   finally{await finishLocalJob();}
