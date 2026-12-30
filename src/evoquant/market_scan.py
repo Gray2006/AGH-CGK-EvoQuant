@@ -119,15 +119,15 @@ class Feature:
     ranks: tuple[float, ...]
 
 
-def _config(value):
+def _config(value, *, min_sessions=11):
     _fields(value, ("schema", "as_of", "sessions", "scope", "dataset_kind", "source", "roster_source"))
     if value["schema"] != SCHEMA or value["scope"] not in ("mainboard", "all") or value["dataset_kind"] not in (
         "declared_full", "sample", "synthetic"
     ):
         raise ValueError("invalid market scan configuration")
     sessions = value["sessions"]
-    if not isinstance(sessions, list) or not 11 <= len(sessions) <= MAX_SESSIONS:
-        raise ValueError("11..120 declared exchange sessions required")
+    if not isinstance(sessions, list) or not min_sessions <= len(sessions) <= MAX_SESSIONS:
+        raise ValueError(f"{min_sessions}..120 declared exchange sessions required")
     if sessions != sorted({_day(x) for x in sessions}):
         raise ValueError("sessions must be unique and increasing")
     as_of = _stamp(value["as_of"])
@@ -145,8 +145,8 @@ def _cutoff(day, as_of):
     return min(as_of, _stamp(day + "T10:00:00Z"))
 
 
-def _load(config, roster_raw, price_raw):
-    sessions, as_of = _config(config)
+def _load(config, roster_raw, price_raw, *, min_sessions=11):
+    sessions, as_of = _config(config, min_sessions=min_sessions)
     roster = {x: {} for x in sessions}
     for day, symbol, sector, status, known_at in _rows(roster_raw, ROSTER):
         _symbol(symbol)

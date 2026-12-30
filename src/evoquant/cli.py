@@ -25,6 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     scan_output = scanner.add_mutually_exclusive_group(required=True)
     scan_output.add_argument("--out", type=Path)
     scan_output.add_argument("--verify", type=Path)
+    from .market_archive import configure_parser as configure_archive
+
+    configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
     for name in ("demo", "backtest"):
         sub = actions.add_parser(name)
         sub.add_argument("--out", type=Path, required=True)
@@ -312,6 +315,11 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action == "market-archive":
+            from .market_archive import run_cli
+
+            run_cli(args)
+            return 0
         if args.action == "market-scan":
             from .market_scan import run_cli
 
