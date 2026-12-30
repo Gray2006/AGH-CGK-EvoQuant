@@ -8,7 +8,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from evoquant.mobile import export_mobile
 
@@ -51,9 +51,7 @@ try:
             page.on("request", lambda req: requests.append(req.url))
             page.goto(url + "index.html")
             page.locator("#file").set_input_files(str(args.report))
-            page.wait_for_function(
-                "ready=>document.getElementById('ready').textContent===String(ready)", arg=coverage["feature_ready"]
-            )
+            expect(page.locator("#ready")).to_have_text(str(coverage["feature_ready"]))
             assert page.locator("#coverage").inner_text() == f"{100 * coverage['coverage']:.2f}%"
             assert page.locator("#rankings .rank").count() == 5
             assert report["session"] in page.locator("#notice").inner_text()
@@ -81,22 +79,24 @@ try:
             page.locator("#calculate").click()
             assert "800.00" in page.locator("#risk-result").inner_text()
             assert "320.00" in page.locator("#risk-result").inner_text()
+            page.evaluate("window.scrollTo(0,0)")
             page.screenshot(path=str(args.out / f"mobile-risk-{width}.png"), full_page=True)
             page.locator("[data-view=market]").click()
             page.locator("#file").set_input_files(
                 {"name": "invalid.json", "mimeType": "application/json", "buffer": b"{}"}
             )
-            page.wait_for_function("document.getElementById('notice').textContent.includes('导入失败')")
+            expect(page.locator("#notice")).to_contain_text("导入失败")
             assert page.locator("#ready").inner_text() == str(coverage["feature_ready"])
             page.evaluate("navigator.serviceWorker.ready")
-            page.wait_for_function("navigator.serviceWorker.controller !== null")
+            # The ready worker may need one navigation to control this page.
+            # Do not relax the app CSP or use eval-based polling.
+            page.reload()
+            assert page.evaluate("Boolean(navigator.serviceWorker.controller)")
             context.set_offline(True)
             page.reload()
             assert "尚未导入" in page.locator("#notice").inner_text()
             page.locator("#file").set_input_files(str(args.report))
-            page.wait_for_function(
-                "ready=>document.getElementById('ready').textContent===String(ready)", arg=coverage["feature_ready"]
-            )
+            expect(page.locator("#ready")).to_have_text(str(coverage["feature_ready"]))
             context.close()
         browser.close()
     assert not errors, errors

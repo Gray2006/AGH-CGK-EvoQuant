@@ -19,3 +19,22 @@ jobs:
           name: evoquant-android-preview
           path: android-preview/
           if-no-files-found: error
+  emulator-smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: evoquant-android-preview
+          path: android-preview
+      - name: Boot an official Android emulator and exercise APK
+        shell: bash
+        run: bash packaging/android/emulator-smoke.sh android-preview/EvoQuant-Android-preview.apk android-smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evoquant-android-smoke
+          path: android-smoke/
+          if-no-files-found: warn
