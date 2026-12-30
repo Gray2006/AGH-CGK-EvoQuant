@@ -13,7 +13,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 [![CI](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml/badge.svg)](https://github.com/Gray2006/AGH-CGK-EvoQuant/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 
-[核心能力](#核心能力) · [桌面工作台](#桌面工作台) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [跨市场研究](#跨市场迁移研究) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
+[核心能力](#核心能力) · [桌面工作台](#桌面工作台) · [手机与在线研究](#手机与在线研究) · [快速开始](#快速开始) · [CGK 策略学习](#接入-cgk) · [滚动验证](#滚动样本外与成本压力) · [多市场适配](#多市场统一契约) · [跨市场研究](#跨市场迁移研究) · [架构](#架构) · [更新记录](CHANGELOG.md) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
 
 </div>
 
@@ -25,7 +25,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 > **默认离线研究与模拟。** [OKX VPS 快连](docs/OKX_TRADING.md) 为独立实验功能，启用实盘自动交易后会使用真实资金下单。尚未完成交易所联机验收。
 
-**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/EvoQuant-0.9.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/agh_cgk_evoquant-0.9.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+**[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.11.0/EvoQuant-0.11.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.11.0/agh_cgk_evoquant-0.11.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 
 ## 核心能力
 
@@ -46,24 +46,39 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 - **合约离线研究**：线性 USDT 多空、横截面因子、ATR 风险预算、保证金与资金费、费用归因、训练冻结和独立影子账本；可选 CGK 记录训练门禁。[合约研究](docs/DERIVATIVES.md)
 - **多策略、多资产组合**：同币种共享现金、动态权重与再平衡、组合级风控，训练挖掘结果经复验自动组配并锁定样本外。[组合研究](docs/PORTFOLIO.md) · [冻结组合](docs/PORTFOLIO_COMPOSE.md)
 - **训练诊断与数据审查**：多资产来源审查、显式账户资金流对账、CGK 人工训练门限学习记录；风险与证据缺失明确区分，不将复验当收益证明。[数据审查](docs/MULTIASSET_DATA_QUALITY.md) · [账户对账](docs/VPS_ACCOUNT_RECONCILIATION.md) · [训练诊断](docs/FACTOR_GATE_DIAGNOSTICS.md)
+- **全市场扫描与板块联动**：主板/市场名单覆盖检查、时点行情与板块横截面因子、四类独立目标排名；校准不足不输出概率。逐日源数据归档、快照哈希与可重放验证。[行情归档](docs/MARKET_ARCHIVE.md)
+- **交易与空仓决策学习**：训练与留出隔离，比较持有期限及双倍费用，保留失败实验与 CGK 训练回执。[决策学习](docs/DECISION_LEARNING.md)
+- **共享在线研究终端（可选）**：电脑和手机通过同一受认证后端运行 19 项核心研究任务，断开后服务器继续、报告共享且可复验；A 股公开分钟快照有明确时效。非完整桌面功能或公网托管。[在线使用说明](docs/ONLINE_GATEWAY.md)
 - **完整可复现的桌面研究**：净值、回撤、费用、逐笔模拟订单、运行清单与离线复验同屏查看。[桌面工作台](#桌面工作台)
 
-> **正式版验证范围：** [v0.9.0 发行验收与限制](docs/releases/v0.9.0.md)。真实历史文件可经快照复核；示例及策略对照不证明盈利能力。实时只读行情、持久模拟账本、策略工坊、CGK 有界主动探索、多因子结构挖掘、组合研究、独立外部首次结果承诺与线性永续合约离线研究、独立多时段留出、VPS 多维研究门槛及可中断恢复的本地批任务均已纳入当前版本。
+> **正式版验证范围：** [v0.11.0 发行验收与限制](docs/releases/v0.11.0.md)。真实历史文件可经快照复核；示例及策略对照不证明盈利能力。实时只读行情、持久模拟账本、策略工坊、CGK 有界主动探索、多因子结构挖掘、组合研究、独立外部首次结果承诺与线性永续合约离线研究、独立多时段留出、VPS 多维研究门槛及可中断恢复的本地批任务均已纳入当前版本。
 
 ## 桌面工作台
 
-Studio 2 中文桌面工作台采用单窗口、七大分类与十四个二级入口，默认展开当前分类。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。45 个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
+Studio 2 中文桌面工作台采用单窗口、七大分类与十四个二级入口，默认展开当前分类。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。48 个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
 
 ```bash
 python -m pip install -e ".[studio]"
 python -m evoquant.studio2
 ```
 
-Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/EvoQuant-0.9.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python（需要 Windows Edge WebView2 Runtime）。[桌面使用说明](docs/DESKTOP.md)。
+Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.11.0/EvoQuant-0.11.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python（需要 Windows Edge WebView2 Runtime）。[桌面使用说明](docs/DESKTOP.md)。
+
+## 手机与在线研究
+
+同一私有后端支持桌面浏览器和手机尺寸界面，无需手机承担完整计算。连接需本人令牌；任务提交后关闭页面不会中止服务器计算，重连可查同一报告。服务器必须保持运行，未自动部署公网或连接券商。
+
+```bash
+python -m pip install "agh-cgk-evoquant[online,cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.11.0"
+python -m evoquant online-init --workspace evo-online-workspace
+python -m evoquant online-serve --workspace evo-online-workspace --enable-sina
+```
+
+先在服务器本机浏览器打开 `http://127.0.0.1:8765`，从私有工作区读取本人令牌。手机跨设备访问需自己配置可信 HTTPS 和私有网络，[在线操作与安全边界](docs/ONLINE_GATEWAY.md)。仅需要离线手机报告浏览时，使用 [Mobile 查看器](docs/MOBILE.md)；Android APK 源码为独立测试预览，未验收真机、不是正式 APK 发行。
 
 ## 实时行情及数据健康
 
-可选公开 OKX 现货快照与四市场授权本地报价，独立时效标注、持久缓存、失效降级及速率约束，原生工作台可按可见状态刷新。无账户或交易通道。[实时行情与数据边界](docs/LIVE_DATA.md)。
+可选公开 OKX 现货快照、A 股单票分钟源与四市场授权本地报价，独立时效标注、持久缓存、失效降级及速率约束，原生工作台可按可见状态刷新，在线版 A 股分钟源单独显式开启；不等于全市场逐笔实时订阅。无账户或交易通道。[实时行情与数据边界](docs/LIVE_DATA.md)。
 
 ## 历史行情驱动的研究闭环
 
@@ -75,28 +90,28 @@ Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK
 
 ## 快速开始
 
-Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 默认启动 Studio 2，设置页可查询更新并明确打开原版 Tk 工作台；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.9.0.md)。
+Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 默认启动 Studio 2，设置页可查询更新并明确打开原版 Tk 工作台；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.11.0.md)。
 
-Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/agh_cgk_evoquant-0.9.0-py3-none-any.whl)**，进入下载文件所在目录：
+Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.11.0/agh_cgk_evoquant-0.11.0-py3-none-any.whl)**，进入下载文件所在目录：
 
 ```bash
-python -m pip install --no-index ./agh_cgk_evoquant-0.9.0-py3-none-any.whl
+python -m pip install --no-index ./agh_cgk_evoquant-0.11.0-py3-none-any.whl
 python -m evoquant --version
-python -m evoquant demo --offline --out runs/v090-demo
-python -m evoquant replay runs/v090-demo/manifest.json
+python -m evoquant demo --offline --out runs/v0110-demo
+python -m evoquant replay runs/v0110-demo/manifest.json
 ```
 
-[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/agh_cgk_evoquant-0.9.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.9.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
+[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.11.0/agh_cgk_evoquant-0.11.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.11.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
 
 也可从固定 Git 标签安装（需 Git 和首次联网安装）：
 
 ```bash
-python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.9.0"
+python -m pip install "git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.11.0"
 ```
 
-如需开发测试和完整源码，可执行 `git clone --branch v0.9.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
+如需开发测试和完整源码，可执行 `git clone --branch v0.11.0 https://github.com/Gray2006/AGH-CGK-EvoQuant.git` 后进入该目录。
 
-打开 `runs/v090-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.9.0 按同一契约复验或续接；旧版数据不改写。
+打开 `runs/v0110-demo/report.html` 查看模拟报告。示例使用 240 条**人工生成**行情，不是真实证券数据。JSON 保存全部账本和订单。输出目录须为新目录；旧开发候选的报告与数据库保留在原版本，不静默迁移。正式 v0.1.0 的已验证回测/市场报告和冻结学习账本可在 v0.11.0 按同一契约复验或续接；旧版数据不改写。
 
 导入自有数据：
 
@@ -120,7 +135,7 @@ python -m evoquant backtest --csv market.csv --out runs/my-study --lookback 20
 这一步是可选增强，需要 Git 与联网获取固定依赖；不是核心离线安装的必要步骤。
 
 ```bash
-python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.9.0"
+python -m pip install "agh-cgk-evoquant[cgk] @ git+https://github.com/Gray2006/AGH-CGK-EvoQuant.git@v0.11.0"
 python -m evoquant research --db runs/v070-research.sqlite --budget 2
 python -m evoquant research --db runs/v070-research.sqlite --budget 2
 python -m evoquant research --db runs/v070-research.sqlite --budget 0
@@ -221,7 +236,7 @@ flowchart LR
 ## 文档与测试
 
 - [研发策划](docs/PROJECT_PLAN.md)
-- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.9.0.md)
+- [版本与历史变更](CHANGELOG.md) · [当前发行验收与限制](docs/releases/v0.11.0.md)
 - [验证方式、数据契约与适用范围](docs/VALIDATION.md)
 - [CGK 通用任务接口](https://github.com/Gray2006/AGH-CGK/blob/v1.2.0/docs/general-tasks.md)
 

@@ -7,7 +7,7 @@ import pytest
 from evoquant import updates
 
 
-def payload(tag="v0.10.0"):
+def payload(tag="v0.11.0"):
     name = f"EvoQuant-{tag[1:]}-windows-x64.zip"
     return {
         "tag_name": tag,
@@ -25,11 +25,11 @@ def payload(tag="v0.10.0"):
     }
 
 
-@pytest.mark.parametrize(("installed", "expected"), [("0.9.9", "available"), ("0.10.0", "current"), ("1.0.0", "ahead")])
+@pytest.mark.parametrize(("installed", "expected"), [("0.9.9", "available"), ("0.11.0", "current"), ("1.0.0", "ahead")])
 def test_numeric_x_y_z_comparison(installed, expected):
     info = updates.assess_release(payload(), installed)
     assert info.state == expected and info.desktop_asset
-    assert info.url == updates.RELEASES_URL + "/tag/v0.10.0"
+    assert info.url == updates.RELEASES_URL + "/tag/v0.11.0"
 
 
 @pytest.mark.parametrize(
@@ -99,12 +99,12 @@ def test_transport_response_size_and_validity():
 
 def test_cached_newer_notice_survives_restart_and_version_upgrade(tmp_path):
     path = tmp_path / "settings.json"
-    settings = updates.UpdateSettings(True, 100000, "v0.10.0", True)
+    settings = updates.UpdateSettings(True, 100000, "v0.11.0", True)
     updates.save_settings(path, settings)
     recalled = updates.load_settings(path)
     assert recalled.prior_notice("0.9.9").state == "available"
-    assert recalled.prior_notice("0.10.0").state == "current"
+    assert recalled.prior_notice("0.11.0").state == "current"
     assert recalled.prior_notice("1.0.0").state == "ahead"
-    assert recalled.prior_notice("0.1.0").url == updates.RELEASES_URL + "/tag/v0.10.0"
+    assert recalled.prior_notice("0.1.0").url == updates.RELEASES_URL + "/tag/v0.11.0"
     path.write_text('{"automatic":false,"last_attempt":1000}')
     assert updates.load_settings(path) == updates.UpdateSettings(False, 1000)

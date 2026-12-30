@@ -376,6 +376,85 @@ def learn_family(workspace: Path, path: Path, budget: int = 32) -> dict:
     return {"path": db, "report": receipt, "verified": True}
 
 
+def _decision_inputs(path, source):
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择本地冻结决策研究目录")
+    if source == "synthetic":
+        return synthetic(), None
+    csv = path / "market.csv"
+    if csv.is_symlink() or not csv.is_file():
+        raise ValueError("冻结行情输入无效")
+    if source == "user_csv":
+        return load(csv), None
+    if source == "market_profile":
+        market = load_market(csv, load_profile(path / "profile.json"))
+        return market.snapshot, market
+    raise ValueError("未知决策研究数据来源")
+
+
+def decision_experiment(workspace, csv, profile, config, *, train=80, test=40, gap=1):
+    from dataclasses import replace
+
+    from .decision_learning import decision_study
+    from .strategy_research import write_report
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    market = load_market(csv, load_profile(profile)) if profile else None
+    snapshot = market.snapshot if market else load(csv) if csv else synthetic()
+    source = "market_profile" if market else "user_csv" if csv else "synthetic"
+    if market:
+        config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+    report = decision_study(
+        snapshot, config=config, source=source, market=market, min_train=train, test_size=test, gap=gap
+    )
+    out = new_run(workspace, "decision")
+    out.mkdir()
+    if csv:
+        (out / "market.csv").write_bytes(snapshot.raw)
+    if market:
+        (out / "profile.json").write_bytes(encoded(market.profile.__dict__))
+    write_report(out / "report.json", report)
+    return reopen_decision(out)
+
+
+def reopen_decision(path):
+    from .decision_learning import verify_study
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择本地冻结决策研究目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    snapshot, market = _decision_inputs(path, report.get("source"))
+    if not verify_study(snapshot, report, market=market):
+        raise ValueError("决策研究报告或冻结输入复验不一致")
+    return {
+        "path": path,
+        "report": report,
+        "verified": True,
+        "source": "人工样本" if report["source"] == "synthetic" else "用户提供历史行情",
+    }
+
+
+def learn_decision(workspace, path, budget):
+    from .decision_learning import learn_training
+
+    verified = reopen_decision(path)
+    report = verified["report"]
+    snapshot, market = _decision_inputs(path, report["source"])
+    db = workspace / "decision-training.sqlite"
+    receipt = learn_training(snapshot, report, db, market=market, budget=budget)
+    return {
+        "path": db,
+        "study_report_id": path.name,
+        "report": receipt,
+        "verified": True,
+        "new_training_receipts": receipt["new_receipts"],
+        "complete": receipt["complete"],
+        "holdout_ingested": False,
+    }
+
+
 def _freeze_external(workspace: Path, manifest_path: Path, *, kind: str = "external") -> Path:
     from .independent_validation import MANIFEST_SCHEMA, MAX_INPUT_BYTES, MAX_UNITS, _contained, _identifier
     from .strategy_research import read_object

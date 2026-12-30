@@ -108,6 +108,45 @@ jobs:
             "$venv/bin/python" -m evoquant swap-window-study --manifest "$venv/windows/manifest.json" --plan "$venv/windows/plan.json" --out "$venv/windows/report.json"
             "$venv/bin/python" -m evoquant verify-swap-window --manifest "$venv/windows/manifest.json" --plan "$venv/windows/plan.json" --report "$venv/windows/report.json"
           done
+      - name: Verify installed online resources and optional gateway from the wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          WHEEL=$(realpath dist/*.whl)
+          for venv in /tmp/evoquant-release-wheel /tmp/evoquant-release-source; do
+            (cd /tmp && "$venv/bin/python" -c 'from importlib.resources import files; p=files("evoquant"); assert all(p.joinpath(a,b).is_file() for a,b in (("online_app","index.html"),("online_app","app.js"),("online_app","style.css"),("mobile_app","index.html"),("mobile_app","icon-192.png")))')
+          done
+          /tmp/evoquant-release-wheel/bin/python -m pip install "$WHEEL[online,online-test]"
+          /tmp/evoquant-release-wheel/bin/python -m pip check
+          cd /tmp
+          /tmp/evoquant-release-wheel/bin/python - <<'PYTHON'
+          from fastapi.testclient import TestClient
+          from tempfile import TemporaryDirectory
+          from pathlib import Path
+          from time import sleep
+          from hashlib import sha256
+          from evoquant.online import initialize, create_app
+          from evoquant import __version__
+          with TemporaryDirectory() as d:
+              root = Path(d) / "workspace"
+              initialize(root)
+              token = (root / "owner.token").read_text(encoding="ascii").strip()
+              auth = {"Authorization": "Bearer " + token}
+              with TestClient(create_app(root)) as client:
+                  assert client.get("/").status_code == 200 and client.get("/static/app.js").status_code == 200
+                  assert client.get("/api/v1/catalog").status_code == 401
+                  assert client.get("/api/v1/catalog", headers=auth).json()["version"] == __version__
+                  ident = client.post("/api/v1/jobs", headers=auth, json={"request_id":"a"*32,"action":"backtest","values":{}}).json()["id"]
+                  for _ in range(200):
+                      result = client.get("/api/v1/jobs/" + ident, headers=auth).json()
+                      if result["status"] not in ("queued", "running"):
+                          break
+                      sleep(0.05)
+                  assert result["status"] == "succeeded", result.get("error")
+                  artifact = client.get("/api/v1/jobs/" + ident + "/artifact", headers=auth)
+                  assert sha256(artifact.content).hexdigest() == result["result"]["receipt"]["artifact_sha256"]
+          print("Installed wheel online gateway and report replay PASS")
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: evoquant-python-distributions
@@ -345,3 +384,98 @@ jobs:
           gh release view v0.9.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
           PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.8.0"); assert r.state=="available" and r.latest=="v0.9.0" and r.desktop_asset; print(r)'
+
+  online-gateway:
+    uses: ./.github/workflows/online-gateway.yml
+
+  release-v0110:
+    # Only the maintainer-approved v0.11.0 main commit; candidate branches never publish.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.11.0]')
+    needs: [offline, cgk, package, desktop-windows, studio2-validation, studio2-frozen, online-gateway]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: evoquant-python-distributions
+          path: release/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio2-window-package
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: online-gateway-browser-proof
+          path: release/online
+      - name: Validate exact version, both runtimes, and uploaded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.11.0"
+          mkdir -p release/verified
+          cp release/python/agh_cgk_evoquant-0.11.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.11.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.11.0-windows-x64.zip release/verified/
+          (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
+          python - <<'PYTHON'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import json
+          from tarfile import open as taropen
+          from hashlib import sha256
+          with ZipFile("release/verified/EvoQuant-0.11.0-windows-x64.zip") as archive:
+              assert archive.testzip() is None
+              assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
+              assert sha256(archive.read("EvoQuant/Studio.html")).hexdigest() == sha256(Path("docs/studio.html").read_bytes()).hexdigest()
+              assert b"Copyright (c) 2026 Gray2006" in archive.read("EvoQuant/VPS-REFERENCE-LICENSE.txt")
+              native = archive.read("EvoQuant/studio2-frozen.txt")
+              assert b"Studio2 native bridge PASS:" in native and b"actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls" in native
+              assert b"7 icons and all 14 child tools" in native
+              old = archive.read("EvoQuant/studio2-fallback.txt")
+              assert b"GUI PASS:" in old and b"/dashboard-native-scroll-market/vps-batch-resume-export" in old
+              assert not any('/PIL/' in n or '/numpy/' in n for n in archive.namelist())
+              assert archive.read("EvoQuant/Online-Gateway-guide.md").replace(b"\r\n", b"\n") == Path("docs/ONLINE_GATEWAY.md").read_bytes()
+          with ZipFile("release/verified/agh_cgk_evoquant-0.11.0-py3-none-any.whl") as wheel:
+              assert wheel.testzip() is None
+              assert wheel.read("evoquant/studio2.html") == Path("src/evoquant/studio2.html").read_bytes()
+              for name in ("online_app/index.html", "online_app/app.js", "online_app/style.css", "online_app/manifest.webmanifest", "mobile_app/index.html", "online.py", "decision_learning.py"):
+                  assert wheel.read("evoquant/" + name) == Path("src/evoquant/" + name).read_bytes()
+          with taropen("release/verified/agh_cgk_evoquant-0.11.0.tar.gz") as source:
+              html = next(m for m in source.getmembers() if m.name.endswith('/src/evoquant/studio2.html'))
+              assert source.extractfile(html).read() == Path("src/evoquant/studio2.html").read_bytes()
+              for name in ("src/evoquant/online_app/app.js", "src/evoquant/online_app/index.html", "src/evoquant/mobile_app/index.html", "tests/studio2_lifecycle.cjs", "docs/ONLINE_GATEWAY.md"):
+                  member = next(m for m in source.getmembers() if m.name.endswith("/" + name))
+                  assert source.extractfile(member).read() == Path(name).read_bytes()
+          proof = json.loads(Path("release/online/receipt.json").read_text(encoding="utf-8"))
+          assert proof["job_count"] == 1 and proof["actual_server"] and proof["closed_then_reconnected"] and proof["desktop_replay_verified"]
+          assert proof["network_outside_loopback"] == 0 and proof["synthetic_research_fixture"] and not proof["provider_enabled"]
+          assert proof["phone_viewport"] == 390 and proof["desktop_viewport"] == 1440 and proof["engine_report_id"]
+          assert len(list(Path("release/verified").iterdir())) == 3
+          PYTHON
+          (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
+          cp docs/releases/v0.11.0.md release/notes.md
+          printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
+      - name: Publish only the validated exact v0.11.0 commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -z "$(git ls-remote --tags origin refs/tags/v0.11.0)"
+          if gh release view v0.11.0 >/dev/null 2>&1; then
+            echo "Existing release; refusing to overwrite"; exit 1
+          fi
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          gh release create v0.11.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.11.0" --notes-file release/notes.md
+          mkdir release/redownload
+          gh release download v0.11.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          (cd release/redownload && sha256sum -c SHA256SUMS.txt)
+          cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
+          gh release edit v0.11.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.11.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
+          PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.10.0"); assert r.state=="available" and r.latest=="v0.11.0" and r.desktop_asset; print(r)'

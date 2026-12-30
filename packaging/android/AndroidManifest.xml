@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.gray2006.evoquant.mobile" android:versionCode="1" android:versionName="0.9.0-mobile-preview">
+    package="io.github.gray2006.evoquant.mobile" android:versionCode="3" android:versionName="0.11.0-mobile-preview">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <application android:label="EvoQuant" android:icon="@drawable/evoquant_icon"
         android:theme="@android:style/Theme.Material.NoActionBar"

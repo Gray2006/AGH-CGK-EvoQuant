@@ -1,8 +1,7 @@
 # EvoQuant Mobile · independent preview
 
 An additive, dependency-free read-only mobile research viewer using the exact
-`evoquant.market-scan-report/1` output. This is a PWA candidate, not an APK or
-released mobile app. The original CLI and desktop remain unchanged.
+`evoquant.market-scan-report/1` output. This is a read-only browser viewer with an optional source-built Android preview, not a production mobile APK. The normal desktop and CLI remain available.
 
 ## Run locally
 
@@ -28,7 +27,7 @@ holdings. After reopening offline, import the report again.
   verification. Timestamp and historical/source limitations remain visible.
 - No account connection, market subscription, network model calls, trading,
   background alerts, report uploads, or automatic holdings persistence.
-- Future native Android packaging and supported realtime feeds are separate
+- Native Android runtime validation and whole-market realtime feeds are separate
   acceptance gates. Do not claim real-time coverage without a verified feed;
   leave desktop originals and existing versions intact.
 
@@ -44,3 +43,5 @@ The script creates a disposable testing signature. This is not a production
 signing key or Play Store release; installing later previews with distinct
 keys may require uninstalling the previous preview. No user data is bundled.
 A built APK and verified signature are not proof of actual handset behavior.
+
+For the authenticated online research browser interface instead, see [Online gateway](ONLINE_GATEWAY.md). It is not the offline APK shell.

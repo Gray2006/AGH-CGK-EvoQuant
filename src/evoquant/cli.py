@@ -30,6 +30,29 @@ def main(argv: list[str] | None = None) -> int:
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
+    for action in ("online-init", "online-serve"):
+        online = actions.add_parser(action, help="optional authenticated single-owner research gateway")
+        online.add_argument("--workspace", type=Path, required=True)
+        if action == "online-serve":
+            online.add_argument("--host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+            online.add_argument("--port", type=int, default=8765)
+            online.add_argument("--tls-cert", type=Path)
+            online.add_argument("--tls-key", type=Path)
+            online.add_argument("--enable-sina", action="store_true", help="explicit opt-in public A-share minute data")
+    for action in ("decision-study", "verify-decision-study", "decision-learn"):
+        decision = actions.add_parser(action, help="causal trade/cash/target-duration research, simulated only")
+        decision.add_argument("--csv", type=Path)
+        decision.add_argument("--profile", type=Path)
+        if action == "decision-study":
+            decision.add_argument("--out", type=Path, required=True)
+            decision.add_argument("--min-train", type=int, default=80)
+            decision.add_argument("--test-size", type=int, default=40)
+            decision.add_argument("--gap", type=int, default=1)
+        else:
+            decision.add_argument("--report", type=Path, required=True)
+        if action == "decision-learn":
+            decision.add_argument("--db", type=Path, required=True)
+            decision.add_argument("--budget", type=int, default=72)
     for name in ("demo", "backtest"):
         sub = actions.add_parser(name)
         sub.add_argument("--out", type=Path, required=True)
@@ -317,6 +340,77 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action in {"online-init", "online-serve"}:
+            from .online import create_app, initialize
+
+            if args.action == "online-init":
+                initialize(args.workspace)
+                print("CREATED: private workspace; read owner.token locally, never share the token")
+            else:
+                if not 1024 <= args.port <= 65535:
+                    raise ValueError("port must be 1024..65535")
+                if bool(args.tls_cert) != bool(args.tls_key) or (args.host == "0.0.0.0" and not args.tls_cert):
+                    raise ValueError("network exposure requires explicit TLS certificate and key")
+                try:
+                    import uvicorn
+
+                    app = create_app(args.workspace, enable_sina=args.enable_sina)
+                except ImportError as exc:
+                    raise ValueError("install optional .[online] to run the gateway") from exc
+                uvicorn.run(
+                    app,
+                    host=args.host,
+                    port=args.port,
+                    ssl_certfile=str(args.tls_cert) if args.tls_cert else None,
+                    ssl_keyfile=str(args.tls_key) if args.tls_key else None,
+                    access_log=False,
+                    limit_concurrency=24,
+                )
+            return 0
+        if args.action in {"decision-study", "verify-decision-study", "decision-learn"}:
+            from .decision_learning import decision_study, learn_training, verify_study
+            from .market import load_market, load_profile
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            market = None
+            config = Config()
+            if args.profile:
+                if not args.csv:
+                    raise ValueError("market profile requires CSV")
+                market = load_market(args.csv, load_profile(args.profile))
+                snapshot = market.snapshot
+                config = Config(fee_fixed=market.profile.fixed_fee, fee_bps="0")
+                source = "market_profile"
+            elif args.csv:
+                snapshot, source = load(args.csv), "user_csv"
+            else:
+                snapshot, source = synthetic(), "synthetic"
+            if args.action == "decision-study":
+                report = decision_study(
+                    snapshot,
+                    config=config,
+                    source=source,
+                    market=market,
+                    min_train=args.min_train,
+                    test_size=args.test_size,
+                    gap=args.gap,
+                )
+                write_report(args.out, report)
+                result = {
+                    "status": report["status"],
+                    "passed_folds": report["passed_folds"],
+                    "folds": len(report["folds"]),
+                }
+            else:
+                report = read_object(args.report, REPORT_LIMIT)
+                if args.action == "verify-decision-study":
+                    if not verify_study(snapshot, report, market=market):
+                        raise ValueError("decision study recomputation differs")
+                    result = {"status": "VERIFIED"}
+                else:
+                    result = learn_training(snapshot, report, args.db, market=market, budget=args.budget)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if args.action == "mobile-export":
             from .mobile import export_mobile
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agh-cgk-evoquant"
-version = "0.9.0"
+version = "0.11.0"
 description = "Reproducible, offline quantitative research and paper simulation"
 requires-python = ">=3.11"
 readme = "README.md"
@@ -13,6 +13,8 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
 studio = ["pywebview>=6,<7"]
+online = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "tzdata>=2025.1"]
+online-test = ["httpx>=0.28,<1"]
 cgk = ["agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@b77ac1e1d84e22c56a1156c43726e3ba3fc00157"]
 
 [project.scripts]
@@ -26,7 +28,7 @@ evoquant-studio = "evoquant.studio2:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-evoquant = ["assets/*.png", "mobile_app/*"]
+evoquant = ["assets/*.png", "mobile_app/*", "online_app/*"]
 "evoquant.vps_reference" = ["LICENSE.txt"]
 
 [tool.pytest.ini_options]
