@@ -382,6 +382,32 @@ def render_company_analysis(report):
     return "".join(output)
 
 
+
+def company_quote_context(report, store, provider, *, clock=None):
+    """Read the exact company code from an existing local quote cache; never revalue history."""
+    import re
+
+    from .live_data import now_ms
+
+    profile = report["company"]
+    match = re.fullmatch(r"(sh|sz)?([0-9]{6})(?:\.(SH|SZ))?", profile["symbol"], re.IGNORECASE)
+    if not match or profile["currency"] != "CNY":
+        raise ValueError("company quote context supports explicit mainland CNY securities")
+    code = match[2]
+    exchange = "sh" if code.startswith("60") else "sz" if code.startswith("00") else None
+    declared = [v.lower() for v in (match[1], match[3]) if v]
+    expected = {"SSE":"sh","SZSE":"sz","SH":"sh","SZ":"sz"}.get(profile["exchange"].upper())
+    if not exchange or expected != exchange or any(v != exchange for v in declared):
+        raise ValueError("company securities and exchange must identify the same mainboard listing")
+    observed_clock = (clock or now_ms)()
+    result = store.status(provider,"CN_A",code,clock=lambda:observed_clock)
+    quote = result["quote"]
+    if quote is not None and quote["currency"] != profile["currency"]:
+        raise ValueError("company quote currency mismatch")
+    return {"snapshot_ms":observed_clock,"historical_cutoff":report["as_of"],"status":result,
+            "network_calls":0,"historic_metrics_changed":False,"automatic_deployment":False,
+            "warning":"独立当前缓存观察，不回填历史估值；未认证外部来源或交易可执行性。"}
+
 def research_context(report, selection=None, allocation=None):
     """Side-by-side local reports only; never alter scores, rankings or allocations."""
     import re

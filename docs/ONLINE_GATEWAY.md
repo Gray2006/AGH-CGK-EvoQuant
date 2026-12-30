@@ -36,3 +36,7 @@ python -m pytest -q tests/test_online.py tests/test_decision_learning.py tests/t
 ```
 
 Actual HTTP test runs Uvicorn on loopback, submits a research job then closes the initial client, reconnects in a new client, verifies report identity, SHA and engine replay, and checks one job only. Separate phone-size and desktop-size Chromium/Edge integration uses the same server and tests browser reconnect and SHA verification. Source/test receipts do not certify a physical phone, APK upgrade, public TLS deployment, broker, whole-market live data, or strategy profitability.
+
+已缓存 A 股分钟观察可使用单次只读请求 `GET /api/v1/quote-watchlist?symbols=600000,000001`，仍须持有 owner token。最多 200 个不重复六位代码，单一 SQL 快照、统一捕获时点、保持请求顺序；缺失、过期、来源错误显式保留，不轮询、不额外请求行情提供方。不等同于全市场实时连接、逐笔报价或可成交价格，也不影响现有 /quote 单证券显式更新与退避。
+
+本地人工分钟缓存可运行 `PYTHONPATH=src python examples/minute_watchlist_benchmark.py` 对比逐证券打开数据库与单查询的中位耗时，并逐项确认状态一致。结果为本地服务层读取，不包含HTTP、供应商或交易延迟。

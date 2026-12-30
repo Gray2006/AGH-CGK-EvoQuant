@@ -29,3 +29,5 @@ stock profile、数据口径、可用时点、公式及缺项应与结果同时�
 建议 Studio2 action key `company-analysis`，tool `company`，必填文件字段 `company_input`，JSON 输出及元数据使用已有工作区和证据机制。
 
 公司资料可选 `industry`、`business_summary` 与 `financial_scope`（申报者明确口径；不自动校验不同报表口径）。五项研究关注提示分别针对收入下降、年度亏损、非正权益、负自由现金流和低于1倍的利息覆盖；缺失或过期独立标记，未触发并非低风险。命令行：`evoquant company-analysis --input <JSON> --out <report>`，使用 `--verify <report>` 可复算。可选 `--selection-context`、`--allocation-context` 附加原报告，只显示匹配证券和来源摘要，不复验原报告、不混合评分、不触发调仓。
+
+公司页另可明确指定已导入的本工作区报价缓存标识和来源（例如 `default` 与 `local:source`），按明确沪深证券身份读出独立当前缓存快照、新鲜度和时间；只支持明确标识 SSE/SZSE（或 SH/SZ）、CNY 的主板。不会发出网络请求、用当前报价回填报告历史估值或触发资金调度。

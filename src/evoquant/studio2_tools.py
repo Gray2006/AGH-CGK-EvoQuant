@@ -159,7 +159,9 @@ add(
     "同一公司时点的经营说明、已披露财务、估值、增长、现金流、偿债及风险关注项；缺失陈旧明示，不输出买卖评分。",
     (file("company_input","本地授权公司财务与行情 JSON",".json",required=True),
      file("company_selection","同证券已有选股研究报告（可选）",".json"),
-     file("company_allocation","同证券已有组合配权报告（可选）",".json")),
+     file("company_allocation","同证券已有组合配权报告（可选）",".json"),
+     text("company_quote_cache","已导入报价缓存标识（可选）",required=False),
+     text("company_quote_provider","同一报价缓存来源，例如 local:source（可选）",required=False)),
 )
 add(
     "market-scan",
@@ -1141,12 +1143,20 @@ class LocalTools:
             write_report(target,report)
             return {"path":target,"verified":False,"report":summary}
         if action == "company-analysis":
-            from .company_analysis import analyze_company_file, research_context
+            from .company_analysis import analyze_company_file, company_quote_context, research_context
             from .strategy_research import write_report
 
             report=analyze_company_file(a["company_input"])
             if a["company_selection"] or a["company_allocation"]:
                 report["research_context"]=research_context(report,a["company_selection"],a["company_allocation"])
+            cache, provider = a["company_quote_cache"], a["company_quote_provider"]
+            if cache or provider:
+                from .live_data import QuoteStore
+
+                if not cache or not provider or not ALIAS.fullmatch(cache):
+                    raise ValueError("须同时指定合法报价缓存标识与来源")
+                report["current_quote_context"] = company_quote_context(
+                    report, QuoteStore(self._owned_path("quotes",cache)), provider)
             target=self._owned_path(action,uuid4().hex,".json")
             write_report(target,report)
             return {"path":target,"verified":False,"report":report}
@@ -1875,6 +1885,14 @@ def visible_result(value):
                 table.append({"指标":m["label"],"数值":display,"状态":m["status"],"公式":m["formula"],"说明":m["detail"]})
             for r in data["financial_flags"]:
                 table.append({"关注项":r["label"],"状态":r["status"],"值":r["value"]})
+            current=data.get("current_quote_context")
+            if current:
+                row=current["status"]
+                quote=row["quote"] or {}
+                table.append({"研究上下文":"当前独立缓存报价","行情流":row["stream"],
+                              "最新价":quote.get("last"),"源时点毫秒":quote.get("source_time_ms"),
+                              "年龄毫秒":row["quote_age_ms"],"状态":row["status"],
+                              "用途":"不回填历史估值，不自动调度"})
             context=data.get("research_context")
             if context:
                 if context["selection"]:

@@ -658,8 +658,10 @@ class Online:
                 db.execute("UPDATE gate SET until_ms=? WHERE id=1", (max(start, finish) + delay,))
         with self.db() as db:
             row = db.execute("SELECT * FROM quotes WHERE symbol=?", (symbol,)).fetchone()
+        return self._quote_view(symbol, row, self.clock(), refreshed=permitted)
+
+    def _quote_view(self, symbol, row, current, *, refreshed=False):
         observed = json.loads(row["payload"]) if row and row["payload"] else None
-        current = self.clock()
         result = {
             "symbol": symbol,
             "enabled": self.enable_sina,
@@ -668,7 +670,7 @@ class Online:
             "freshness": classify(observed, current),
             "age_ms": current - observed["source_time_ms"] if observed else None,
             "provider_error": row["error"] if row else None,
-            "refresh_performed": permitted,
+            "refresh_performed": refreshed,
             "not_tick_realtime": True,
             "full_market_live": False,
         }
@@ -677,6 +679,29 @@ class Online:
             source = datetime.fromtimestamp(observed["source_time_ms"] / 1000, UTC) if observed else None
             result["session_clock"] = self.session_calendar.assess(as_of, source)
         return result
+
+
+    def quote_watchlist(self, symbols):
+        """One cached snapshot, no polling or rate-limit bypass; preserve caller order."""
+        if (type(symbols) is not list or not 1 <= len(symbols) <= 200
+                or any(type(symbol) is not str for symbol in symbols)
+                or len(set(symbols)) != len(symbols)):
+            raise ValueError("watchlist must contain 1..200 unique A-share codes")
+        for symbol in symbols:
+            ticker(symbol)
+        placeholders = ",".join("?" for _ in symbols)
+        with self.db() as db:
+            rows = {row["symbol"]:row for row in db.execute(
+                f"SELECT * FROM quotes WHERE symbol IN ({placeholders})", symbols)}
+        current = self.clock()
+        results = [self._quote_view(symbol, rows.get(symbol), current) for symbol in symbols]
+        counts = {}
+        for result in results:
+            key = result["freshness"]
+            counts[key] = counts.get(key, 0) + 1
+        return {"schema":"evoquant.cached-minute-watchlist/1","captured_ms":current,
+                "requested":len(symbols),"freshness_counts":counts,"results":results,
+                "network_calls":0,"full_market_live":False,"not_tick_realtime":True}
 
 
 def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, clock=now_ms, session_calendar=None):
@@ -830,6 +855,13 @@ def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, cloc
             media_type="application/octet-stream",
             headers={"X-Artifact-SHA256": info["sha256"]},
         )
+
+    @app.get("/api/v1/quote-watchlist")
+    def quote_watchlist(request: Request, symbols: str):
+        require(request)
+        if len(symbols) > 1399:
+            raise HTTPException(400, "Watchlist exceeds 200 symbols")
+        return call(service.quote_watchlist, symbols.split(","))
 
     @app.get("/api/v1/quote/{symbol}")
     def quote(symbol: str, request: Request, refresh: bool = False):

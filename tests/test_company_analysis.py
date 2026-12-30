@@ -136,3 +136,43 @@ def test_side_by_side_research_does_not_change_fundamental_or_rank(tmp_path):
     assert c["selection"]["matches"][0]["rank"]==1 and c["allocation"]["matches"][0]["active_slots"]==1
     assert not c["source_reports_reverified"] and not c["scores_merged"] and not c["automatic_deployment"]
     assert report==analyze_company(data)
+
+
+def test_company_cache_context_never_revalues_history_or_fabricates_quote(tmp_path):
+    from dataclasses import asdict, replace
+
+    from evoquant.company_analysis import company_quote_context
+    from evoquant.live_data import BATCH_SCHEMA, Quote, QuoteStore, now_ms
+    from evoquant.report import encoded
+    from evoquant.studio2 import Studio2
+
+    data=sample()
+    data["company"].update(symbol="600000.SH",exchange="SSE")
+    report=analyze_company(data)
+    q=Quote("local:fixture","CN_A","600000","CNY",100000,0,"9","8","10")
+    cache=QuoteStore.create(tmp_path/"local.sqlite")
+    missing=company_quote_context(report,cache,"local:fixture",clock=lambda:100100)
+    assert missing["status"]["quote"] is None
+    cache.ingest_local(q,clock=lambda:100100)
+    context=company_quote_context(report,cache,"local:fixture",clock=lambda:100101)
+    assert context["status"]["quote"]["last"]=="9"
+    assert context["historic_metrics_changed"] is False and context["network_calls"]==0
+    assert report==analyze_company(data) and report["market"]["close_price"]==6
+    wrong=copy.deepcopy(report)
+    wrong["company"]["exchange"]="SZSE"
+    with pytest.raises(ValueError,match="same mainboard"):
+        company_quote_context(wrong,cache,"local:fixture")
+    ui=Studio2(tmp_path/"work")
+    batch=tmp_path/"batch.json"
+    batch.write_bytes(encoded({"schema":BATCH_SCHEMA,"quotes":[asdict(replace(q,source_time_ms=now_ms()-100))]}))
+    token=ui._tools._register_selection("quote-import-batch","quote_batch",batch)["token"]
+    assert ui.run_action("quote-import-batch",{"quote_batch":token})["ok"]
+    company=tmp_path/"company.json"
+    company.write_bytes(encoded(data))
+    token=ui._tools._register_selection("company-analysis","company_input",company)["token"]
+    out=ui.run_action("company-analysis",{"company_input":token,"company_quote_cache":"default",
+                                         "company_quote_provider":"local:fixture"})
+    assert out["ok"],out
+    assert any(r.get("最新价")=="9" for r in out["result"]["rows"])
+    assert not ui.run_action("company-analysis",{"company_input":token,"company_quote_cache":"../x",
+                                                 "company_quote_provider":"local:fixture"})["ok"]
