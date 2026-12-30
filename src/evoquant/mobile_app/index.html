@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1019">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<title>EvoQuant Mobile</title>
+</head>
+<body>
+<header><div class="brand"><img src="icon-192.png" alt=""><div><strong>EvoQuant</strong><small>移动研究终端</small></div></div><label class="import">导入报告<input type="file" id="file" accept=".json,application/json"></label></header>
+<main>
+<section class="notice" id="notice" role="status">离线模式 · 尚未导入行情报告</section>
+<section id="market" class="view">
+<div class="eyebrow">MARKET INTELLIGENCE</div>
+<h1>市场观察</h1>
+<p class="subtitle">读取桌面端实际扫描结果，不生成额外买卖指令。</p>
+<div class="grid stats"><article><small>行情覆盖</small><strong id="coverage">—</strong><span id="counts">等待报告</span></article><article><small>完整因子股票</small><strong id="ready">—</strong><span id="scope">—</span></article></div>
+<div class="section-title"><h2>机会列表</h2><span class="pill" id="method">未加载</span></div>
+<div class="filters" role="group" aria-label="扫描目标">
+<button data-target="limit_touch" aria-pressed="true">触及涨停</button><button data-target="limit_close" aria-pressed="false">收盘封板</button><button data-target="intraday_ge5" aria-pressed="false">盘中 ≥5%</button><button data-target="close_ge5" aria-pressed="false">收盘 ≥5%</button>
+</div>
+<label class="search">股票代码 <input id="search" inputmode="numeric" maxlength="6" placeholder="查找全部排名"></label>
+<div id="rankings" class="stack"><article class="empty">从电脑导入 EvoQuant 市场扫描 JSON 后查看全市场排名。</article></div>
+<p class="fine">分数非概率；历史校准值非未来保证。原报告模型门槛及样本覆盖以桌面复验为准。</p>
+</section>
+<section id="sectors" class="view" hidden>
+<div class="eyebrow">SECTOR MONITOR</div><h1>板块联动</h1><p class="subtitle">行业平均收益与上涨家数比例，仅描述历史横截面。</p>
+<div id="sector-list" class="stack"><article class="empty">请先导入报告。</article></div>
+</section>
+<section id="risk" class="view" hidden>
+<div class="eyebrow">PORTFOLIO RISK</div><h1>持仓压力测算</h1><p class="subtitle">手动输入价格，不连接账户、不发送订单、不保存个人持仓。</p>
+<article class="form"><label>持股数量<input id="shares" type="number" min="1" max="1000000000" step="1" placeholder="股"></label><label>成本价（元）<input id="cost" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" placeholder="元"></label><label>参考现价（元）<input id="price" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" placeholder="手工输入"></label><label>假设保留股数<input id="remain" type="number" min="0" max="1000000000" step="1" placeholder="股"></label><label>再跌幅度（%）<input id="stress" type="number" min="0" max="100" step="0.1" value="10"></label><button id="calculate" class="primary">测算情景</button></article>
+<div id="risk-result" class="stack" aria-live="polite"></div><p class="fine">不含税费、滑点和成交限制；只是算术情景，不是执行建议。</p>
+</section>
+<section class="source" id="source">数据日期和报告来源将在此显示。</section>
+</main>
+<nav aria-label="主导航"><button data-view="market" aria-current="page"><span>◫</span>市场</button><button data-view="sectors"><span>◈</span>板块</button><button data-view="risk"><span>◎</span>持仓</button></nav>
+<script src="app.js"></script>
+</body></html>

@@ -152,6 +152,18 @@ add(
     (file("csv", "训练行情 CSV（留空＝人工数据）", ".csv"), integer("budget", "本轮预算", 4, 0, 32)),
 )
 add(
+    "market-scan",
+    "A股全市场 / 板块选股",
+    "strategy",
+    "读取已授权逐日证券名单与行情，区分触板、封板、盘中及收盘5%；缺失覆盖或验证不足时拒绝概率。",
+    (
+        file("scan_manifest", "扫描清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
     "strategy-one",
     "表达式回测并复验",
     "strategy",
@@ -506,7 +518,7 @@ class LocalTools:
         if p.is_symlink() or p.resolve() != p.absolute():
             raise ValueError("不接受符号链接或跨目录重定向")
         if f.kind == "file" and (
-            not p.is_file() or p.suffix.lower() not in f.extensions or p.stat().st_size > 64 * 1024**2
+            not p.is_file() or p.suffix.lower() not in f.extensions or p.stat().st_size > ((160 if action == "market-scan" and key in {"scan_bars", "scan_roster"} else 64) * 1024**2)
         ):
             raise ValueError("文件类型或大小不符合约束")
         if f.kind == "folder" and not p.is_dir():
@@ -669,6 +681,30 @@ class LocalTools:
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
         if action == "preview":
             return svc.preview(csv, profile)
+        if action == "market-scan":
+            from .market_scan import TARGETS, scan_files
+            from .report import encoded
+
+            report = scan_files(a["scan_manifest"], a["scan_roster"], a["scan_bars"])
+            payload = encoded(report)
+            existing = a["scan_report"]
+            target = existing or self._owned_path("market-scan", uuid4().hex, ".json")
+            if existing is not None:
+                if existing.read_bytes() != payload:
+                    raise ValueError("市场扫描报告复验不一致")
+            else:
+                with target.open("xb") as f:
+                    f.write(payload)
+            top = {k: report["rankings"][k][:5] for k in TARGETS}
+            symbols = {r["symbol"] for group in top.values() for r in group}
+            # Full market result remains on disk; do not send thousands of rows to WebView.
+            summary = {"schema": report["schema"], "session": report["session"], "scope": report["scope"],
+                       "coverage_status": report["coverage_status"], "coverage": report["coverage"][report["session"]],
+                       "rankings": top, "features": {s: report["features"][s] for s in sorted(symbols)},
+                       "models": {k: report["models"][k]["status"] for k in TARGETS}, "warning": report["warning"]}
+            return {"path": target, "verified": existing is not None,
+                    "ranked_count": len(report["features"]), "coverage_status": report["coverage_status"],
+                    "report": summary}
         if action == "data-audit":
             from .data_quality import run
 
@@ -1111,6 +1147,17 @@ def visible_result(value):
         )
 
     if isinstance(data, dict):
+        if data.get("schema") == "evoquant.market-scan-report/1":
+            labels = {"limit_touch": "盘中触板", "limit_close": "收盘封板",
+                      "intraday_ge5": "盘中+5%", "close_ge5": "收盘+5%"}
+            for target, group in data["rankings"].items():
+                for rank, candidate in enumerate(group, 1):
+                    feat = data["features"][candidate["symbol"]]
+                    table.append({"目标": labels[target], "排名": rank, "股票代码": candidate["symbol"],
+                                  "板块": feat["sector"], "得分（非概率）": candidate["score"],
+                                  "历史校准估计": percent(candidate["historical_calibrated_estimate"]),
+                                  "同板块上涨占比": percent(feat["factors"]["sector_breadth"]),
+                                  "同板块触板占比": percent(feat["factors"]["sector_limit_rate"])})
         if data.get("schema") == "evoquant.multiasset-data-audit/1":
             for asset in data["assets"]:
                 issues = asset["issues"]

@@ -26,7 +26,7 @@ evoquant-studio = "evoquant.studio2:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-evoquant = ["assets/*.png"]
+evoquant = ["assets/*.png", "mobile_app/*"]
 "evoquant.vps_reference" = ["LICENSE.txt"]
 
 [tool.pytest.ini_options]
