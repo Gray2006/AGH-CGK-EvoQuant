@@ -206,6 +206,22 @@ add(
     advanced=True,
 )
 add(
+    "retrospective-mainboard-audit",
+    "公开历史样本质量审计（非PIT）",
+    "data",
+    "不假造历史可得时点或名单；检查有限公开样本实际缺行及普通价格带连续性。",
+    (file("retro_manifest","本地公开历史样本清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "retrospective-mainboard-replay",
+    "A股历史小样本规则回放（非PIT）",
+    "strategy",
+    "仅回放明确非PIT的完整观察样本与预设固定规则；不验证市场广泛收益、自动晋级或真实成交。",
+    (file("retro_manifest","本地公开历史样本清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -1067,6 +1083,15 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay"):
+            from .retrospective_mainboard import audit, load, replay
+            from .strategy_research import write_report
+
+            spec,bars=load(a["retro_manifest"])
+            report = replay(spec,bars) if action=="retrospective-mainboard-replay" else audit(spec,bars)
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":report}
         if action in ("market-batch-audit","market-batch-import"):
             from .market_batch_import import audit_batch, import_new
             from .strategy_research import write_report
@@ -1730,6 +1755,19 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") in ("evoquant.retrospective-mainboard-audit/1","evoquant.retrospective-mainboard-replay/1"):
+            audit = data["audit"] if data["schema"]=="evoquant.retrospective-mainboard-replay/1" else data
+            table.append({"声明样本数":len(audit["symbols"]),"应有记录":audit["expected_rows"],
+                          "观察记录":audit["observed_rows"],"缺失":len(audit["missing_rows"]),
+                          "普通价格带/连续性未证":len(audit["unverified_band_or_continuity"]),
+                          "历史可得性认证":"否","全市场认证":"否"})
+            for arm,costs in data.get("outputs",{}).items():
+                for cost,r in costs.items():
+                    m=r["summary"]
+                    table.append({"策略":arm,"倍数成本":cost,"计划周期":m["planned"],"已平仓":m["closed"],
+                                  "净盈利胜率":percent(m["closed_win_rate"]),"计划胜率下界":percent(m["planned_win_lower"]),
+                                  "平均全部周期净收益":percent(m["mean_all_net_fraction"]),"未结算":m["unresolved"],
+                                  "证据":"非PIT小样本"})
         if data.get("schema") in ("evoquant.market-batch-audit/1","evoquant.market-batch-import/1"):
             audit = data["audit"] if data["schema"]=="evoquant.market-batch-import/1" else data
             for r in audit["daily_coverage"]:
