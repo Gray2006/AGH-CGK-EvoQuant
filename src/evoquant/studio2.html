@@ -744,7 +744,7 @@ function formDraft(id){
 let watch=null;
 function writeDraft(id,key,value){
   formDraft(id)[key]=value;
-  if(id==="managed"&&key==="tier"){delete toolResults[id];render()}
+  if(id==="managed"){delete toolResults[id];if(key==="tier")render()}
   if(id==="vps-brief"&&key==="feed_mode"){
     delete toolResults[id];
     if(value!=="本地快照"){formDraft(id).brief="";delete fileNames[id+"|brief"]}
@@ -891,6 +891,7 @@ function managedView(d){
  });
  return '<div class="brief-head"><div><h2>'+esc(d.tier)+'托管 · 当前'+esc(r.tier)+'档</h2><small>'+esc(x.date)+' · '+esc(r.reason)+' · '+(x.risk_stopped?"回撤停机，清仓可能受限":x.mark_cap_breach?"收盘敞口超限":"模拟账本已对账")+'</small></div><div><b>'+d.completed+' / '+d.total+'</b> 交易日</div></div>'+
  '<div class="review-strip">'+cards.map(([k,v,t])=>'<article><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong><small>'+esc(t)+'</small></article>').join("")+'</div>'+
+ (d.tier==="动态"?'<p class="note">前 20 日波动 · '+percent(r.volatility)+'　上涨标的占比 · '+percent(r.breadth)+'　升档确认 · '+r.confirmation+' / 5</p>':'')+
  '<h2>持仓与动态保护</h2>'+table(["标的","数量","权重","买入均价","峰值","保护价","状态"],positions)+
  '<h2 style="margin-top:20px">最近委托 · '+m.fills+' 笔累计成交</h2>'+(orders.length?table(["日期","标的","方向","决策","成交 / 委托","成交价","费用","结果"],orders):empty("尚无委托"))+
  '<details class="result-json"><summary>模拟账本与交易明细</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
@@ -979,10 +980,11 @@ function render(){
   $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
   $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
   const isBrief=selectedTool==="vps"&&(!currentAction.vps||currentAction.vps==="vps-brief");
-  $("asof").textContent=isBrief?(toolResults["vps-brief"]?.result?.data?.as_of?.slice(0,10)||"待评估"):(s?.date||"尚无报告");
+  const isManaged=selectedTool==="portfolio"&&currentAction.portfolio==="managed";
+  $("asof").textContent=isManaged?(toolResults.managed?.result?.data?.last?.date||"待对账"):isBrief?(toolResults["vps-brief"]?.result?.data?.as_of?.slice(0,10)||"待评估"):(s?.date||"尚无报告");
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
-  $("markets").hidden=isBrief;
-  $("markets").style.display=isBrief?"none":"";
+  $("markets").hidden=isBrief||isManaged;
+  $("markets").style.display=isBrief||isManaged?"none":"";
   let body="";
   if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
   else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
