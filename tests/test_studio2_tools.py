@@ -244,3 +244,22 @@ def test_family_training_gate_mode_keeps_old_journal_and_no_private_source(tmp_p
     p.write_bytes(encoded(changed))
     assert not b.run_action("learn-family", {**mode, "budget": "1"})["ok"]
     assert journal.read_bytes() == data and old_db.read_bytes() == raw
+
+
+def test_shared_decision_study_and_cgk_receipt(tmp_path):
+    b = Studio2(tmp_path)
+    first = b.run_action("decision-study", {})
+    assert first["ok"], first
+    report = first["result"]["data"]["path"]
+    assert report.startswith("decision-") and first["result"]["data"]["verified"]
+    assert first["result"]["rows"] and first["result"]["rows"][0]["研究门槛"] != "正式批准"
+    again = b.run_action("replay", {"run": report})
+    assert again["ok"] and again["result"]["data"]["path"] == report
+    import pytest
+
+    pytest.importorskip("agh_cgk")
+    learned = b.run_action("decision-learn", {"run": report, "budget": "2"})
+    assert learned["ok"] and learned["result"]["data"]["new_training_receipts"] == 2
+    audited = Studio2(tmp_path).run_action("decision-learn", {"run": report, "budget": "0"})
+    assert audited["ok"] and audited["result"]["data"]["new_training_receipts"] == 0
+    assert not audited["result"]["data"]["holdout_ingested"]

@@ -30,6 +30,15 @@ def main(argv: list[str] | None = None) -> int:
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
+    for action in ("online-init", "online-serve"):
+        online = actions.add_parser(action, help="optional authenticated single-owner research gateway")
+        online.add_argument("--workspace", type=Path, required=True)
+        if action == "online-serve":
+            online.add_argument("--host", choices=("127.0.0.1", "0.0.0.0"), default="127.0.0.1")
+            online.add_argument("--port", type=int, default=8765)
+            online.add_argument("--tls-cert", type=Path)
+            online.add_argument("--tls-key", type=Path)
+            online.add_argument("--enable-sina", action="store_true", help="explicit opt-in public A-share minute data")
     for action in ("decision-study", "verify-decision-study", "decision-learn"):
         decision = actions.add_parser(action, help="causal trade/cash/target-duration research, simulated only")
         decision.add_argument("--csv", type=Path)
@@ -331,6 +340,33 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action in {"online-init", "online-serve"}:
+            from .online import create_app, initialize
+
+            if args.action == "online-init":
+                initialize(args.workspace)
+                print("CREATED: private workspace; read owner.token locally, never share the token")
+            else:
+                if not 1024 <= args.port <= 65535:
+                    raise ValueError("port must be 1024..65535")
+                if bool(args.tls_cert) != bool(args.tls_key) or (args.host == "0.0.0.0" and not args.tls_cert):
+                    raise ValueError("network exposure requires explicit TLS certificate and key")
+                try:
+                    import uvicorn
+
+                    app = create_app(args.workspace, enable_sina=args.enable_sina)
+                except ImportError as exc:
+                    raise ValueError("install optional .[online] to run the gateway") from exc
+                uvicorn.run(
+                    app,
+                    host=args.host,
+                    port=args.port,
+                    ssl_certfile=str(args.tls_cert) if args.tls_cert else None,
+                    ssl_keyfile=str(args.tls_key) if args.tls_key else None,
+                    access_log=False,
+                    limit_concurrency=24,
+                )
+            return 0
         if args.action in {"decision-study", "verify-decision-study", "decision-learn"}:
             from .decision_learning import decision_study, learn_training, verify_study
             from .market import load_market, load_profile

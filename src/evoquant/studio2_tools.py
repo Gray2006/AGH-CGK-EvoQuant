@@ -20,7 +20,7 @@ from .factor_family import default_catalog
 D = Decimal
 RUN_PATTERN = re.compile(
     r"(?:backtest|rolling|transfer|strategy|external|sealed-review|portfolio|swap-research|"
-    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
+    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
 )
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
 
@@ -191,6 +191,28 @@ add(
     "strategy",
     "预登记多因子目录与双成本研究。",
     SOURCE + CATALOG + WINDOWS + CONF,
+    advanced=True,
+)
+add(
+    "decision-study",
+    "交易、空仓与目标持有期限研究",
+    "strategy",
+    "冻结训练候选、现金/持有/固定趋势及双倍费用对照；不自动晋级、不下单。",
+    SOURCE
+    + (
+        integer("train", "训练窗口", 80, 41, 2000),
+        integer("test", "留出窗口", 40, 22, 2000),
+        integer("gap", "隔离窗口", 1, 1, 60),
+    )
+    + CONF,
+    advanced=True,
+)
+add(
+    "decision-learn",
+    "CGK 交易决策训练回执",
+    "strategy",
+    "仅接收已复验冻结训练结果；持久恢复、无模型调用，保留失败，不导入留出结果。",
+    (runid("run", "已复验决策研究", ("decision-",)), integer("budget", "训练预算", 72, 0, 72)),
     advanced=True,
 )
 add(
@@ -490,7 +512,10 @@ class LocalTools:
         if p.is_symlink() or p.resolve() != p.absolute():
             raise ValueError("不接受符号链接或跨目录重定向")
         if f.kind == "file" and (
-            not p.is_file() or p.suffix.lower() not in f.extensions or p.stat().st_size > ((160 if action == "market-scan" and key in {"scan_bars", "scan_roster"} else 64) * 1024**2)
+            not p.is_file()
+            or p.suffix.lower() not in f.extensions
+            or p.stat().st_size
+            > ((160 if action == "market-scan" and key in {"scan_bars", "scan_roster"} else 64) * 1024**2)
         ):
             raise ValueError("文件类型或大小不符合约束")
         if f.kind == "folder" and not p.is_dir():
@@ -670,13 +695,24 @@ class LocalTools:
             top = {k: report["rankings"][k][:5] for k in TARGETS}
             symbols = {r["symbol"] for group in top.values() for r in group}
             # Full market result remains on disk; do not send thousands of rows to WebView.
-            summary = {"schema": report["schema"], "session": report["session"], "scope": report["scope"],
-                       "coverage_status": report["coverage_status"], "coverage": report["coverage"][report["session"]],
-                       "rankings": top, "features": {s: report["features"][s] for s in sorted(symbols)},
-                       "models": {k: report["models"][k]["status"] for k in TARGETS}, "warning": report["warning"]}
-            return {"path": target, "verified": existing is not None,
-                    "ranked_count": len(report["features"]), "coverage_status": report["coverage_status"],
-                    "report": summary}
+            summary = {
+                "schema": report["schema"],
+                "session": report["session"],
+                "scope": report["scope"],
+                "coverage_status": report["coverage_status"],
+                "coverage": report["coverage"][report["session"]],
+                "rankings": top,
+                "features": {s: report["features"][s] for s in sorted(symbols)},
+                "models": {k: report["models"][k]["status"] for k in TARGETS},
+                "warning": report["warning"],
+            }
+            return {
+                "path": target,
+                "verified": existing is not None,
+                "ranked_count": len(report["features"]),
+                "coverage_status": report["coverage_status"],
+                "report": summary,
+            }
         if action == "data-audit":
             from .data_quality import run
 
@@ -726,6 +762,10 @@ class LocalTools:
                 test=a.get("test", 60),
                 gap=a.get("gap", 1),
             )
+        if action == "decision-study":
+            return svc.decision_experiment(w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"])
+        if action == "decision-learn":
+            return svc.learn_decision(w, a["run"], a["budget"])
         if action == "learn-family":
             if a["learn_mode"] == "原训练回执":
                 return svc.learn_family(w, a["run"], a["budget"])
@@ -920,6 +960,7 @@ class LocalTools:
                 ("rolling-", svc.reopen_rolling),
                 ("transfer-", svc.reopen_transfer),
                 ("strategy-", svc.reopen_strategy),
+                ("decision-", svc.reopen_decision),
                 ("portfolio-", svc.reopen_portfolio),
                 ("external-", svc.reopen_external),
                 ("explore-", svc.reopen_exploration),
@@ -1077,16 +1118,27 @@ def visible_result(value):
 
     if isinstance(data, dict):
         if data.get("schema") == "evoquant.market-scan-report/1":
-            labels = {"limit_touch": "盘中触板", "limit_close": "收盘封板",
-                      "intraday_ge5": "盘中+5%", "close_ge5": "收盘+5%"}
+            labels = {
+                "limit_touch": "盘中触板",
+                "limit_close": "收盘封板",
+                "intraday_ge5": "盘中+5%",
+                "close_ge5": "收盘+5%",
+            }
             for target, group in data["rankings"].items():
                 for rank, candidate in enumerate(group, 1):
                     feat = data["features"][candidate["symbol"]]
-                    table.append({"目标": labels[target], "排名": rank, "股票代码": candidate["symbol"],
-                                  "板块": feat["sector"], "得分（非概率）": candidate["score"],
-                                  "历史校准估计": percent(candidate["historical_calibrated_estimate"]),
-                                  "同板块上涨占比": percent(feat["factors"]["sector_breadth"]),
-                                  "同板块触板占比": percent(feat["factors"]["sector_limit_rate"])})
+                    table.append(
+                        {
+                            "目标": labels[target],
+                            "排名": rank,
+                            "股票代码": candidate["symbol"],
+                            "板块": feat["sector"],
+                            "得分（非概率）": candidate["score"],
+                            "历史校准估计": percent(candidate["historical_calibrated_estimate"]),
+                            "同板块上涨占比": percent(feat["factors"]["sector_breadth"]),
+                            "同板块触板占比": percent(feat["factors"]["sector_limit_rate"]),
+                        }
+                    )
         if data.get("schema") == "evoquant.multiasset-data-audit/1":
             for asset in data["assets"]:
                 issues = asset["issues"]
@@ -1108,6 +1160,22 @@ def visible_result(value):
                         "通用组合兼容": "拒绝",
                         "数据问题": issue["message"],
                         "执行口径问题": "—",
+                    }
+                )
+        if data.get("schema") == "evoquant.decision-learning/1":
+            for i, fold in enumerate(data["folds"], 1):
+                chosen = fold["selected"]
+                metrics = fold["evaluation_selected"]["double_cost"]
+                table.append(
+                    {
+                        "窗口": i,
+                        "截至": fold["evaluate_through"],
+                        "目标策略": "现金"
+                        if chosen is None
+                        else f"{chosen['lookback']} / {chosen['max_target_sessions']}",
+                        "双成本模拟收益": percent(metrics["net_return"]),
+                        "成交": metrics["fills"],
+                        "研究门槛": "通过（未批准）" if fold["evaluation_gate_pass"] else "未晋级",
                     }
                 )
         if data.get("schema") == "evoquant.factor-gate-diagnostics/1":
@@ -1226,6 +1294,9 @@ def visible_result(value):
                 "对账结论",
                 "训练诊断结论",
                 "new_gate_receipts",
+                "new_training_receipts",
+                "study_report_id",
+                "holdout_ingested",
                 "remaining_budget",
                 "complete",
                 "model_calls",
