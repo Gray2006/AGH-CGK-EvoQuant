@@ -733,10 +733,15 @@ class LocalTools:
             return {"path":target,"report":report}
         if action == "preview":
             return svc.preview(csv, profile)
-        if action=="cn-daily":
+        if action == "cn-daily":
             from .cn_daily import run
+            from .report import digest
 
-            return run(a["folder"],count=a["count"],cache=self._daily_cache)
+            folder = self._owned_path("cn-daily", digest(str(a["folder"]).encode())[:20], "")
+            result = run(a["folder"], count=a["count"], cache=self._daily_cache, tracking=folder)
+            if result.get("tracking"):
+                result = {**result, "tracking": {**result["tracking"], "today": result["tracking"]["today"][:12]}}
+            return result
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded

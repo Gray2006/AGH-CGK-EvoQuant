@@ -947,6 +947,10 @@ function actualResult(id){
       '<p>'+esc(d.reason||'')+'</p>'+
       alerts.map(a=>'<p class="down">⚠ '+esc(a.symbol)+' · '+esc(a.reason)+' '+esc(a.price??'')+'</p>').join('')+
       rows.map(x=>'<p><b>'+esc(x.symbol)+'</b>　'+esc(x.sector)+'　评分 '+x.score+'　收盘 '+x.close+'　5 日 '+percent(x.momentum5)+'　量比 '+x.volume_ratio+'</p>').join('')+
+      (d.tracking?'<h3>出票跟踪 · '+esc(d.tracking.memory)+'</h3><small>首日开盘至到期收盘 · 未扣费 · 非成交收益</small>'+
+      d.tracking.summary.map(x=>'<p class="note">'+esc(x.phase)+' '+x.horizon+' 日　有效 '+x.n+ ' / 待到期 '+x.pending+' / 不可评估 '+x.missing+(x.n?'　平均 '+percent(x.mean)+'　正收益占比 '+percent(x.win)+'　最大回撤 '+percent(x.worst):'')+'</p>').join('')+
+      d.tracking.today.map(x=>'<p>'+esc(x.symbol)+' · '+esc(x.phase)+' '+esc(x.session)+' · '+x.horizon+' 日　'+(x.return==null?esc(x.status):percent(x.return))+'</p>').join('')+
+      Object.entries(d.tracking.shadow).map(([k,x])=>'<p class="note">'+esc(k)+' · 对照样本 '+x.days+' 日 · '+(x.weights?'影子权重 评分 '+percent(x.weights.score)+' / 动量 '+percent(x.weights.momentum5)+' / 量比 '+percent(x.weights.volume_ratio):'不足 20 日，暂不调整')+(x.validation_days?' · 滚动验证 '+x.validation_days+' 日，相对评分优先 '+percent(x.vs_score):' · 等待独立观察')+'</p>').join(''):'')+
       '<small>评分不是概率 · '+esc(d.checked||'')+'</small>';
   }
   if(id==="market-basket"){

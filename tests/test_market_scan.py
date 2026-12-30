@@ -359,3 +359,95 @@ def test_daily_missing_feed_and_dedup(tmp_path, capsys):
     save(live, tmp_path)
     assert capsys.readouterr().out.count("预警") == 1
     assert (tmp_path / (day + "-盘中.json")).exists()
+
+
+def test_forward_maturities_and_restart(tmp_path):
+    from datetime import datetime
+
+    from evoquant.cn_daily import run
+
+    calendar = dates(23)
+    (tmp_path / "calendar.json").write_bytes(encoded(calendar))
+    out = tmp_path / "reports"
+    for n in range(13, 24):
+        cfg, roster, bars = fixture(n)
+        day = calendar[n - 1]
+        folder = tmp_path / day
+        folder.mkdir()
+        (folder / "manifest.json").write_bytes(encoded(cfg))
+        (folder / "roster.csv").write_bytes(roster)
+        (folder / "bars.csv").write_bytes(bars)
+        if n == 14:
+            pre = run(tmp_path, datetime.fromisoformat(day + "T09:00:00+08:00"), tracking=out)
+            assert pre["tracking"]["today"] == []
+        now = datetime.fromisoformat(day + "T18:01:00+08:00")
+        result = run(tmp_path, now, tracking=out)
+        if n == 13:
+            assert not result["tracking"]["today"]
+        if n == 14:
+            records = result["tracking"]["today"]
+            assert {r["phase"] for r in records} == {"盘前", "盘后"}
+            assert all(r["horizon"] == 1 for r in records)
+            assert all(r["return"] == pytest.approx(r["close"] / r["entry"] - 1) for r in records)
+    assert run(tmp_path, now, tracking=out) == result
+    assert {r["horizon"] for r in result["tracking"]["today"]} == {1, 3, 5, 10}
+    assert all(r["n"] for r in result["tracking"]["summary"])
+    past = run(tmp_path, datetime.fromisoformat(calendar[12] + "T18:01:00+08:00"), tracking=out)
+    assert not any(r["n"] for r in past["tracking"]["summary"])
+
+
+def test_forward_missing_and_shadow():
+    from evoquant.cn_tracking import observe, shadow
+
+    assert "return" not in observe([None])
+    assert "return" not in observe([(10, 10, 10)])
+    assert "return" not in observe([(10, 11, 12), None])
+    row = observe([(10, 12, 13), (12, 9, 13)])
+    assert row["drawdown"] == 0.25 and row["return"] == pytest.approx(-0.1)
+    data = [
+        {
+            "session": i,
+            "maturity": i + 5,
+            "horizon": 5,
+            "score": j,
+            "momentum5": 1 - j,
+            "volume_ratio": 1,
+            "return": j * 0.03,
+        }
+        for i in range(20)
+        for j in (0, 1)
+    ]
+    assert not shadow(data[:-2])["weights"]
+    w = shadow(data)["weights"]
+    assert sum(w.values()) == pytest.approx(1) and w["score"] > w["momentum5"]
+
+    more = [dict(r, session=r["session"] + 20, maturity=r["maturity"] + 20) for r in data]
+    assert shadow(data + more[:10])["validation_days"] == 0
+    assert shadow(data + more[:12])["validation_days"] == 1
+
+
+def test_forward_missed_session_and_frozen_list(tmp_path):
+    from datetime import datetime
+
+    from evoquant.cn_daily import run
+
+    calendar = dates(17)
+    (tmp_path / "calendar.json").write_bytes(encoded(calendar))
+    out = tmp_path / "reports"
+    for n in (14, 16, 17):
+        cfg, roster, bars = fixture(n)
+        day = calendar[n - 1]
+        folder = tmp_path / day
+        folder.mkdir()
+        (folder / "manifest.json").write_bytes(encoded(cfg))
+        (folder / "roster.csv").write_bytes(roster)
+        (folder / "bars.csv").write_bytes(bars)
+        now = datetime.fromisoformat(day + "T18:01:00+08:00")
+        result = run(tmp_path, now, tracking=out)
+    stats = {(s["phase"], s["horizon"]): s for s in result["tracking"]["summary"]}
+    assert stats["盘后", 1]["skipped"] > 0
+    assert stats["盘后", 3]["missing"] > 0 and not stats["盘后", 3]["n"]
+    assert stats["盘后", 5]["pending"] > 0
+    (folder / "bars.csv").write_bytes(bars.replace(b"\n", b"\r\n"))
+    with pytest.raises(ValueError, match="冻结"):
+        run(tmp_path, now, tracking=out)

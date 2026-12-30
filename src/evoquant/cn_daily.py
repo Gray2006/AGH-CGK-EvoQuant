@@ -20,7 +20,7 @@ def read(path, limit=1_000_000):
     return scan._read(path, limit)
 
 
-def shortlist(root, calendar, end, now, count):
+def shortlist(root, calendar, end, now, count, marks=None):
     folder = root / end
     if folder.is_symlink():
         raise ValueError("行情目录不能为符号链接")
@@ -32,6 +32,8 @@ def shortlist(root, calendar, end, now, count):
     roster = read(folder / "roster.csv", 160 * 1024**2)
     bars = read(folder / "bars.csv", 160 * 1024**2)
     sessions, members, data, late = scan._load(cfg, roster, bars)
+    if marks is not None:
+        marks.update(data[end])
     daily, coverage, _ = scan._market_features(cfg, sessions, members, data, late)
     cov = coverage[end]
     full = cfg["dataset_kind"] == "declared_full" and cfg["scope"] == "all" and cov["expected"] >= 3000
@@ -108,6 +110,7 @@ def shortlist(root, calendar, end, now, count):
         "dataset": cfg["dataset_kind"],
         "full_declared": full and cov["feature_coverage"] >= 0.8 and cov["coverage"] >= 0.95,
         "source": cfg["source"],
+        "roster_source": cfg["roster_source"],
         "coverage": cov,
         "breadth": round(breadth, 4),
         "reason": reason,
@@ -174,7 +177,7 @@ def phase(local):
     return None
 
 
-def run(root, now=None, count=6, cache=None):
+def run(root, now=None, count=6, cache=None, tracking=None):
     now = (now or datetime.now(UTC)).astimezone(CN)
     day = now.date().isoformat()
     calendar = json.loads(read(root / "calendar.json"))
@@ -189,18 +192,29 @@ def run(root, now=None, count=6, cache=None):
     if not idx:
         raise ValueError("缺少前一交易日")
     end = day if mode == "post" else calendar[idx - 1]
-    key = (root, day, end, count)
+    key = (root, day, end, count, tracking)
     if cache is not None and key in cache:
         result = cache[key]
     else:
         cutoff = now if mode == "post" else min(now, datetime.fromisoformat(day + "T09:30:00+08:00"))
         try:
-            result = shortlist(root, calendar, end, cutoff, count)
+            marks = {}
+            result = shortlist(root, calendar, end, cutoff, count, marks)
         except (ValueError, TypeError, KeyError, OSError):
             if mode != "live":
                 raise
             result = {"reason": "日线不可用，仅监控持仓", "candidates": []}
 
+        if (
+            tracking is not None
+            and mode in ("pre", "post")
+            and result["coverage"]["coverage"] >= 0.95
+            and result["coverage"]["feature_coverage"] >= 0.8
+        ):
+            from .cn_tracking import track
+
+            frozen = {**result, "session": day, "phase": LABELS[mode], "checked": now.isoformat(timespec="seconds")}
+            result["tracking"] = track(tracking, calendar, frozen, marks, count)
         if (
             cache is not None
             and "coverage" in result
@@ -257,7 +271,7 @@ def main():
     cache = {}
     while True:
         try:
-            result = run(args.folder, count=args.count, cache=cache)
+            result = run(args.folder, count=args.count, cache=cache, tracking=args.out)
             phase_name = result["phase"]
             if phase_name != "休市":
                 save(result, args.out)
