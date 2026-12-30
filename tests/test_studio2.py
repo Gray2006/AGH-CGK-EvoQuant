@@ -139,3 +139,26 @@ def test_native_fallback_verification_keeps_legacy_entry_offline(tmp_path, monke
 
     with pytest.raises(SystemExit):
         studio2.main(["--native-self-test"])
+
+
+def test_ui_busy_until_refresh_finishes():
+    """Exercise the exact JS against delayed bridge promises, not a string assertion."""
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("optional Node runtime for asynchronous UI regression")
+    root = Path(__file__).parent.parent
+    result = subprocess.run(
+        [node, str(root / "tests/studio2_lifecycle.cjs"), str(root / "src/evoquant/studio2.html")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "STUDIO2_BUSY_LIFECYCLE_PASS" in result.stdout

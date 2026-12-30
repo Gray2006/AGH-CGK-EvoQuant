@@ -760,6 +760,11 @@ function quoteTick(){
   if(!/^[A-Z0-9]{1,16}-[A-Z0-9]{1,16}$/.test(d.instrument||""))return;
   runTool("quote-poll",true);
 }
+// Keep input disabled until the asynchronous catalog/state refresh is complete.
+async function finishLocalJob(){
+  try{await loadCatalog();await refresh(false);}
+  finally{busy=false;render();}
+}
 async function runTool(id,automated=false){
   if(!ready||busy||!catalog[id])return;
   const submitted={...formDraft(id)};
@@ -770,7 +775,7 @@ async function runTool(id,automated=false){
       else if(!automated)message("本地操作完成")}
     else {if(automated){autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
   }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
-  finally{busy=false;await loadCatalog();await refresh(true);}
+  finally{await finishLocalJob();}
 }
 function render(){
   const s=S();
@@ -795,7 +800,7 @@ async function job(method,arg){
   try{const p=window.pywebview.api[method](arg);let tick=setInterval(()=>refresh(false),350);let result;
     try{result=await p}finally{clearInterval(tick)}
     if(result.ok){if(result.scope){market=result.scope;page=0;selectedTool=null;}message(result.message||"本地报告已复验")}else message(result.error||"任务失败");
-  }catch(e){message("本地引擎执行失败")}finally{busy=false;await loadCatalog();await refresh(true);}
+  }catch(e){message("本地引擎执行失败")}finally{await finishLocalJob();}
 }
 function demo(){job("demo",market)}
 function rollback(){if(confirm("原版回滚会打开独立原生窗口。继续？"))job("native","dashboard")}
