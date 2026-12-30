@@ -224,7 +224,7 @@ def _metrics(cohorts):
     }
 
 
-def _paired_diagnostics(records, cost, arm, complete):
+def _paired_diagnostics(records, cost, arm, complete, *, comparisons=16):
     # Joint fixed-slot paired effects, not equity portfolio returns. Block samples
     # preserve short-range observed-date dependence; not proof of stationarity.
     win_diff, net_diff = [], []
@@ -252,7 +252,7 @@ def _paired_diagnostics(records, cost, arm, complete):
             draws.append(sum(win_diff[i][0] for i in indices[:n]) / n)
         # One-sided diagnostic tail with a fixed conservative adjustment for
         # 4 comparisons x 2 costs x 2 validation blocks, not a significance claim.
-        boot_lower = sorted(draws)[int(len(draws) * .05 / 16)]
+        boot_lower = sorted(draws)[int(len(draws) * .05 / comparisons)]
     return {"win_difference_lower": round(lower, 10), "win_difference_upper": round(upper, 10),
             "mean_net_difference": round(sum(net_diff) / len(net_diff), 10)
             if len(net_diff) == len(records) else None,

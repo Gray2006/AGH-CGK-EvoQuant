@@ -420,6 +420,42 @@ add(
     advanced=True,
 )
 add(
+    "multi-teacher-fusion",
+    "多教师可靠性融合与胜率对照",
+    "strategy",
+    "授权二至四个外教师；前向训练损失与相关分组仅用此前成熟样本，等权学生并列对照；无自动晋级。",
+    (
+        file("scan_manifest", "本地主板历史清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日证券名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("teacher_bundle", "授权外部教师组合（可选）", ".json"),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "spot-teacher-replay",
+    "真实历史单资产模型执行复验",
+    "strategy",
+    "选择本地真实历史代理CSV和已冻结研究报告；独立重放成本、成交、回撤及完整平仓胜率。不能证明重新训练。",
+    (
+        file("spot_csv", "授权单资产日线 CSV", ".csv", required=True),
+        file("spot_report", "冻结模型研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
+    "portfolio-attribution",
+    "组合盈亏归因与同成本基准复盘",
+    "portfolio",
+    "逐日精确拆解隔夜/日内/费用/滑点，逐资产和月度超额贡献，回撤恢复与跟踪误差；同标的同成本基准。",
+    (
+        runid("run", "已生成的组合研究目录", ("portfolio-",)),
+        file("attribution_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     "portfolio-shock",
     "组合极端行情冲击",
     "portfolio",
@@ -849,6 +885,42 @@ class LocalTools:
             from .market_audit_ui import execute_feed
 
             return execute_feed(a, self._owned_path(MINUTE_FEED, uuid4().hex, ".json"))
+        if action == "spot-teacher-replay":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .spot_teacher_replay import verify_execution
+            from .strategy_research import write_report
+
+            report = json.loads(ms._read(a["spot_report"], file_limit(action, "spot_report")),
+                                object_pairs_hook=ra._unique)
+            result = verify_execution(ms._read(a["spot_csv"], file_limit(action, "spot_csv")), report)
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
+        if action == "multi-teacher-fusion":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .report import encoded
+            from .teacher_fusion import evaluate
+
+            cfg = json.loads(ms._read(a["scan_manifest"], file_limit(action, "scan_manifest")),
+                             object_pairs_hook=ra._unique)
+            report = evaluate(cfg, ms._read(a["scan_roster"], file_limit(action, "scan_roster")),
+                              ms._read(a["scan_bars"], file_limit(action, "scan_bars")),
+                              ms._read(a["teacher_bundle"], file_limit(action, "teacher_bundle"))
+                              if a["teacher_bundle"] else None)
+            raw = encoded(report)
+            if a["scan_report"] and ms._read(a["scan_report"], file_limit(action, "scan_report")) != raw:
+                raise ValueError("多教师研究报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            with target.open("xb") as f:
+                f.write(raw)
+            compact = {k: report[k] for k in ("schema", "target", "dataset_kind", "as_of", "summaries",
+                       "declared_history_gate", "automatic_promotion", "live_eligible", "warning")}
+            compact["training"] = {k: report["training"][k] for k in ("status", "sampled", "known",
+                                   "oof_samples", "teacher_training_keys_sha256", "teachers", "external_teachers")
+                                   if k in report["training"]}
+            return {"path": target, "verified": a["scan_report"] is not None, "report": compact}
         if action == "winrate-distillation":
             from . import market_rank_audit as ra
             from . import market_scan as ms
@@ -1081,6 +1153,23 @@ class LocalTools:
             return svc.commit_external_experiment(w, a["manifest"], training=a["training"])
         if action == "external-evaluate":
             return svc.reopen_committed_external(a["run"], evaluate=True)
+        if action == "portfolio-attribution":
+            from .portfolio_attribution import audit
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            result = audit(a["run"] / "manifest.json")
+            if a["attribution_report"] and encoded(read_object(a["attribution_report"], REPORT_LIMIT)) != encoded(result):
+                raise ValueError("组合盈亏归因报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            summary = {k: result[k] for k in ("schema", "currency", "assets", "benchmark", "warning")}
+            summary["pairs"] = {
+                k: {n: v[n] for n in ("strategy_totals_minor", "benchmark_totals_minor", "excess_totals_minor",
+                    "excess_by_asset_minor", "end_return_difference", "relative_wealth_minus_one", "risk", "monthly")}
+                for k, v in result["pairs"].items()
+            }
+            return {"path": target, "verified": a["attribution_report"] is not None, "report": summary}
         if action == "portfolio-shock":
             from .portfolio_shock import audit, default_plan
             from .report import encoded
@@ -1430,8 +1519,33 @@ def visible_result(value):
         from .market_audit_ui import rows as market_audit_rows
 
         table.extend(market_audit_rows(data))
-        if data.get("schema") == "evoquant.winrate-distillation/1":
-            arm_names = {"student": "蒸馏学生", "hard_only": "硬标签同构基线",
+        if data.get("schema") == "evoquant.spot-teacher-execution-replay/1":
+            for stage, group in data["outputs"].items():
+                for cost, arms in group["costs"].items():
+                    for arm, result in arms.items():
+                        m, c = result["metrics"], result["cycles"]
+                        table.append({"阶段": stage, "成本": cost, "模型": arm,
+                                      "执行复验": "已通过（未重新训练）", "模拟净收益": percent(m["net_return"]),
+                                      "回撤": percent(m["max_drawdown"]), "完整平仓周期": c["closed_cycles"],
+                                      "盈利周期": c["wins"], "平仓胜率": percent(c["closed_cycle_win_rate"]),
+                                      "期末未平仓": c["open_cycle"], "手续费": m["fees"]})
+        if data.get("schema") == "evoquant.portfolio-attribution/1":
+            for variant, pair in data["pairs"].items():
+                for asset, components in pair["excess_by_asset_minor"].items():
+                    table.append({"成本": variant, "范围": asset,
+                                  "隔夜超额（分）": components["overnight_minor"],
+                                  "日内超额（分）": components["intraday_minor"],
+                                  "手续费差（分）": components["fee_impact_minor"],
+                                  "滑点差（分）": components["slippage_impact_minor"],
+                                  "净超额（分）": components["net_pnl_minor"]})
+                for month in pair["monthly"]:
+                    v = month["excess_components_minor"]
+                    table.append({"成本": variant, "范围": month["month"],
+                                  "隔夜超额（分）": v["overnight_minor"], "日内超额（分）": v["intraday_minor"],
+                                  "手续费差（分）": v["fee_impact_minor"], "滑点差（分）": v["slippage_impact_minor"],
+                                  "净超额（分）": v["net_pnl_minor"]})
+        if data.get("schema") in ("evoquant.winrate-distillation/1", "evoquant.multi-teacher-fusion/1"):
+            arm_names = {"student": "蒸馏学生", "equal_student": "等权学生", "hard_only": "硬标签同构基线",
                          "teacher_ensemble": "双教师集成", "expected_net": "预期净收益基线", "heuristic": "固定因子"}
             for block, study in data["summaries"].items():
                 for cost, variant in study["costs"].items():

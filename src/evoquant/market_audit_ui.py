@@ -17,6 +17,11 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action == "spot-teacher-replay":
+        return {"spot_csv": 32 << 20, "spot_report": 64 << 20}.get(key, 0)
+    if action == "multi-teacher-fusion":
+        return {"scan_manifest": 65536, "scan_roster": 160 << 20, "scan_bars": 160 << 20,
+                "teacher_bundle": 24 << 20, "scan_report": 100 << 20}.get(key, 0)
     if action == "winrate-distillation":
         return {"scan_manifest": 65536, "scan_roster": 160 << 20, "scan_bars": 160 << 20,
                 "teacher_export": 8 << 20, "scan_report": 100 << 20}.get(key, 0)

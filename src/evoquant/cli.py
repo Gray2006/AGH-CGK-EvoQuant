@@ -47,6 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     configure_distillation(
         actions.add_parser("winrate-distillation", help="purged teacher/student net-positive cohort research")
     )
+    from .teacher_fusion import configure_parser as configure_fusion
+
+    configure_fusion(actions.add_parser("multi-teacher-fusion", help="training-only teacher reliability fusion"))
     from .persistent_portfolio import configure_parser as configure_persistent
 
     configure_persistent(
@@ -480,6 +483,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "winrate-distillation":
             from .winrate_distillation import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "multi-teacher-fusion":
+            from .teacher_fusion import run_cli
 
             run_cli(args)
             return 0
