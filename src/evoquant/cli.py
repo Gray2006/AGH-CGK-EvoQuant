@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_ranked_cohort(
         actions.add_parser("ranked-cohort-replay", help="fixed T+1 opening-price proxy on causal rankings")
     )
+    from .net_return_policy import configure_parser as configure_net_return
+
+    configure_net_return(
+        actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -439,6 +444,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "ranked-cohort-replay":
             from .ranked_cohort_replay import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "net-return-policy":
+            from .net_return_policy import run_cli
 
             run_cli(args)
             return 0
