@@ -620,8 +620,30 @@ def _webview_smoke(
             'document.querySelector(".result-table").textContent.includes("外部净资金流")'
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        # Standalone financial cognition does not depend on optional general CGK.
+        cognition = bridge._workspace / f"native-finance-{uuid4().hex}.json"
+        cognition.write_bytes(encoded({
+            "schema": "evoquant.financial-cognition-input/1", "dataset_kind": "synthetic",
+            "request": {"market":"CN_A","instrument":"DEMO","horizon_minutes":1440,
+                        "as_of":"2025-01-03T08:00:00Z","matures_at":"2025-01-06T08:00:00Z",
+                        "phase":"training","regime":"unknown"},
+            "risk": {"data_health":"missing","liquidity":"unknown","risk_budget_ok":False,"estimated_cost_bps":5},
+            "evidence": [], "experts": [],
+        }))
+        finance_token = bridge._tools._register_selection("financial-cognition", "cognition_input", cognition)["token"]
+        window.evaluate_js('showTool("cgk"); selectAction("financial-cognition"); true')
+        expect_js('document.querySelector(".runbar button[data-action=financial-cognition]")!==null')
+        window.evaluate_js(f'writeDraft("financial-cognition","cognition_input","{finance_token}"); true')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=financial-cognition]").click(); true')
+        expect_js(
+            '!busy && toolResults["financial-cognition"]?.ok && '
+            'toolResults["financial-cognition"].result.data.report.disposition==="abstain" && '
+            'toolResults["financial-cognition"].result.data.report.model_calls===0 && '
+            'document.querySelector(".result-table").textContent.includes("data_missing")'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         if with_cgk:
-            window.evaluate_js('showTool("cgk"); true')
+            window.evaluate_js('showTool("cgk"); selectAction("learn"); true')
             expect_js('selectedTool==="cgk" && document.querySelector("input[data-field=budget]")!==null')
             window.evaluate_js(
                 'let x=document.querySelector("input[data-field=budget]"); x.value="2"; x.dispatchEvent(new Event("input")); true'
@@ -693,7 +715,7 @@ def _webview_smoke(
             "durable task history visible through native bridge, read-only after restart, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
-            + "7 icons and all 15 child tools, native synthetic company analysis, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            + "7 icons and all 15 child tools, native synthetic company analysis and financial cognition abstention, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)

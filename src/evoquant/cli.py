@@ -52,6 +52,20 @@ def main(argv: list[str] | None = None) -> int:
     from .retrospective_regimes import configure_parser as configure_regimes
 
     configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
+    for action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+        finance = actions.add_parser(action, help="local financial cognition and delayed feedback research")
+        if action != "financial-memory-audit":
+            finance.add_argument("--input", type=Path, required=True)
+        if action in ("financial-cognition", "financial-cognition-stress"):
+            out = finance.add_mutually_exclusive_group(required=True)
+            out.add_argument("--out", type=Path)
+            out.add_argument("--verify", type=Path)
+        else:
+            finance.add_argument("--db", type=Path, required=True)
+            if action == "financial-memory-record":
+                finance.add_argument("--create", action="store_true")
+            else:
+                finance.add_argument("--as-of", required=True)
     company = actions.add_parser("company-analysis", help="point-in-time local company financial snapshot")
     company.add_argument("--input", type=Path, required=True)
     company.add_argument("--selection-context", type=Path)
@@ -561,6 +575,30 @@ def main(argv: list[str] | None = None) -> int:
                     print("VERIFIED")
                 else:
                     write_report(args.out,evaluate(args.plan,allocation))
+            return 0
+        if args.action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+            from .financial_cognition import Memory, evaluate, read, stress_scenarios
+            from .report import encoded
+
+            if args.action in ("financial-cognition", "financial-cognition-stress"):
+                operation = stress_scenarios if args.action == "financial-cognition-stress" else evaluate
+                report = encoded(operation(read(args.input)))
+                if args.verify:
+                    if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size > 4 << 20 or args.verify.read_bytes() != report:
+                        raise ValueError("financial cognition report mismatch")
+                    print("VERIFIED")
+                else:
+                    with args.out.open("xb") as file:
+                        file.write(report)
+                return 0
+            memory = Memory.create(args.db) if args.action == "financial-memory-record" and args.create else Memory(args.db)
+            if args.action == "financial-memory-record":
+                result = {"receipt_id": memory.remember(read(args.input))}
+            elif args.action == "financial-memory-feedback":
+                result = memory.feedback(read(args.input), as_of=args.as_of)
+            else:
+                result = memory.audit(as_of=args.as_of)
+            print(json.dumps(result, ensure_ascii=False, sort_keys=True))
             return 0
         if args.action == "company-analysis":
             from .company_analysis import analyze_company_file, research_context

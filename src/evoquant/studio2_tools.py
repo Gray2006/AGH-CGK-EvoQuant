@@ -153,6 +153,21 @@ add(
     (file("csv", "训练行情 CSV（留空＝人工数据）", ".csv"), integer("budget", "本轮预算", 4, 0, 32)),
 )
 add(
+    "financial-cognition",
+    "金融认知核心研究",
+    "cgk",
+    "读取有时点的本地专家证据，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
+    (file("cognition_input","本地金融认知输入 JSON",".json",required=True),),
+)
+add(
+    "financial-cognition-stress",
+    "金融认知决策敏感度",
+    "cgk",
+    "固定加倍成本、流动性缺失、行情陈旧及风险预算拒绝的决策门限反事实，不是价格回测。",
+    (file("cognition_input","同一金融研究输入 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
     "company-analysis",
     "公司分析评估",
     "company",
@@ -1142,6 +1157,15 @@ class LocalTools:
             target=self._owned_path(action,uuid4().hex,".json")
             write_report(target,report)
             return {"path":target,"verified":False,"report":summary}
+        if action in ("financial-cognition", "financial-cognition-stress"):
+            from .financial_cognition import evaluate, read, stress_scenarios
+            from .strategy_research import write_report
+
+            operation = stress_scenarios if action == "financial-cognition-stress" else evaluate
+            report = operation(read(a["cognition_input"]))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, report)
+            return {"path":target,"verified":False,"report":report}
         if action == "company-analysis":
             from .company_analysis import analyze_company_file, company_quote_context, research_context
             from .strategy_research import write_report
@@ -1873,6 +1897,22 @@ def visible_result(value):
                 table.append({"研究策略":arm,"净收益":percent(m["net_return"]),
                               "最大回撤":percent(m["max_drawdown"]),"模拟成交":m["fills"],
                               "费用后超限成交":m["post_buy_cap_breach_fills"],"标记超限会话":m["marked_cap_breach_sessions"]})
+        if data.get("schema") == "evoquant.financial-cognition/1":
+            table.append({"证券":data["request"]["instrument"],"时点":data["request"]["as_of"],
+                          "研究状态":data["disposition"],"路径":data["route"],"研究分数":data["research_score"],
+                          "两倍成本假设后净边际bps":data["declared_double_cost_edge_bps"],
+                          "概率已校准":False,"模型调用":data["model_calls"]})
+            for family, proposal in data["experts"].items():
+                table.append({"专家类别":family,"版本":proposal["version"],"分数":proposal["score"],
+                              "依据":"、".join(proposal["evidence_ids"])})
+            for reason in data["reasons"]:
+                table.append({"待研究原因":reason})
+            for path in data["declared_world_paths"]:
+                table.append({"声明关联":" → ".join(path["nodes"]),"依据":"、".join(path["evidence_ids"])})
+        if data.get("schema") == "evoquant.financial-cognition-sensitivity/1":
+            for case in data["cases"]:
+                table.append({"固定情景":case["case"],"研究状态":case["disposition"],
+                              "原因":"、".join(case["reasons"]),"两倍成本假设后净边际bps":case["double_cost_edge_bps"]})
         if data.get("schema") == "evoquant.company-analysis/1":
             company=data["company"]
             table.append({"公司":company["name"],"证券":company["symbol"],"行业":company.get("industry"),

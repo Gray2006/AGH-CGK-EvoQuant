@@ -17,6 +17,8 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action in ("financial-cognition", "financial-cognition-stress"):
+        return {"cognition_input":2<<20}.get(key,0)
     if action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
         return {"allocation_plan":65536,"allocation_policy":65536,"allocation_report":64<<20}.get(key,0)
     if action == "company-analysis":
