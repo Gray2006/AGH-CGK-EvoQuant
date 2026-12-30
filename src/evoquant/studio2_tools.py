@@ -21,7 +21,7 @@ from .market_audit_ui import HISTORICAL, SNAPSHOT, STAGES, file_limit
 D = Decimal
 RUN_PATTERN = re.compile(
     r"(?:backtest|rolling|transfer|strategy|external|sealed-review|portfolio|swap-research|"
-    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
+    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision|evolution)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
 )
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
 
@@ -204,6 +204,35 @@ add(
     "strategy",
     "预登记多因子目录与双成本研究。",
     SOURCE + CATALOG + WINDOWS + CONF,
+    advanced=True,
+)
+add(
+    "strategy-evolution",
+    "策略自主迭代学习",
+    "strategy",
+    "自动多轮：训练挖掘、冻结候选、不同时间段双成本验证、保留或回退；仅研究，不自动实盘部署。",
+    SOURCE
+    + (
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+        integer("cycles", "自主迭代轮数", 3, 2, 4),
+    )
+    + CONF,
+)
+add(
+    "strategy-learning",
+    "持续学习（更新行情）",
+    "strategy",
+    "首次冻结训练候选；再次导入同一标的的追加完整日线后自动复验、迭代；没有成熟新增数据时等待，不重复学习，不改变模拟账本。",
+    (
+        file("csv", "同标的连续历史日线 CSV（必须）", ".csv", required=True),
+        file("profile", "固定市场规则 JSON（必须）", ".json", required=True),
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+    )
+    + CONF,
     advanced=True,
 )
 add(
@@ -798,6 +827,20 @@ class LocalTools:
                 test=a.get("test", 60),
                 gap=a.get("gap", 1),
             )
+        if action == "strategy-evolution":
+            return svc.strategy_evolution(
+                w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"], cycles=a["cycles"]
+            )
+        if action == "strategy-learning":
+            from .evolution_journal import advance, export_report
+            from .market import load_market, load_profile
+
+            market = load_market(csv, load_profile(profile))
+            config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+            journal = self._owned_path("strategy-learning", "journal")
+            r = advance(journal, market, config, train=a["train"], test=a["test"], gap=a["gap"])
+            receipt = export_report(journal.parent, r)
+            return {"path": receipt, "verified": r["replayed_state"], "source": "声明的本地市场档案", "report": r}
         if action == "decision-study":
             return svc.decision_experiment(w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"])
         if action == "decision-learn":
@@ -997,6 +1040,7 @@ class LocalTools:
                 ("transfer-", svc.reopen_transfer),
                 ("strategy-", svc.reopen_strategy),
                 ("decision-", svc.reopen_decision),
+                ("evolution-", svc.reopen_evolution),
                 ("portfolio-", svc.reopen_portfolio),
                 ("external-", svc.reopen_external),
                 ("explore-", svc.reopen_exploration),
@@ -1201,6 +1245,46 @@ def visible_result(value):
                         "执行口径问题": "—",
                     }
                 )
+        if data.get("schema") == "evoquant.evolution-journal/1":
+            table.append(
+                {
+                    "状态": "等待新增成熟日线"
+                    if data["status"] == "waiting_for_mature_sessions"
+                    else "本地轮次额度已到上限",
+                    "剩余日线": data["remaining_sessions"],
+                    "已完成轮次": data["completed_generations"],
+                    "冻结截止": data["pending_cutoff"],
+                    "下一候选": data["pending_challenger"]["expression"] if data["pending_challenger"] else "空仓",
+                }
+            )
+            for i, f in enumerate(data["folds"], 1):
+                table.append(
+                    {
+                        "轮次": i,
+                        "训练截至": f["train_through"],
+                        "验证截至": f["evaluate_through"],
+                        "研究决策": f["decision"],
+                        "冻结后实际时间段": "是" if f["sessions_after_freeze_clock"] else "否（历史回放）",
+                    }
+                )
+        if data.get("schema") == "evoquant.strategy-evolution/1":
+            labels = {
+                "adopt_research_challenger": "采纳研究挑战者",
+                "retain_research_incumbent": "保留旧研究策略",
+                "rollback_to_cash": "回退空仓",
+            }
+            for i, fold in enumerate(data["folds"], 1):
+                c = fold["challenger"]
+                table.append(
+                    {
+                        "轮次": i,
+                        "训练截至": fold["train_through"],
+                        "验证截至": fold["evaluate_through"],
+                        "候选": c["expression"] if c else "空仓",
+                        "双成本模拟收益": percent(fold["challenger_metrics"]["double_cost"]["net_return"]),
+                        "研究决策": labels[fold["decision"]],
+                    }
+                )
         if data.get("schema") == "evoquant.decision-learning/1":
             for i, fold in enumerate(data["folds"], 1):
                 chosen = fold["selected"]
@@ -1355,4 +1439,10 @@ def visible_result(value):
             summary["verified"] = critical["verified"]
     else:
         summary = project(value)
-    return {"data": summary, "rows": rows, "columns": columns, "truncated": truncated, "curves": verified_curve_series(value)}
+    return {
+        "data": summary,
+        "rows": rows,
+        "columns": columns,
+        "truncated": truncated,
+        "curves": verified_curve_series(value),
+    }

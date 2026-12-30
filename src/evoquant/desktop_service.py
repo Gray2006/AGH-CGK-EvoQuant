@@ -418,6 +418,48 @@ def decision_experiment(workspace, csv, profile, config, *, train=80, test=40, g
     return reopen_decision(out)
 
 
+def strategy_evolution(workspace, csv, profile, config, *, train=80, test=40, gap=1, cycles=3):
+    from dataclasses import replace
+
+    from .strategy_evolution import evolve
+    from .strategy_research import write_report
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    market = load_market(csv, load_profile(profile)) if profile else None
+    snapshot = market.snapshot if market else load(csv) if csv else synthetic()
+    source = "market_profile" if market else "user_csv" if csv else "synthetic"
+    if market:
+        config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+    report = evolve(snapshot, config, source=source, market=market, train=train, test=test, gap=gap, cycles=cycles)
+    out = new_run(workspace, "evolution")
+    out.mkdir()
+    if csv:
+        (out / "market.csv").write_bytes(snapshot.raw)
+    if market:
+        (out / "profile.json").write_bytes(encoded(market.profile.__dict__))
+    write_report(out / "report.json", report)
+    return reopen_evolution(out)
+
+
+def reopen_evolution(path):
+    from .strategy_evolution import verify
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择本地冻结策略迭代研究目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    snapshot, market = _decision_inputs(path, report.get("source"))
+    if not verify(snapshot, report, market=market):
+        raise ValueError("策略迭代报告或冻结输入复验不一致")
+    return {
+        "path": path,
+        "report": report,
+        "verified": True,
+        "source": "人工样本" if report["source"] == "synthetic" else "用户提供历史行情",
+    }
+
+
 def reopen_decision(path):
     from .decision_learning import verify_study
     from .strategy_research import REPORT_LIMIT, read_object

@@ -53,6 +53,8 @@ ONLINE_ACTIONS = frozenset(
         "strategy-grid",
         "strategy-robust",
         "strategy-family",
+        "strategy-evolution",
+        "strategy-learning",
         "market-scan",
         HISTORICAL,
         SNAPSHOT,
