@@ -52,6 +52,23 @@ def main(argv: list[str] | None = None) -> int:
     from .retrospective_regimes import configure_parser as configure_regimes
 
     configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
+    company = actions.add_parser("company-analysis", help="point-in-time local company financial snapshot")
+    company.add_argument("--input", type=Path, required=True)
+    company.add_argument("--selection-context", type=Path)
+    company.add_argument("--allocation-context", type=Path)
+    company_output = company.add_mutually_exclusive_group(required=True)
+    company_output.add_argument("--out", type=Path)
+    company_output.add_argument("--verify", type=Path)
+    for action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+        sleeve = actions.add_parser(action, help="frozen diversified strategy sleeve allocation research")
+        sleeve.add_argument("--plan", type=Path, required=True)
+        if action=="strategy-sleeve-allocation":
+            sleeve.add_argument("--policy", type=Path)
+        else:
+            sleeve.add_argument("--allocation", type=Path, required=True)
+        output = sleeve.add_mutually_exclusive_group(required=True)
+        output.add_argument("--out", type=Path)
+        output.add_argument("--verify", type=Path)
     from .net_return_policy import configure_parser as configure_net_return
 
     configure_net_return(
@@ -250,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     live_import.add_argument("--db", type=Path, required=True)
     live_import.add_argument("--input", type=Path, required=True)
     live_import.add_argument("--create", action="store_true")
+    live_batch = actions.add_parser("live-import-batch", help="atomically import authorized local quote batch")
+    live_batch.add_argument("--db", type=Path, required=True)
+    live_batch.add_argument("--input", type=Path, required=True)
+    live_batch.add_argument("--create", action="store_true")
     for action, spec_name in (
         ("strategy-backtest", "--spec"),
         ("strategy-study", "--grid"),
@@ -520,6 +541,42 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "retrospective-regimes":
             from .retrospective_regimes import run_cli
             run_cli(args)
+            return 0
+        if args.action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+            from .strategy_sleeve_allocation import allocate, evaluate, verify, verify_evaluation
+
+            if args.action=="strategy-sleeve-allocation":
+                if args.verify:
+                    if not verify(args.plan,read_object(args.verify,REPORT_LIMIT)):
+                        raise ValueError("allocation does not reproduce")
+                    print("VERIFIED")
+                else:
+                    write_report(args.out,allocate(args.plan,read_object(args.policy,65536) if args.policy else None))
+            else:
+                allocation=read_object(args.allocation,REPORT_LIMIT)
+                if args.verify:
+                    if not verify_evaluation(args.plan,allocation,read_object(args.verify,REPORT_LIMIT)):
+                        raise ValueError("evaluation does not reproduce")
+                    print("VERIFIED")
+                else:
+                    write_report(args.out,evaluate(args.plan,allocation))
+            return 0
+        if args.action == "company-analysis":
+            from .company_analysis import analyze_company_file, research_context
+            from .report import encoded
+
+            report=analyze_company_file(args.input)
+            if args.selection_context or args.allocation_context:
+                report["research_context"]=research_context(report,args.selection_context,args.allocation_context)
+            raw=encoded(report)
+            if args.verify:
+                if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size>1<<20 or args.verify.read_bytes()!=raw:
+                    raise ValueError("company analysis report mismatch")
+                print("VERIFIED")
+            else:
+                with args.out.open("xb") as file:
+                    file.write(raw)
             return 0
         if args.action == "net-return-policy":
             from .net_return_policy import run_cli
@@ -917,19 +974,20 @@ def main(argv: list[str] | None = None) -> int:
                 result = {"status": "SIMULATED", "schema": report["schema"], "report": str(args.out)}
                 if "research_status" in report:
                     result["research_status"] = report["research_status"]
-        elif args.action in {"live-init", "live-poll", "live-status", "live-import"}:
+        elif args.action in {"live-init", "live-poll", "live-status", "live-import", "live-import-batch"}:
             import math
             import time
 
-            from .live_data import QuoteStore, read_local_quote
+            from .live_data import QuoteStore, read_local_quote, read_local_quote_batch
 
             if args.action == "live-init":
                 QuoteStore.create(args.db)
                 result = {"status": "CREATED_LOCAL_QUOTE_CACHE"}
             else:
-                if args.action == "live-import" and args.input.resolve() == args.db.resolve():
+                if args.action in {"live-import", "live-import-batch"} and args.input.resolve() == args.db.resolve():
                     raise ValueError("quote database must not also be the input")
                 quote = read_local_quote(args.input) if args.action == "live-import" else None
+                batch = read_local_quote_batch(args.input) if args.action == "live-import-batch" else None
                 if args.action == "live-poll" and (
                     not 1 <= args.count <= 120 or not math.isfinite(args.interval) or not 2 <= args.interval <= 60
                 ):
@@ -943,6 +1001,17 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.action == "live-import":
                     result = store.ingest_local(quote)
                     if result["last_result"] not in {"accepted", "duplicate"}:
+                        exit_code = 3
+                elif args.action == "live-import-batch":
+                    statuses = store.ingest_local_batch(batch)
+                    counts = {}
+                    for item in statuses:
+                        k = item["last_result"]
+                        counts[k] = counts.get(k, 0) + 1
+                    result = {"schema": "evoquant.local-quote-batch-result/1", "count": len(statuses),
+                              "result_counts": counts, "fresh_for_display": sum(s["fresh_for_display"] for s in statuses),
+                              "network_calls": 0, "execution_enabled": False, "statuses": statuses}
+                    if any(s["last_result"] not in {"accepted","duplicate"} for s in statuses):
                         exit_code = 3
                 else:
                     observations = []

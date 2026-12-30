@@ -29,6 +29,9 @@ FRESH_MS = 15_000
 STALE_MS = 120_000
 MAX_SAMPLES = 100_000
 MAX_RESPONSE = 128 * 1024
+MAX_LOCAL_BATCH = 6500
+BATCH_SCHEMA = "evoquant.local-quote-batch/1"
+MAX_BATCH_BYTES = 16 << 20
 
 
 def now_ms() -> int:
@@ -110,6 +113,47 @@ def read_local_quote(path: Path) -> Quote:
     if not quote.provider.startswith("local:"):
         raise ValueError("file imports must declare local:<authorized-source>, not impersonate a network provider")
     return quote
+
+
+def _batch_keys(quotes):
+    if not isinstance(quotes, (tuple, list)) or not 1 <= len(quotes) <= MAX_LOCAL_BATCH:
+        raise ValueError("one bounded batch of 1..6500 quotes is required")
+    keys = []
+    identity = None
+    for quote in quotes:
+        if not isinstance(quote, Quote):
+            raise TypeError("exact normalized quote object required")
+        quote.normalized()
+        if not quote.provider.startswith("local:"):
+            raise ValueError("batch input must declare an authorized local source")
+        pair = (quote.provider, quote.market)
+        if identity is None:
+            identity = pair
+        if pair != identity:
+            raise ValueError("one source and market per batch")
+        keys.append(_key(quote.provider, quote.market, quote.instrument))
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate stream within batch")
+    return keys
+
+
+def read_local_quote_batch(path: Path) -> tuple[Quote, ...]:
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BATCH_BYTES:
+        raise ValueError("quote batch input must be a regular JSON file <=16 MiB")
+    with path.open("rb") as file:
+        raw = file.read(MAX_BATCH_BYTES + 1)
+    if len(raw) > MAX_BATCH_BYTES:
+        raise ValueError("quote batch exceeds read bound")
+    obj = json.loads(raw, object_pairs_hook=_unique_pairs)
+    if (type(obj) is not dict or set(obj) != {"schema", "quotes"} or obj["schema"] != BATCH_SCHEMA
+            or type(obj["quotes"]) is not list or not 1 <= len(obj["quotes"]) <= MAX_LOCAL_BATCH):
+        raise ValueError("invalid bounded local quote batch")
+    if any(type(x) is not dict or set(x) != set(Quote.__dataclass_fields__) for x in obj["quotes"]):
+        raise ValueError("exact normalized quote fields required")
+    quotes = tuple(Quote(**x) for x in obj["quotes"])
+    _batch_keys(quotes)
+    return quotes
 
 
 def parse_okx(raw: bytes, instrument: str) -> Quote:
@@ -352,6 +396,31 @@ class QuoteStore:
             db.execute("UPDATE streams SET last_attempt=? WHERE key=?", (current, key))
             self._record(db, key, quote, current, None)
             return self._status(db, key, current)
+
+    def ingest_local_batch(self, quotes, *, clock=now_ms):
+        """One transaction, validated up front; same per-stream health/integrity rules."""
+        keys = _batch_keys(quotes)
+        current = clock()
+        if type(current) is not int:
+            raise ValueError("integer observation clock required")
+        with self._transaction(write=True) as db:
+            for quote, key in zip(quotes, keys, strict=True):
+                self._ensure(db, key)
+                db.execute("UPDATE streams SET last_attempt=? WHERE key=?", (current, key))
+                self._record(db, key, quote, current, None)
+            return [self._status(db, key, current) for key in keys]
+
+    def status_many(self, provider, market, instruments, *, clock=now_ms):
+        """A consistent bounded display snapshot; no network requests."""
+        if (not isinstance(instruments, (tuple, list)) or not 1 <= len(instruments) <= MAX_LOCAL_BATCH
+                or any(not isinstance(s,str) for s in instruments) or len(set(instruments)) != len(instruments)):
+            raise ValueError("1..6500 unique display symbols required")
+        keys = [_key(provider, market, s) for s in instruments]
+        current = clock()
+        if type(current) is not int:
+            raise ValueError("integer observation clock required")
+        with self._transaction() as db:
+            return [self._status(db, key, current) for key in keys]
 
     def poll_okx(self, instrument: str, *, fetcher=fetch_okx, clock=now_ms):
         key = _key("okx", "CRYPTO_SPOT", instrument)

@@ -1,0 +1,15 @@
+{
+  "schema": "evoquant.company-input/1",
+  "dataset_kind": "synthetic",
+  "as_of": "2025-05-01T12:00:00Z",
+  "company": {"symbol":"DEMO", "name":"人工示例公司", "exchange":"SYNTHETIC", "currency":"CNY", "available_at":"2020-01-01T00:00:00Z", "source":"人工构造，非上市公司"},
+  "annual":[
+    {"period_start":"2023-01-01","period_end":"2023-12-31","available_at":"2024-04-20T08:00:00Z","source":"人工年度样本 2023","currency":"CNY","revenue":100,"net_income":10},
+    {"period_start":"2024-01-01","period_end":"2024-12-31","available_at":"2025-04-20T08:00:00Z","source":"人工年度样本 2024","currency":"CNY","revenue":120,"net_income":12,"operating_income":20,"interest_expense":4,"assets":200,"equity":80,"total_debt":40,"cash":20,"operating_cash_flow":18,"capital_expenditure":6},
+    {"period_start":"2024-01-01","period_end":"2024-12-31","available_at":"2025-06-01T08:00:00Z","source":"人工未来更正，不可用于当前","currency":"CNY","revenue":180,"net_income":80}
+  ],
+  "market":[
+    {"observed_at":"2025-04-30T07:00:00Z","available_at":"2025-04-30T07:05:00Z","source":"人工行情及总股数","currency":"CNY","close_price":6,"shares_outstanding":20},
+    {"observed_at":"2025-05-02T07:00:00Z","available_at":"2025-05-02T07:05:00Z","source":"人工未来行情，不可用于当前","currency":"CNY","close_price":12,"shares_outstanding":20}
+  ]
+}

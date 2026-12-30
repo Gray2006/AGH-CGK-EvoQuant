@@ -153,6 +153,15 @@ add(
     (file("csv", "训练行情 CSV（留空＝人工数据）", ".csv"), integer("budget", "本轮预算", 4, 0, 32)),
 )
 add(
+    "company-analysis",
+    "公司分析评估",
+    "company",
+    "同一公司时点的经营说明、已披露财务、估值、增长、现金流、偿债及风险关注项；缺失陈旧明示，不输出买卖评分。",
+    (file("company_input","本地授权公司财务与行情 JSON",".json",required=True),
+     file("company_selection","同证券已有选股研究报告（可选）",".json"),
+     file("company_allocation","同证券已有组合配权报告（可选）",".json")),
+)
+add(
     "market-scan",
     "A股全市场 / 板块选股",
     "strategy",
@@ -548,6 +557,22 @@ add(
     advanced=True,
 )
 add(
+    "strategy-sleeve-allocation",
+    "策略组合配权与资金储备",
+    "portfolio",
+    "仅训练期已复验策略，按信号重叠与双成本净收益相关性筛选；固定槽权重，闲置权重留现金，不读取未来数据。",
+    (file("allocation_plan","本地组合研究计划 JSON",".json",required=True),
+     file("allocation_policy","自定冻结配权规则（可选）",".json")),
+)
+add(
+    "strategy-sleeve-evaluate",
+    "冻结策略组合后续复盘",
+    "portfolio",
+    "复算训练配置后才打开声明的后续行情；原始/双成本、同风险等权基准、费用后仓位与现金约束。",
+    (file("allocation_plan","同一组合研究计划 JSON",".json",required=True),
+     file("allocation_report","冻结配权报告 JSON",".json",required=True)),
+)
+add(
     "portfolio-attribution",
     "组合盈亏归因与同成本基准复盘",
     "portfolio",
@@ -720,6 +745,14 @@ add(
     HP + (integer("sessions", "每轮会话数（最多256）", 64, 1, 256),),
 )
 add("history-verify", "只读复验历史模拟", "history-paper", "不追加会话。", HP, advanced=True)
+add(
+    "quote-import-batch",
+    "批量刷新本地授权行情",
+    "live",
+    "同一来源市场最多6500条报价，单事务校验，失败/重复/时效状态明确，不调用网络或交易。",
+    (alias("报价缓存标识"),file("quote_batch","授权本地行情批次 JSON",".json",required=True)),
+    advanced=True,
+)
 add(
     "quote-import",
     "导入授权本地报价",
@@ -1091,6 +1124,32 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+            from .strategy_sleeve_allocation import allocate, evaluate
+
+            if action=="strategy-sleeve-allocation":
+                report=allocate(a["allocation_plan"],read_object(a["allocation_policy"],65536) if a["allocation_policy"] else None)
+                summary=report
+            else:
+                allocation=read_object(a["allocation_report"],REPORT_LIMIT)
+                report=evaluate(a["allocation_plan"],allocation)
+                summary={k:v for k,v in report.items() if k!="portfolio"}
+                summary["portfolio"]={"results":{k:{"metrics":v["metrics"]} for k,v in report["portfolio"]["results"].items()},
+                                      "execution_integrity":report["portfolio"]["execution_integrity"]}
+            target=self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":summary}
+        if action == "company-analysis":
+            from .company_analysis import analyze_company_file, research_context
+            from .strategy_research import write_report
+
+            report=analyze_company_file(a["company_input"])
+            if a["company_selection"] or a["company_allocation"]:
+                report["research_context"]=research_context(report,a["company_selection"],a["company_allocation"])
+            target=self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":report}
         if action == "retrospective-regimes":
             from .retrospective_regimes import evaluate, load
             from .strategy_research import write_report
@@ -1508,6 +1567,21 @@ class LocalTools:
                 1,
                 accepted_statuses=(0, 3),
             )
+        if action == "quote-import-batch":
+            from .live_data import QuoteStore, read_local_quote_batch
+
+            quotes=read_local_quote_batch(a["quote_batch"])
+            path=self._owned_path("quotes",a["alias"])
+            store=QuoteStore(path) if path.exists() else QuoteStore.create(path)
+            rows=store.ingest_local_batch(quotes)
+            counts={}
+            for r in rows:
+                k=r["last_result"]
+                counts[k]=counts.get(k,0)+1
+            return {"schema":"evoquant.local-quote-batch-result/1","count":len(rows),
+                    "result_counts":counts,"fresh_for_display":sum(r["fresh_for_display"] for r in rows),
+                    "visible_statuses":rows[:20],"additional_statuses":max(0,len(rows)-20),
+                    "network_calls":0,"execution_enabled":False}
         if action == "quote-import":
             return svc.invoke(
                 "live-import",
@@ -1774,6 +1848,55 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.strategy-sleeve-allocation/1":
+            for asset in data["assets"]:
+                table.append({"资产":asset["symbol"],"活跃策略":asset["active_slots"],
+                              "单槽投票权":percent(asset["slot_vote"]),"预留现金投票":percent(asset["cash_vote"]),
+                              "最大资产研究目标":percent(asset["maximum_asset_target_if_all_votes_on"]),
+                              "全局现金储备目标":percent(data["policy"]["global_cash_reserve"])})
+                for c in asset["checks"]:
+                    table.append({"资产":asset["symbol"],"训练候选":c["candidate"][:12],"状态":c["status"],
+                                  "原因":"；".join(c["reasons"]) or "—"})
+        if data.get("schema") == "evoquant.strategy-sleeve-evaluation/1":
+            for arm,x in data["portfolio"]["results"].items():
+                m=x["metrics"]
+                table.append({"研究策略":arm,"净收益":percent(m["net_return"]),
+                              "最大回撤":percent(m["max_drawdown"]),"模拟成交":m["fills"],
+                              "费用后超限成交":m["post_buy_cap_breach_fills"],"标记超限会话":m["marked_cap_breach_sessions"]})
+        if data.get("schema") == "evoquant.company-analysis/1":
+            company=data["company"]
+            table.append({"公司":company["name"],"证券":company["symbol"],"行业":company.get("industry"),
+                          "业务":company.get("business_summary"),"财务口径":company.get("financial_scope"),"来源":company["source"],"截止":data["as_of"],
+                          "财务距期末天":data["financial_age_days"],"行情年龄天":data["market_age_days"],
+                          "来源认证":False})
+            for k,m in data["metrics"].items():
+                v=m["value"]
+                display=percent(v) if m["unit"]=="ratio" else (None if v is None else f"{v:,.4g} {m['unit']}")
+                table.append({"指标":m["label"],"数值":display,"状态":m["status"],"公式":m["formula"],"说明":m["detail"]})
+            for r in data["financial_flags"]:
+                table.append({"关注项":r["label"],"状态":r["status"],"值":r["value"]})
+            context=data.get("research_context")
+            if context:
+                if context["selection"]:
+                    item=context["selection"]
+                    table.append({"研究上下文":"选股报告","独立日期":item["session"],"原报告类别":item["dataset_kind"],
+                                  "匹配数":len(item["matches"]),"用途":"未复验，不混合评分"})
+                    for r in item["matches"]:
+                        table.append({"选股目标":r["target"],"策略":r["policy"],"排名":r["rank"],"原研究分数":r["research_score"]})
+                if context["allocation"]:
+                    item=context["allocation"]
+                    table.append({"研究上下文":"配权报告","独立训练截止":item["training_cutoff"],
+                                  "匹配数":len(item["matches"]),"用途":"未复验，不自动调度"})
+                    for r in item["matches"]:
+                        table.append({"资产":r["symbol"],"策略数":r["active_slots"],"现金投票":percent(r["cash_vote"]),
+                                      "最大资产研究目标":percent(r["maximum_asset_target_if_all_votes_on"])})
+        if data.get("schema") == "evoquant.local-quote-batch-result/1":
+            for k,n in data["result_counts"].items():
+                table.append({"接收状态":k,"条数":n,"批次总数":data["count"],
+                              "可新鲜展示":data["fresh_for_display"],"网络请求":data["network_calls"]})
+            for r in data.get("visible_statuses",[]):
+                table.append({"行情流":r["stream"],"结果":r["last_result"],"新鲜度":r["status"],
+                              "报价年龄毫秒":r["quote_age_ms"]})
         if data.get("schema") == "evoquant.retrospective-regimes/1":
             for stage,arms in data["outputs"].items():
                 for arm,costs in arms.items():

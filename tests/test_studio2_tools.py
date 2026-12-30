@@ -10,7 +10,7 @@ from evoquant.studio2_tools import ACTIONS
 def test_major_real_workbench_actions(tmp_path):
     b = Studio2(tmp_path)
     assert len(ACTIONS) >= 40
-    assert len({a.tool for a in ACTIONS.values()}) == 15
+    assert len({a.tool for a in ACTIONS.values()}) == 16
     for action in (
         "preview",
         "backtest",

@@ -17,6 +17,12 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+        return {"allocation_plan":65536,"allocation_policy":65536,"allocation_report":64<<20}.get(key,0)
+    if action == "company-analysis":
+        return {"company_input":1<<20,"company_selection":64<<20,"company_allocation":64<<20}.get(key,0)
+    if action == "quote-import-batch":
+        return {"quote_batch":16<<20}.get(key,0)
     if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay","retrospective-regimes"):
         return {"retro_manifest":65536}.get(key,0)
     if action in ("market-batch-audit","market-batch-import"):
