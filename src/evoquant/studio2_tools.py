@@ -248,6 +248,10 @@ add(
         integer("train", "训练窗口", 80, 60, 240),
         integer("test", "验证窗口", 40, 22, 120),
         integer("gap", "隔离窗口", 1, 1, 30),
+        choice(
+            "feedback_mode", "CGK 训练反馈（确认数据有权用于本地训练门限学习）", ("关闭", "授权本地训练门限"), "关闭"
+        ),
+        integer("feedback_budget", "每次 CGK 门限回执额度（0仅审计）", 32, 0, 128),
     )
     + CONF,
     advanced=True,
@@ -862,6 +866,21 @@ class LocalTools:
             )
             r["archive_input"] = capture
             receipt = export_report(journal.parent, r)
+            if a["feedback_mode"] == "授权本地训练门限":
+                import sqlite3
+
+                from .evolution_feedback import learn_frozen_training
+
+                feedback_db = self._owned_path("strategy-learning", "cgk-feedback")
+                try:
+                    feedback = learn_frozen_training(
+                        market, r["journal"], feedback_db, consent=True, budget=a["feedback_budget"]
+                    )
+                except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
+                    # Research already committed independently; report a separate feedback failure.
+                    feedback = {"status": "unavailable", "error": str(exc)[:240], "automatic_deployment": False}
+                r = {**r, "cgk_feedback": feedback, "original_research_receipt": receipt.name}
+                receipt = export_report(journal.parent, r)
             return {"path": receipt, "verified": r["replayed_state"], "source": "已验证声明归档", "report": r}
         if action == "strategy-learning":
             from .evolution_journal import advance, export_report
@@ -1309,6 +1328,29 @@ def visible_result(value):
                         "冻结后实际时间段": "是" if f["sessions_after_freeze_clock"] else "否（历史回放）",
                     }
                 )
+            feedback = data.get("cgk_feedback")
+            if feedback:
+                if feedback.get("status") == "unavailable":
+                    table.append({"CGK 训练反馈": "未完成", "原因": feedback["error"], "研究结果独立保留": True})
+                else:
+                    table.append(
+                        {
+                            "CGK 训练反馈": "回执完整" if feedback["complete"] else "可继续续接",
+                            "本次新增回执": feedback["new_gate_receipts"],
+                            "回执数量": sum(x["recorded_gate_receipts"] for x in feedback["records"]),
+                            "未传入验证数据": not feedback["heldout_results_ingested"],
+                            "额外模型调用": feedback["model_calls"],
+                        }
+                    )
+                    labels = {"no_fills": "无成交", "risk_stopped": "风控停止", "negative_net_return": "负收益"}
+                    for key, label in labels.items():
+                        table.append(
+                            {
+                                "训练门限": label,
+                                "观察数": feedback["known_training_failure_counts"][key],
+                                "已记录": feedback["recorded_training_failure_counts"][key],
+                            }
+                        )
         if data.get("schema") == "evoquant.strategy-evolution/1":
             labels = {
                 "adopt_research_challenger": "采纳研究挑战者",
