@@ -1,0 +1,211 @@
+{
+  "allocation_mode": "multifactor_rotation",
+  "assets": [
+    {
+      "csv": "MSFT.csv",
+      "sha256": "5acfe5872d85f608f8b8b06e42ffb213d927091feddc262e6628f636e3dd06d0",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "MSFT",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "JPM.csv",
+      "sha256": "174b229c0c55b606c89d2b0222b91a731813f0e6fd4a09cab5e06870820d9f0f",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "JPM",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "XOM.csv",
+      "sha256": "7b67a3badd7ab724ad800360bcc242fc7d4e9c7d308ee344a6a4ebef74addb83",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "XOM",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "WMT.csv",
+      "sha256": "858e0f5d24a8ebb05ff2b548b9c8742e8cab8ee1981f658817bdce1cbdff6037",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "WMT",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "PFE.csv",
+      "sha256": "0cba013bc47b2886d422c58526b9119f3cff6af5ff9414b5e6cc89eecfb212ae",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "PFE",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "KO.csv",
+      "sha256": "98a0ecbf288d559c35714f42b6fb270d18d5cf7d298d04b65c1a8f9032007638",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "KO",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "IBM.csv",
+      "sha256": "d07860cb8be08cafe4de6e5d9f5e88684e165d7f9fad72d3628094a56fda0736",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "IBM",
+      "weight": "0.1125"
+    },
+    {
+      "csv": "CAT.csv",
+      "sha256": "ef2cd11c1f3812250a9d644c03dcbc79f14629c076e64fefea7c73404eba3782",
+      "strategies": [
+        {
+          "spec": {
+            "expression": "close > sma(10)",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.6"
+        },
+        {
+          "spec": {
+            "expression": "momentum(5) > 0",
+            "parameters": {},
+            "schema": "evoquant.expression/1"
+          },
+          "weight": "0.4"
+        }
+      ],
+      "symbol": "CAT",
+      "weight": "0.1125"
+    }
+  ],
+  "config": {
+    "fee_bps": "5",
+    "fee_fixed": "1",
+    "initial_cash": "100000",
+    "max_allocation": "0.90",
+    "max_drawdown": "0.20",
+    "max_volume_fraction": "0.01",
+    "slippage_bps": "10"
+  },
+  "currency": "USD",
+  "max_asset_weight": "0.25",
+  "rebalance_every": 5,
+  "risk_lookback": 20,
+  "schema": "evoquant.portfolio-input/1"
+}

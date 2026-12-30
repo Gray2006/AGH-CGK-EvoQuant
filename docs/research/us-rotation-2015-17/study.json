@@ -1,0 +1,14 @@
+{
+  "gap": 1,
+  "min_train": 250,
+  "modes": [
+    "equal_active",
+    "inverse_volatility",
+    "multifactor_rotation"
+  ],
+  "rebalance_intervals": [
+    5
+  ],
+  "schema": "evoquant.portfolio-study-input/1",
+  "test_size": 168
+}

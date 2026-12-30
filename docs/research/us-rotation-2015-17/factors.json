@@ -1,0 +1,222 @@
+[
+  {
+    "basket_holdout": {
+      "mean_rank_ic": -0.07516907,
+      "periods": 29
+    },
+    "decisions": {
+      "low_downside": "selected",
+      "momentum_10": "selected",
+      "momentum_20": "insufficient_or_nonpositive",
+      "momentum_5": "insufficient_or_nonpositive",
+      "near_high": "insufficient_or_nonpositive",
+      "reversal_5": "selected"
+    },
+    "holdout": {
+      "low_downside": {
+        "mean_rank_ic": -0.11165846,
+        "periods": 29
+      },
+      "momentum_10": {
+        "mean_rank_ic": -0.06239737,
+        "periods": 29
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.04761905,
+        "periods": 29
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.04844007,
+        "periods": 29
+      },
+      "near_high": {
+        "mean_rank_ic": -0.13698607,
+        "periods": 29
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.04844007,
+        "periods": 29
+      }
+    },
+    "selected": [
+      "reversal_5",
+      "momentum_10",
+      "low_downside"
+    ],
+    "test_first": "2015-12-31",
+    "test_last": "2016-08-30",
+    "train_last": "2015-12-29",
+    "training": {
+      "low_downside": {
+        "mean_rank_ic": 0.00529101,
+        "periods": 45
+      },
+      "momentum_10": {
+        "mean_rank_ic": 0.04920635,
+        "periods": 45
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.01005291,
+        "periods": 45
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.08571429,
+        "periods": 45
+      },
+      "near_high": {
+        "mean_rank_ic": -0.01499704,
+        "periods": 45
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.08571429,
+        "periods": 45
+      }
+    }
+  },
+  {
+    "basket_holdout": {
+      "mean_rank_ic": 0.12277445,
+      "periods": 29
+    },
+    "decisions": {
+      "low_downside": "insufficient_or_nonpositive",
+      "momentum_10": "selected",
+      "momentum_20": "insufficient_or_nonpositive",
+      "momentum_5": "insufficient_or_nonpositive",
+      "near_high": "insufficient_or_nonpositive",
+      "reversal_5": "selected"
+    },
+    "holdout": {
+      "low_downside": {
+        "mean_rank_ic": 0.01724138,
+        "periods": 29
+      },
+      "momentum_10": {
+        "mean_rank_ic": 0.02134647,
+        "periods": 29
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.01149425,
+        "periods": 29
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.07307061,
+        "periods": 29
+      },
+      "near_high": {
+        "mean_rank_ic": 0.01006833,
+        "periods": 29
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.07307061,
+        "periods": 29
+      }
+    },
+    "selected": [
+      "reversal_5",
+      "momentum_10"
+    ],
+    "test_first": "2016-08-31",
+    "test_last": "2017-05-02",
+    "train_last": "2016-08-29",
+    "training": {
+      "low_downside": {
+        "mean_rank_ic": -0.03918023,
+        "periods": 79
+      },
+      "momentum_10": {
+        "mean_rank_ic": 0.01416516,
+        "periods": 79
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.01838457,
+        "periods": 79
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.11332128,
+        "periods": 79
+      },
+      "near_high": {
+        "mean_rank_ic": -0.04899188,
+        "periods": 79
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.11332128,
+        "periods": 79
+      }
+    }
+  },
+  {
+    "basket_holdout": {
+      "mean_rank_ic": -0.00828741,
+      "periods": 29
+    },
+    "decisions": {
+      "low_downside": "insufficient_or_nonpositive",
+      "momentum_10": "selected",
+      "momentum_20": "insufficient_or_nonpositive",
+      "momentum_5": "insufficient_or_nonpositive",
+      "near_high": "insufficient_or_nonpositive",
+      "reversal_5": "selected"
+    },
+    "holdout": {
+      "low_downside": {
+        "mean_rank_ic": -0.07635468,
+        "periods": 29
+      },
+      "momentum_10": {
+        "mean_rank_ic": -0.08538588,
+        "periods": 29
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.04022989,
+        "periods": 29
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.03612479,
+        "periods": 29
+      },
+      "near_high": {
+        "mean_rank_ic": -0.10387729,
+        "periods": 29
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.03612479,
+        "periods": 29
+      }
+    },
+    "selected": [
+      "reversal_5",
+      "momentum_10"
+    ],
+    "test_first": "2017-05-03",
+    "test_last": "2017-12-29",
+    "train_last": "2017-05-01",
+    "training": {
+      "low_downside": {
+        "mean_rank_ic": -0.02189626,
+        "periods": 112
+      },
+      "momentum_10": {
+        "mean_rank_ic": 0.0297619,
+        "periods": 112
+      },
+      "momentum_20": {
+        "mean_rank_ic": -0.00233844,
+        "periods": 112
+      },
+      "momentum_5": {
+        "mean_rank_ic": -0.10735544,
+        "periods": 112
+      },
+      "near_high": {
+        "mean_rank_ic": -0.02912627,
+        "periods": 112
+      },
+      "reversal_5": {
+        "mean_rank_ic": 0.10735544,
+        "periods": 112
+      }
+    }
+  }
+]
