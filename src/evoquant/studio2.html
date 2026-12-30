@@ -552,6 +552,10 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .paired .tool-form {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .shared-inputs {margin-bottom:16px}
 @media(max-width:1080px){.paired {grid-template-columns:minmax(0,1fr)}}
+.workflow-step {border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.workflow-step .runbar {margin-top:10px;flex-wrap:wrap}
+.workflow-step .tool-form:empty {display:none}
+.workflow-step .tool-result {margin-top:12px;padding:12px}
 </style></head>
 <body>
 <aside>
@@ -560,7 +564,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
   <div class="foot">
     <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
     <button onclick="go(7)">⚙　设置与关于</button>
-    <button onclick="currentAction.settings='update-check';go(7)">↻　检查更新</button>
+    <button onclick="go(7);document.querySelector('[data-action=update-check]')?.focus()">↻　检查更新</button>
     <small style="margin:0" id="version">EvoQuant</small><br>
     <span class="up">●　离线模拟</span><br>
     <small style="margin:0">Studio 2 · 量化研究</small>
@@ -945,6 +949,8 @@ function commonField(f){
 }
 function submission(id){
   const values={...formDraft(id)};
+  const owner=sharedAliases[catalog[id].tool];
+  if(owner)values.alias=formDraft(owner).alias;
   if(commonTests.has(id)){
     for(const f of catalog[id].fields.filter(commonField))values[f.key]=formDraft("backtest")[f.key];
   }
@@ -962,10 +968,50 @@ function toolPage(){
   }
   return shared+'<div class="paired">'+keys.map(key=>'<article id="panel-'+key+'">'+toolPanel(key)+'</article>').join("")+'</div>';
 }
+// These operations use one local ledger or batch, but each requires an explicit click.
+const sharedAliases={paper:"paper-create",batch:"batch-create"};
+function workflowActions(tool){
+  return Object.entries(catalog).filter(([,a])=>a.tool===tool);
+}
+function changeAlias(tool,value){
+  for(const [id,a] of workflowActions(tool)){
+    const draft=formDraft(id);
+    draft.alias=value;
+    delete toolResults[id];
+    for(const f of a.fields){
+      if(f.kind==="file"||f.key==="task"){
+        draft[f.key]=f.default;
+        delete fileNames[id+"|"+f.key];
+      }
+    }
+  }
+  $("steps-"+tool).innerHTML=workflowSteps(tool);
+}
+function workflowSteps(tool){
+  return workflowActions(tool).map(([id,a])=>{
+    const fields=a.fields.filter(f=>f.key!=="alias").map(f=>inputHtml(id,f)).join("");
+    const result=toolResults[id]?'<div class="tool-result"><small>上次执行结果</small>'+actualResult(id)+'</div>':"";
+    return '<div class="workflow-step"><p class="note">'+esc(a.detail)+'</p><div class="tool-form">'+fields+
+      '</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+
+      (ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button></div>'+result+'</div>';
+  }).join("");
+}
+function workflowPanel(tool){
+  const owner=sharedAliases[tool];
+  let header='<h2>'+esc(toolNames[tool])+'</h2>';
+  if(owner){
+    const alias=catalog[owner].fields.find(f=>f.key==="alias");
+    header+='<label>'+esc(alias.label)+' *<input type="text" data-field="alias" data-tool="'+tool+
+      '" oninput="changeAlias(this.dataset.tool,this.value)" value="'+esc(formDraft(owner).alias)+'" '+(busy?'disabled':'')+'></label>'+
+      '<small>以下操作共用此标识。切换时清除本页对应的文件选择和结果。</small>';
+  }
+  return '<section>'+header+'<div id="steps-'+tool+'">'+workflowSteps(tool)+'</div></section>';
+}
 function toolPanel(tool){
   const title=toolNames[tool];
-  const actions=Object.entries(catalog).filter(([,a])=>a.tool===tool);
+  const actions=workflowActions(tool);
   if(!actions.length)return '<section><h2>'+esc(title)+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
+  if(sharedAliases[tool]||tool==="settings")return workflowPanel(tool);
   const id=currentAction[tool]||(tool==="strategy"&&catalog["strategy-one"]?"strategy-one":actions[0][0]);
   if(catalog[id]?.tool!==tool)return empty("该操作暂不可用");
   currentAction[tool]=id;
@@ -1010,10 +1056,15 @@ function quoteTick(){
   if(!/^[A-Z0-9]{1,16}-[A-Z0-9]{1,16}$/.test(d.instrument||""))return;
   runTool("quote-poll",true);
 }
+function invalidateStatus(id){
+  if(id==="paper-events"||id==="paper-create")delete toolResults["paper-status"];
+  if(id==="batch-run"||id==="batch-create")delete toolResults["batch-status"];
+}
 async function runTool(id,automated=false){
   if(!ready||busy||!catalog[id]||(!automated&&id==="vps-brief"&&watch))return;
   const submitted=submission(id);
   if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
+  invalidateStatus(id);
   busy=true;render();
   try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
     if(r.ok){runs=r.runs||runs;if(id==="quote-poll"&&r.result?.data?.last_result==="http_403"){autoQuote=false;message("公开行情被拒绝，已暂停自动刷新");}

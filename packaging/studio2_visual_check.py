@@ -97,6 +97,28 @@ with sync_playwright() as p:
         assert "原始第 1 点" in page.locator("#curve-reading-backtest").inner_text()
         assert page.locator("#curve-reading-strategy-one").inner_text() == other
         page.screenshot(path=str(args.out / f"studio2-lab-{width}.png"), full_page=True)
+        page.evaluate("go(2)")
+        assert page.locator("#panel-paper .runbar button").count() == 3
+        alias = page.locator("#panel-paper [data-field=alias]")
+        alias.fill(f"demo{width}")
+        for action in ("paper-create", "paper-status"):
+            values = page.evaluate("id=>submission(id)", action)
+            assert values["alias"] == f"demo{width}"
+            result = bridge.run_action(action, values)
+            assert result["ok"], result.get("error")
+            page.evaluate("([id,r])=>{toolResults[id]=r;render()}", [action, result])
+        assert page.locator("#panel-paper .tool-result").count() == 2
+        page.evaluate('invalidateStatus("paper-events");render()')
+        assert page.locator("#panel-paper .tool-result").count() == 1
+        assert page.evaluate('!toolResults["paper-status"]')
+        page.evaluate('writeDraft("paper-events","events","test-token")')
+        alias.fill("different")
+        assert page.locator("#panel-paper .tool-result").count() == 0
+        assert page.evaluate('submission("paper-events").events') == ""
+        page.evaluate("go(4)")
+        page.locator("#panel-batch [data-field=alias]").fill("research")
+        assert page.evaluate('submission("batch-export").alias') == "research"
+        assert page.evaluate('submission("paper-status").alias') == "different"
         reachable = page.evaluate("""() => {
           const ids = new Set();
           for(const [i,groups] of Object.entries(workspaces)){
@@ -105,6 +127,7 @@ with sync_playwright() as p:
               if(key!=="settings")showTool(key);
               if(document.documentElement.scrollWidth>innerWidth+1)throw Error("overflow "+key);
               for(const option of document.querySelectorAll('.tool-head option'))ids.add(option.value);
+              for(const button of document.querySelectorAll('.runbar [data-action]'))ids.add(button.dataset.action);
             }
           }
           return [...ids];
