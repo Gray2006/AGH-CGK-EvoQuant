@@ -10,6 +10,7 @@ import re
 import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -358,13 +359,13 @@ def run_research_advisor(report, adapter, *, approved=False, token_budget=0):
     packet["evidence_refs"] = [ref for ref in packet["evidence_refs"] if ref["id"] in selected]
     if len(encoded(packet)) > 32 << 10:
         raise ValueError("research packet exceeds context byte cap")
-    result = adapter(packet, token_budget)
+    allowed = frozenset(selected)
+    result = deepcopy(adapter(deepcopy(packet), token_budget))
     _exact(result, "response input_tokens output_tokens")
     usage = [result["input_tokens"], result["output_tokens"]]
     if any(type(n) is not int or n < 0 for n in usage) or sum(usage) > token_budget:
         raise ValueError("unknown or exceeded adapter token budget")
     # Validate against the actually supplied subset, not the larger original store.
-    allowed = {row["id"] for row in packet["evidence_refs"]}
     response = validate_advisory(report, result["response"])
     if any(not set(item["evidence_ids"]) <= allowed for item in response["proposals"]):
         raise ValueError("advisory cites evidence not supplied to adapter")
@@ -512,3 +513,13 @@ class Memory:
                                      "passed": row["category"] == "benchmark_outperformed"})
         return {"counts": dict(counts), "cgk_training_candidates": receipts, "cgk_writes": 0, "requires_host_replay_before_learning": True,
                 "model_calls": 0, "automatic_deployment": False, "source_verified": False}
+
+
+def research(data):
+    """Dispatch desktop and CLI inputs without changing the original receipt format."""
+    from .financial_shadow import INPUT as SHADOW
+    from .financial_shadow import study
+
+    if isinstance(data, dict) and data.get("schema") == SHADOW:
+        return study(data)
+    return evaluate(data)

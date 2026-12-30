@@ -38,7 +38,7 @@ python -m evoquant.studio2 --self-test --workspace runs/studio2-native --receipt
 python -m evoquant.studio2 --workspace runs/studio2-render --demo PORTFOLIO --export-html actual-render.html
 ```
 
-静态快照内的数值来自实际人工样本计算，新计算入口禁用。原版 Tk 无需安装 pywebview。v0.12.0 Windows portable 包默认启动 Studio 2，从设置页可打开原版；完整解压后运行 EvoQuant.exe。
+静态快照内的数值来自实际人工样本计算，新计算入口禁用。原版 Tk 无需安装 pywebview。v0.13.0 Windows portable 包默认启动 Studio 2，从设置页可打开原版；完整解压后运行 EvoQuant.exe。
 
 数据分类的高级操作「多资产数据质量与来源审查」接受显式本地审计清单，可新建或复验报告。审计完成与研究资格区分：仅在报告明确表示 `eligible_for_generic_portfolio=true` 时满足声明的通用模拟口径，不代表市场来源真实、可执行或盈利。详见 [多资产数据审查](MULTIASSET_DATA_QUALITY.md)。
 

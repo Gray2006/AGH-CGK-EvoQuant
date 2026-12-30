@@ -52,11 +52,15 @@ def main(argv: list[str] | None = None) -> int:
     from .retrospective_regimes import configure_parser as configure_regimes
 
     configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
-    for action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+    monitor = actions.add_parser("financial-shadow-monitor", help="persist offline shadow monitoring")
+    monitor.add_argument("--input", type=Path, required=True)
+    monitor.add_argument("--db", type=Path, required=True)
+    monitor.add_argument("--resume", action="store_true", help="explicitly resume shadow observation after review")
+    for action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
         finance = actions.add_parser(action, help="local financial cognition and delayed feedback research")
         if action != "financial-memory-audit":
             finance.add_argument("--input", type=Path, required=True)
-        if action in ("financial-cognition", "financial-cognition-stress"):
+        if action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena"):
             out = finance.add_mutually_exclusive_group(required=True)
             out.add_argument("--out", type=Path)
             out.add_argument("--verify", type=Path)
@@ -576,12 +580,22 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     write_report(args.out,evaluate(args.plan,allocation))
             return 0
-        if args.action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
-            from .financial_cognition import Memory, evaluate, read, stress_scenarios
+        if args.action == "financial-shadow-monitor":
+            from .financial_cognition import read
+            from .shadow_ledger import track
+
+            print(json.dumps(track(read(args.input), args.db, resume=args.resume), ensure_ascii=False))
+            return 0
+        if args.action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+            from .financial_cognition import Memory, read, research, stress_scenarios
             from .report import encoded
 
-            if args.action in ("financial-cognition", "financial-cognition-stress"):
-                operation = stress_scenarios if args.action == "financial-cognition-stress" else evaluate
+            if args.action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena"):
+                operation = stress_scenarios if args.action == "financial-cognition-stress" else research
+                if args.action == "financial-shadow-arena":
+                    from .shadow_arena import arena
+
+                    operation = arena
                 report = encoded(operation(read(args.input)))
                 if args.verify:
                     if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size > 4 << 20 or args.verify.read_bytes() != report:

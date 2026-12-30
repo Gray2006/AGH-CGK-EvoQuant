@@ -178,8 +178,21 @@ add(
     "financial-cognition",
     "金融认知核心研究",
     "cgk",
-    "读取有时点的本地专家证据，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
+    "读取本地专家证据或等间隔影子学习 JSON，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
     (file("cognition_input","本地金融认知输入 JSON",".json",required=True),),
+)
+add(
+    "financial-shadow-arena", "影子模型竞技场", "cgk",
+    "训练期固定挑战者，按相同留出日期和双倍成本对照。仅供离线复核，不改变持续监控状态。",
+    (file("cognition_input","影子研究 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "financial-shadow-monitor", "影子模型持续监控", "cgk",
+    "在当前工作区记录暂停状态。恢复观察需人工复核并通过至少 8 个新时点的检验，仅用于模拟研究。",
+    (file("cognition_input","追加历史后的影子研究 JSON",".json",required=True),
+     choice("monitor_mode","监控操作",("记录观察","复核后恢复观察"),"记录观察")),
+    advanced=True,
 )
 add(
     "financial-cognition-stress",
@@ -1246,12 +1259,23 @@ class LocalTools:
             target=self._owned_path(action,uuid4().hex,".json")
             write_report(target,report)
             return {"path":target,"verified":False,"report":summary}
-        if action in ("financial-cognition", "financial-cognition-stress"):
-            from .financial_cognition import evaluate, read, stress_scenarios
+        if action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-monitor", "financial-shadow-arena"):
+            from .financial_cognition import read, research, stress_scenarios
             from .strategy_research import write_report
 
-            operation = stress_scenarios if action == "financial-cognition-stress" else evaluate
-            report = operation(read(a["cognition_input"]))
+            operation = stress_scenarios if action == "financial-cognition-stress" else research
+            data = read(a["cognition_input"])
+            if action == "financial-shadow-arena":
+                from .shadow_arena import arena
+
+                report = arena(data)
+            elif action == "financial-shadow-monitor":
+                from .shadow_ledger import track
+
+                report = track(data, self._owned_path("shadow", "monitor"),
+                               resume=a["monitor_mode"] == "复核后恢复观察")
+            else:
+                report = operation(data)
             target = self._owned_path(action, uuid4().hex, ".json")
             write_report(target, report)
             return {"path":target,"verified":False,"report":report}
@@ -2054,6 +2078,49 @@ def visible_result(value):
                 table.append({"研究策略":arm,"净收益":percent(m["net_return"]),
                               "最大回撤":percent(m["max_drawdown"]),"模拟成交":m["fills"],
                               "费用后超限成交":m["post_buy_cap_breach_fills"],"标记超限会话":m["marked_cap_breach_sessions"]})
+        if data.get("schema") == "evoquant.shadow-arena/1":
+            names = {"baseline":"无条件基准","direction":"方向","magnitude":"波幅","joint":"方向与波幅"}
+            frozen = data["frozen"]
+            req = data["request"]
+            table.append({"市场":req["market"],"证券":req["instrument"],"时点":req["as_of"],
+                          "来源":data["source"],"数据类型":data["dataset_kind"],"周期分钟":req["horizon_minutes"],
+                          "训练截止":frozen["trained_through"],"挑战者":names.get(frozen["challenger"],"无"),
+                          "结论":"保留基准" if data["decision"] == "retain_baseline" else "仅供复核"})
+            for name, trial in data["trials"].items():
+                hold = trial["holdout"]
+                table.append({"专家":names[name],"训练Brier":frozen["training"][name]["brier"],
+                              "留出期数":hold["count"],"留出Brier":hold["brier"],"信号数":hold["signals"],
+                              "双成本合计bps":hold["double_cost_bps"],"近8期Brier":trial["recent"]["brier"],
+                              "回退次数":trial["fallbacks"],"未通过项":"、".join(trial["reasons"])})
+            for reason in data["reasons"]:
+                table.append({"保留基准原因":reason})
+        if data.get("schema") in ("evoquant.financial-shadow/1", "evoquant.financial-shadow-monitor/1"):
+            req, hold = data["request"], data["holdout"]
+            pred = data["forecast"] or {}
+            table.append({"市场":req["market"],"证券":req["instrument"],"时点":req["as_of"],
+                          "来源":data["source"],"类型":data["dataset_kind"],"周期分钟":req["horizon_minutes"],
+                          "研究状态":data["disposition"],"训练截止":data["trained_through"]})
+            table.append({"上涨估计（未校准）":pred.get("p_up"),"条件均值bps":pred.get("mean_bps"),
+                          "有效留出":hold["scored"],"留出总数":hold["count"],"Brier":hold["brier"],
+                          "基准Brier":hold["baseline_brier"],"双成本信号合计bps":hold["sum_double_cost_bps"]})
+            if "ledger" in data:
+                event = data["ledger"]
+                table.append({"跨会话状态":"已暂停" if event["paused_at"] is not None else "观察中",
+                              "记录序号":event["seq"],"操作":event["action"],
+                              "暂停原因":"、".join(event["pause_reasons"])})
+            monitor = data.get("monitor")
+            if monitor:
+                recent = monitor["recent"]
+                table.append({"近期监控":monitor["status"],"起始":monitor["from"],"截止":monitor["through"],
+                              "近8期有效数":recent["scored"],"近期Brier":recent["brier"],
+                              "同期基准":recent["baseline_brier"],"近期双成本合计bps":recent["sum_double_cost_bps"]})
+                for group in monitor["reliability"]:
+                    table.append({"概率区间下限":group["lower"],"样本数":group["count"],
+                                  "平均预测":group["mean_prediction"],"实际上涨比例":group["observed_up"]})
+            for reason in data["reasons"]:
+                table.append({"待研究原因":reason})
+            for miss in hold["counterexamples"]:
+                table.append({"反例时点":miss["at"],"状态":miss["state"],"双成本后bps":miss["stressed_bps"]})
         if data.get("schema") == "evoquant.financial-cognition/1":
             table.append({"证券":data["request"]["instrument"],"时点":data["request"]["as_of"],
                           "研究状态":data["disposition"],"路径":data["route"],"研究分数":data["research_score"],

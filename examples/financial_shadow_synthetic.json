@@ -1,0 +1,343 @@
+{
+  "schema": "evoquant.financial-shadow-input/1",
+  "cognition": {
+    "schema": "evoquant.financial-cognition-input/1",
+    "dataset_kind": "synthetic",
+    "request": {
+      "market": "GENERIC",
+      "instrument": "DEMO-A",
+      "horizon_minutes": 1440,
+      "as_of": "2025-01-03T08:00:00Z",
+      "matures_at": "2025-01-04T08:00:00Z",
+      "phase": "monitor",
+      "regime": "trend"
+    },
+    "risk": {
+      "data_health": "healthy",
+      "liquidity": "adequate",
+      "risk_budget_ok": true,
+      "estimated_cost_bps": 5
+    },
+    "evidence": [
+      {
+        "id": "p1",
+        "key": "demo-price",
+        "source": "fixture-price",
+        "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "event_at": "2025-01-03T07:00:00Z",
+        "published_at": "2025-01-03T07:00:00Z",
+        "available_at": "2025-01-03T07:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "trend",
+        "object": "synthetic rising trend"
+      },
+      {
+        "id": "s1",
+        "key": "demo-sector",
+        "source": "fixture-sector",
+        "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "event_at": "2025-01-03T07:00:00Z",
+        "published_at": "2025-01-03T07:00:00Z",
+        "available_at": "2025-01-03T07:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "sector_member",
+        "object": "DEMO-SECTOR"
+      },
+      {
+        "id": "s2",
+        "key": "demo-link",
+        "source": "fixture-graph",
+        "source_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "event_at": "2025-01-03T06:00:00Z",
+        "published_at": "2025-01-03T06:00:00Z",
+        "available_at": "2025-01-03T06:01:00Z",
+        "subject": "DEMO-SECTOR",
+        "predicate": "exposed_to",
+        "object": "DEMO-COMMODITY"
+      },
+      {
+        "id": "future",
+        "key": "demo-future",
+        "source": "fixture-future",
+        "source_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "event_at": "2025-01-04T06:00:00Z",
+        "published_at": "2025-01-04T06:00:00Z",
+        "available_at": "2025-01-04T06:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "event_link",
+        "object": "UNKNOWN-FUTURE"
+      }
+    ],
+    "experts": [
+      {
+        "id": "trend-model",
+        "version": "synthetic-v1",
+        "family": "trend",
+        "horizon_minutes": 1440,
+        "assessed_at": "2025-01-03T07:30:00Z",
+        "evidence_ids": [
+          "p1"
+        ],
+        "score": 0.6,
+        "gross_edge_bps": 35
+      },
+      {
+        "id": "sector-model",
+        "version": "synthetic-v1",
+        "family": "sector",
+        "horizon_minutes": 1440,
+        "assessed_at": "2025-01-03T07:30:00Z",
+        "evidence_ids": [
+          "s1",
+          "s2"
+        ],
+        "score": 0.4,
+        "gross_edge_bps": 25
+      }
+    ]
+  },
+  "source": "synthetic-daily",
+  "bars": [
+    {
+      "at": "2024-11-17T08:00:00Z",
+      "available_at": "2024-11-17T08:00:00Z",
+      "close": 100.0
+    },
+    {
+      "at": "2024-11-18T08:00:00Z",
+      "available_at": "2024-11-18T08:00:00Z",
+      "close": 102.1
+    },
+    {
+      "at": "2024-11-19T08:00:00Z",
+      "available_at": "2024-11-19T08:00:00Z",
+      "close": 100.2
+    },
+    {
+      "at": "2024-11-20T08:00:00Z",
+      "available_at": "2024-11-20T08:00:00Z",
+      "close": 102.3
+    },
+    {
+      "at": "2024-11-21T08:00:00Z",
+      "available_at": "2024-11-21T08:00:00Z",
+      "close": 100.4
+    },
+    {
+      "at": "2024-11-22T08:00:00Z",
+      "available_at": "2024-11-22T08:00:00Z",
+      "close": 102.5
+    },
+    {
+      "at": "2024-11-23T08:00:00Z",
+      "available_at": "2024-11-23T08:00:00Z",
+      "close": 100.6
+    },
+    {
+      "at": "2024-11-24T08:00:00Z",
+      "available_at": "2024-11-24T08:00:00Z",
+      "close": 102.7
+    },
+    {
+      "at": "2024-11-25T08:00:00Z",
+      "available_at": "2024-11-25T08:00:00Z",
+      "close": 100.8
+    },
+    {
+      "at": "2024-11-26T08:00:00Z",
+      "available_at": "2024-11-26T08:00:00Z",
+      "close": 102.9
+    },
+    {
+      "at": "2024-11-27T08:00:00Z",
+      "available_at": "2024-11-27T08:00:00Z",
+      "close": 101.0
+    },
+    {
+      "at": "2024-11-28T08:00:00Z",
+      "available_at": "2024-11-28T08:00:00Z",
+      "close": 103.1
+    },
+    {
+      "at": "2024-11-29T08:00:00Z",
+      "available_at": "2024-11-29T08:00:00Z",
+      "close": 101.2
+    },
+    {
+      "at": "2024-11-30T08:00:00Z",
+      "available_at": "2024-11-30T08:00:00Z",
+      "close": 103.3
+    },
+    {
+      "at": "2024-12-01T08:00:00Z",
+      "available_at": "2024-12-01T08:00:00Z",
+      "close": 101.4
+    },
+    {
+      "at": "2024-12-02T08:00:00Z",
+      "available_at": "2024-12-02T08:00:00Z",
+      "close": 103.5
+    },
+    {
+      "at": "2024-12-03T08:00:00Z",
+      "available_at": "2024-12-03T08:00:00Z",
+      "close": 101.6
+    },
+    {
+      "at": "2024-12-04T08:00:00Z",
+      "available_at": "2024-12-04T08:00:00Z",
+      "close": 103.7
+    },
+    {
+      "at": "2024-12-05T08:00:00Z",
+      "available_at": "2024-12-05T08:00:00Z",
+      "close": 101.8
+    },
+    {
+      "at": "2024-12-06T08:00:00Z",
+      "available_at": "2024-12-06T08:00:00Z",
+      "close": 103.9
+    },
+    {
+      "at": "2024-12-07T08:00:00Z",
+      "available_at": "2024-12-07T08:00:00Z",
+      "close": 102.0
+    },
+    {
+      "at": "2024-12-08T08:00:00Z",
+      "available_at": "2024-12-08T08:00:00Z",
+      "close": 104.1
+    },
+    {
+      "at": "2024-12-09T08:00:00Z",
+      "available_at": "2024-12-09T08:00:00Z",
+      "close": 102.2
+    },
+    {
+      "at": "2024-12-10T08:00:00Z",
+      "available_at": "2024-12-10T08:00:00Z",
+      "close": 104.3
+    },
+    {
+      "at": "2024-12-11T08:00:00Z",
+      "available_at": "2024-12-11T08:00:00Z",
+      "close": 102.4
+    },
+    {
+      "at": "2024-12-12T08:00:00Z",
+      "available_at": "2024-12-12T08:00:00Z",
+      "close": 104.5
+    },
+    {
+      "at": "2024-12-13T08:00:00Z",
+      "available_at": "2024-12-13T08:00:00Z",
+      "close": 102.6
+    },
+    {
+      "at": "2024-12-14T08:00:00Z",
+      "available_at": "2024-12-14T08:00:00Z",
+      "close": 104.7
+    },
+    {
+      "at": "2024-12-15T08:00:00Z",
+      "available_at": "2024-12-15T08:00:00Z",
+      "close": 102.8
+    },
+    {
+      "at": "2024-12-16T08:00:00Z",
+      "available_at": "2024-12-16T08:00:00Z",
+      "close": 104.9
+    },
+    {
+      "at": "2024-12-17T08:00:00Z",
+      "available_at": "2024-12-17T08:00:00Z",
+      "close": 103.0
+    },
+    {
+      "at": "2024-12-18T08:00:00Z",
+      "available_at": "2024-12-18T08:00:00Z",
+      "close": 105.1
+    },
+    {
+      "at": "2024-12-19T08:00:00Z",
+      "available_at": "2024-12-19T08:00:00Z",
+      "close": 103.2
+    },
+    {
+      "at": "2024-12-20T08:00:00Z",
+      "available_at": "2024-12-20T08:00:00Z",
+      "close": 105.3
+    },
+    {
+      "at": "2024-12-21T08:00:00Z",
+      "available_at": "2024-12-21T08:00:00Z",
+      "close": 103.4
+    },
+    {
+      "at": "2024-12-22T08:00:00Z",
+      "available_at": "2024-12-22T08:00:00Z",
+      "close": 105.5
+    },
+    {
+      "at": "2024-12-23T08:00:00Z",
+      "available_at": "2024-12-23T08:00:00Z",
+      "close": 103.6
+    },
+    {
+      "at": "2024-12-24T08:00:00Z",
+      "available_at": "2024-12-24T08:00:00Z",
+      "close": 105.7
+    },
+    {
+      "at": "2024-12-25T08:00:00Z",
+      "available_at": "2024-12-25T08:00:00Z",
+      "close": 103.8
+    },
+    {
+      "at": "2024-12-26T08:00:00Z",
+      "available_at": "2024-12-26T08:00:00Z",
+      "close": 105.9
+    },
+    {
+      "at": "2024-12-27T08:00:00Z",
+      "available_at": "2024-12-27T08:00:00Z",
+      "close": 104.0
+    },
+    {
+      "at": "2024-12-28T08:00:00Z",
+      "available_at": "2024-12-28T08:00:00Z",
+      "close": 106.1
+    },
+    {
+      "at": "2024-12-29T08:00:00Z",
+      "available_at": "2024-12-29T08:00:00Z",
+      "close": 104.2
+    },
+    {
+      "at": "2024-12-30T08:00:00Z",
+      "available_at": "2024-12-30T08:00:00Z",
+      "close": 106.3
+    },
+    {
+      "at": "2024-12-31T08:00:00Z",
+      "available_at": "2024-12-31T08:00:00Z",
+      "close": 104.4
+    },
+    {
+      "at": "2025-01-01T08:00:00Z",
+      "available_at": "2025-01-01T08:00:00Z",
+      "close": 106.5
+    },
+    {
+      "at": "2025-01-02T08:00:00Z",
+      "available_at": "2025-01-02T08:00:00Z",
+      "close": 104.6
+    },
+    {
+      "at": "2025-01-03T08:00:00Z",
+      "available_at": "2025-01-03T08:00:00Z",
+      "close": 106.7
+    }
+  ],
+  "train_size": 32
+}
