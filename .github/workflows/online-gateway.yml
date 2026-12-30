@@ -1,8 +1,7 @@
 name: Online gateway validation
 on:
-  push:
-    branches: [develop/online-gateway]
-  pull_request:
+  workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

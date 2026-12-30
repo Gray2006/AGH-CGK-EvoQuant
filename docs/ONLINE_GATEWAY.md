@@ -1,4 +1,4 @@
-# EvoQuant online research gateway (development preview)
+# EvoQuant online research gateway (optional research service)
 
 One shared single-owner research host, optional browser UI for phone and desktop. The existing offline desktop and Android import-only viewer are preserved. This is not a public hosted service, brokerage connection, full market streaming feed, or a full online replacement of the desktop.
 
