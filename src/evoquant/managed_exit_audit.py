@@ -59,8 +59,8 @@ def _validate(m):
     if sum(p["lots"] * p["entry_price"] + p["entry_fee"] for p in positions) > m["cash"]:
         raise ValueError("insufficient initial simulation funding")
     rows = m["rows"]
-    if type(rows) is not list or not 2 <= len(rows) <= 1000:
-        raise ValueError("2..1000 sessions required")
+    if type(rows) is not list or not 1 <= len(rows) <= 1000:
+        raise ValueError("1..1000 sessions required")
     last_day = last_close = None
     for row in rows:
         _fields(row, {"session", "open_at", "close_at", "quotes"})

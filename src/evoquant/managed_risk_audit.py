@@ -101,8 +101,8 @@ def _inputs(manifest):
     if type(symbols) is not list or not 2 <= len(symbols) <= 8 or any(type(s) is not str or not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,31}", s) for s in symbols) or symbols != sorted(set(symbols)):
         raise ValueError("2..8 unique canonical sorted symbols required")
     rows = manifest["rows"]
-    if type(rows) is not list or not 2 <= len(rows) <= 2000:
-        raise ValueError("2..2000 explicit synchronized session rows required")
+    if type(rows) is not list or not 1 <= len(rows) <= 2000:
+        raise ValueError("1..2000 explicit synchronized session rows required")
     parsed = []
     for row in rows:
         _fields(row, ROW_KEYS)
