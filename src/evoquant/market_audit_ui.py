@@ -17,6 +17,8 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
+        return {"relative_manifest": 65536, "relative_report": 64 << 20}.get(key, 0)
     if action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
         return {"flow_manifest": 65536, "liquidity_report": 64 << 20}.get(key, 0)
     if action == "spot-teacher-replay":

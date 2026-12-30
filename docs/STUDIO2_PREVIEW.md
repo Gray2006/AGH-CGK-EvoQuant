@@ -67,3 +67,5 @@ Python 安装态与源目录开发态单独验证：独立构建 wheel/sdist 后
 
 数据与策略高级新增[真实历史量价方向审计及模型执行复验](LIQUIDITY_TEACHER.md)，支持固定输入
 OHLCV和两侧成交量精确对账、五日目标研究冻结回放；外部教师训练仍在独立研究环境，桌面无需 sklearn。
+
+多资产探索：新增“多资产逐日覆盖与缺失审计”和“多资产相对强弱与资金组合研究复验”。固定研究协议见 [MULTI_ASSET_RELATIVE.md](MULTI_ASSET_RELATIVE.md)；未通过完整性数据不参与训练或回测。

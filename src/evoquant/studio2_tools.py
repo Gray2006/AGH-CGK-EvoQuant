@@ -453,6 +453,25 @@ add(
     advanced=True,
 )
 add(
+    "multi-asset-relative-audit",
+    "多资产逐日覆盖与缺失审计",
+    "data",
+    "按声明的资产集合及日期核对真实观测文件，缺失日不填补，不计算分数或收益。",
+    (file("relative_manifest", "本地多资产清单 JSON", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "multi-asset-relative-replay",
+    "多资产相对强弱与资金组合研究复验",
+    "strategy",
+    "固定两资产同日面板、成本压力与分段校准复算；分数模型训练未重新验证，无真实交易能力证明。",
+    (
+        file("relative_manifest", "本地多资产清单 JSON", ".json", required=True),
+        file("relative_report", "冻结研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
     "spot-teacher-replay",
     "真实历史单资产模型执行复验",
     "strategy",
@@ -910,6 +929,15 @@ class LocalTools:
 
             result = (audit_manifest(a["flow_manifest"]) if action == "liquidity-flow-audit"
                       else replay_report(a["flow_manifest"], _read_report(a["liquidity_report"])))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
+        if action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
+            from .multi_asset_relative import audit_manifest, read_report, replay
+            from .strategy_research import write_report
+
+            result = (audit_manifest(a["relative_manifest"]) if action == "multi-asset-relative-audit"
+                      else replay(a["relative_manifest"], read_report(a["relative_report"])))
             target = self._owned_path(action, uuid4().hex, ".json")
             write_report(target, result)
             return {"path": target, "verified": False, "report": result}
@@ -1564,6 +1592,20 @@ def visible_result(value):
                                       "回撤": percent(m["max_drawdown"]), "目标活跃天": a["active_decision_days"],
                                       "完整平仓周期": c["closed_cycles"], "盈利周期": c["wins"],
                                       "平仓胜率": percent(c["closed_cycle_win_rate"])})
+        if data.get("schema") == "evoquant.multi-asset-relative-coverage/1":
+            for period in data["periods"]:
+                table.append({"资产": period["symbol"], "阶段": period["role"],
+                              "应有日数": period["expected"], "观察日数": period["observed"],
+                              "缺失日数": len(period["missing_dates"]), "完整": period["complete"]})
+        if data.get("schema") == "evoquant.multi-asset-relative-replay/1":
+            for stage, arms in data["outputs"].items():
+                for arm, costs in arms.items():
+                    for cost, result in costs.items():
+                        table.append({"阶段": stage, "模型": arm, "成本": cost,
+                                      "执行复验": "通过（非重新训练）", "模拟净收益": percent(result["net_return"]),
+                                      "回撤": percent(result["max_drawdown"]), "已完成周期": result["closed_cycles"],
+                                      "盈利周期": result["wins"], "胜率": percent(result["win_rate"]),
+                                      "盈亏比": result["payoff_ratio"], "盈利因子": result["profit_factor"]})
         if data.get("schema") == "evoquant.spot-teacher-execution-replay/1":
             for stage, group in data["outputs"].items():
                 for cost, arms in group["costs"].items():

@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:
 
     configure_audit(actions.add_parser("liquidity-flow-audit", help="local fixed-period directional flow reconciliation"))
     configure_replay(actions.add_parser("liquidity-teacher-replay", help="frozen liquidity model execution replay"))
+    from .multi_asset_relative import configure_audit as configure_multi_asset_audit
+    from .multi_asset_relative import configure_parser as configure_multi_asset
+
+    configure_multi_asset_audit(actions.add_parser("multi-asset-relative-audit", help="predeclared universe coverage without price scoring"))
+    configure_multi_asset(actions.add_parser("multi-asset-relative-replay", help="frozen shared-capital multi-asset proxy replay"))
     from .persistent_portfolio import configure_parser as configure_persistent
 
     configure_persistent(
@@ -497,6 +502,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
             from .liquidity_flow import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
+            from .multi_asset_relative import run_cli
 
             run_cli(args)
             return 0
