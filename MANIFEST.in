@@ -1,7 +1,7 @@
 include README.md CHANGELOG.md
 recursive-include docs *.md
 recursive-include tests *.py
-recursive-include packaging *.py
+recursive-include packaging *.py *.cjs
 include docs/studio.html
 
 recursive-include assets/brand *.png *.ico *.svg

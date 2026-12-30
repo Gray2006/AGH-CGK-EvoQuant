@@ -36,7 +36,7 @@ def _desktop(b, action, files, extra=None):
     return b.run_action(action, {**values, **(extra or {})})
 
 
-def test_desktop_four_modes_and_no_generic_commands(tmp_path):
+def test_desktop_five_modes_and_no_generic_commands(tmp_path):
     p = Studio2(tmp_path / "work")
     files = _files(tmp_path, HISTORICAL)
     assert ACTIONS[HISTORICAL].tool == "portfolio" and ACTIONS[SNAPSHOT].tool == "data"
@@ -46,6 +46,7 @@ def test_desktop_four_modes_and_no_generic_commands(tmp_path):
         "evoquant.ranked-cohort-replay/1",
         "evoquant.net-return-policy/1",
         "evoquant.persistent-portfolio/1",
+        "evoquant.sector-effect-audit/1",
     ]
     for stage, schema in zip(STAGES, expected, strict=True):
         x = _desktop(p, HISTORICAL, files, {"stage": stage})
@@ -117,3 +118,39 @@ def test_online_shared_contract_exact_hash_and_auth(tmp_path):
             assert report.status_code == 200 and report.content == artifact.read_bytes()
             assert hashlib.sha256(report.content).hexdigest() == job["result"]["receipt"]["artifact_sha256"]
             assert c.post("/api/v1/jobs", headers=auth, json=request).json()["id"] == ident
+
+
+def test_online_sector_ablation_matches_desktop_and_unknown_not_promoted(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    root = tmp_path / "host"
+    online.initialize(root)
+    auth = {"Authorization": "Bearer " + (root / "owner.token").read_text().strip()}
+    files = _files(tmp_path, HISTORICAL)
+    stage = {"stage": STAGES[4]}
+    desktop = Studio2(tmp_path / "work")
+    d = _desktop(desktop, HISTORICAL, files, stage)
+    assert d["ok"] and all(row["自动晋级"] == "否" for row in d["result"]["rows"])
+    artifact = tmp_path / "work" / "studio2-managed" / d["result"]["data"]["path"]
+    with client(online.create_app(root)) as c:
+        values = {}
+        for key, p in files.items():
+            response = c.post(
+                f"/api/v1/upload/{HISTORICAL}/{key}",
+                headers={**auth, "Content-Type": "application/octet-stream", "x-filename": p.name},
+                content=p.read_bytes(),
+            )
+            assert response.status_code == 200, response.text
+            values[key] = response.json()["id"]
+        request = {"request_id": "a" * 32, "action": HISTORICAL, "values": {**values, **stage}}
+        response = c.post("/api/v1/jobs", headers=auth, json=request)
+        assert response.status_code == 200, response.text
+        ident = response.json()["id"]
+        job = wait_job(c, ident, auth)
+        assert job["status"] == "succeeded", job
+        result = job["result"]
+        assert result["rows"] and all(
+            row["描述性结果"] == "证据不足" and row["自动晋级"] == "否" for row in result["rows"]
+        )
+        assert not result["receipt"]["live_market_prediction"]
+        assert c.get(f"/api/v1/jobs/{ident}/artifact", headers=auth).content == artifact.read_bytes()

@@ -10,12 +10,25 @@ from tempfile import NamedTemporaryFile
 from . import market_scan as ms
 from .report import encoded
 
-STAGES = ("全市场排名审计", "T+1交易成本审计", "净收益模型审计", "共享资金组合审计")
+STAGES = ("全市场排名审计", "T+1交易成本审计", "净收益模型审计", "共享资金组合审计", "板块因子对照审计")
 HISTORICAL = "market-research-audit"
 SNAPSHOT = "intraday-snapshot"
+MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action == MINUTE_FEED:
+        return {
+            "feed_manifest": 128 << 10,
+            "feed_calendar": 512 << 10,
+            "feed_batches": 16 << 20,
+            "feed_prior": 2 << 20,
+            "feed_verify": 2 << 20,
+        }.get(key, 0)
+    if action == "promotion-review" and key == "journal":
+        return 256 << 20
+    if action == "promotion-review" and key == "archive":
+        return 160 << 20
     if action == "archive-strategy-learning" and key == "archive":
         return 160 << 20
     if action == "archive-strategy-learning" and key == "calendar":
@@ -89,6 +102,27 @@ def _summary(report):
                 for k, x in report["variants"].items()
             },
         )
+    elif schema == "evoquant.sector-effect-audit/1":
+        result.update(
+            as_of=report["as_of"],
+            automatic_promotion=False,
+            targets={
+                k: {
+                    "training_status": v["training_status"],
+                    "holdout": v["paired_holdout"],
+                    "regimes": {
+                        r: {
+                            "decision_dates": x["decision_dates"],
+                            "status": x["status"],
+                            "paired_lower": x["paired_lower"],
+                            "paired_upper": x["paired_upper"],
+                        }
+                        for r, x in v["regimes"].items()
+                    },
+                }
+                for k, v in report["models"].items()
+            },
+        )
     elif schema == "evoquant.intraday-snapshot/1":
         result.update(
             {
@@ -138,6 +172,8 @@ def execute(action, values, target: Path, *, recoverable=False):
             from .net_return_policy import evaluate
         elif mode == STAGES[3]:
             from .persistent_portfolio import evaluate
+        elif mode == STAGES[4]:
+            from .sector_effect_audit import audit as evaluate
         else:
             raise ValueError("unapproved historical research stage")
     report = evaluate(cfg, roster, prices)
@@ -180,6 +216,52 @@ def execute(action, values, target: Path, *, recoverable=False):
         "source": "local authorized input",
         "report": summary,
     }
+
+
+def execute_feed(values, target: Path):
+    from . import minute_feed_audit as feed
+
+    def read(key):
+        return feed._read(values[key], file_limit(MINUTE_FEED, key))
+
+    report = feed.audit(
+        feed._json(read("feed_manifest")),
+        read("feed_calendar"),
+        read("feed_batches"),
+        prior=feed._json(read("feed_prior")) if values["feed_prior"] else None,
+    )
+    raw = encoded(report)
+    if len(raw) > feed.MAX_REPORT:
+        raise ValueError("minute feed report exceeds size limit")
+    prior = values["feed_verify"]
+    if prior and read("feed_verify") != raw:
+        raise ValueError("分钟数据审计报告复验不一致")
+    with target.open("xb") as stream:
+        stream.write(raw)
+    source = report["audit"]
+    summary = {
+        "schema": report["schema"],
+        **{
+            key: source[key]
+            for key in (
+                "market",
+                "dataset_kind",
+                "as_of",
+                "calendar_state_at_cutoff",
+                "status",
+                "totals",
+                "batch_counts",
+                "blockers",
+                "declared_window_complete",
+                "provider_access_verified",
+                "full_market_verified",
+                "live_feed_verified",
+                "warning",
+            )
+        },
+        "checkpoint": report["checkpoint"],
+    }
+    return {"path": target, "verified": prior is not None, "source": "local authorized input", "report": summary}
 
 
 def rows(report):
@@ -249,6 +331,48 @@ def rows(report):
                     "策略门槛": gate(report["research_performance_gate"]),
                 }
             )
+    elif schema == "evoquant.sector-effect-audit/1":
+        regime_labels = {"weak": "弱势", "mixed": "混合", "strong": "强势", "unknown": "未知"}
+        verdicts = {
+            "insufficient_evidence": "证据不足",
+            "paired_descriptive_advantage_full": "板块组描述性优势",
+            "paired_descriptive_advantage_no_sector": "去板块组描述性优势",
+            "paired_descriptive_inconclusive": "不确定",
+        }
+        for k, v in report["targets"].items():
+            for regime, x in [("全部", v["holdout"]), *v["regimes"].items()]:
+                table.append(
+                    {
+                        "目标": labels[k],
+                        "市场状态": regime_labels.get(regime, regime),
+                        "日期数": x["decision_dates"],
+                        "配对命中率差下界": pct(x["paired_lower"]),
+                        "配对命中率差上界": pct(x["paired_upper"]),
+                        "描述性结果": verdicts[x["status"]],
+                        "自动晋级": "否",
+                    }
+                )
+    elif schema == "evoquant.minute-feed-audit/1":
+        total = report["totals"]
+        statuses = {
+            "complete_declared_window": "声明窗口完整",
+            "no_closed_minutes": "无已闭合分钟",
+            "incomplete_or_disputed": "不完整/冲突",
+            "awaiting_receipts": "等待接收",
+        }
+        table.append(
+            {
+                "市场": report["market"],
+                "数据状态": statuses[report["status"]],
+                "预期分钟槽": total["expected_slots"],
+                "及时覆盖": pct(total["timely_coverage"]),
+                "到期缺失": total["due_missing_slots"],
+                "迟到": total["late_first_receipt_slots"],
+                "冲突": total["disputed_slots"],
+                "待接收": total["pending_missing_slots"],
+                "已验证实时连接": "否",
+            }
+        )
     elif schema == "evoquant.intraday-snapshot/1":
         for k, v in [("主板合计", report["market"]), *report["exchanges"].items(), *report["sectors"].items()]:
             breadth = v["breadth"] or {}

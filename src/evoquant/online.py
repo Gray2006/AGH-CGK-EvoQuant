@@ -27,7 +27,7 @@ from uuid import uuid4
 
 from . import __version__
 from .live_data import QuoteTransportError
-from .market_audit_ui import HISTORICAL, SNAPSHOT, file_limit
+from .market_audit_ui import HISTORICAL, MINUTE_FEED, SNAPSHOT, file_limit
 from .online_quotes import classify, fetch_minute, ticker
 from .report import digest, encoded
 from .session_clock import SessionClock
@@ -61,6 +61,7 @@ ONLINE_ACTIONS = frozenset(
         "market-scan",
         HISTORICAL,
         SNAPSHOT,
+        MINUTE_FEED,
         "mining",
         "learn",
         "learn-family",

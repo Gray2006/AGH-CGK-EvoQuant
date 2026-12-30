@@ -16,7 +16,7 @@ from . import __version__, updates
 from . import desktop_service as svc
 from .engine import Config
 from .factor_family import default_catalog
-from .market_audit_ui import HISTORICAL, SNAPSHOT, STAGES, file_limit
+from .market_audit_ui import HISTORICAL, MINUTE_FEED, SNAPSHOT, STAGES, file_limit
 
 D = Decimal
 RUN_PATTERN = re.compile(
@@ -177,6 +177,19 @@ add(
     ),
 )
 add(
+    MINUTE_FEED,
+    "分钟数据连续性审计",
+    "data",
+    "本地明确授权的批次记录；核对跨时段缺失、迟到、冲突及追加断点，不代表实时接入。",
+    (
+        file("feed_manifest", "分钟审计清单 JSON", ".json", required=True),
+        file("feed_calendar", "显式交易日历 JSON", ".json", required=True),
+        file("feed_batches", "分钟接收批次 JSONL", ".jsonl", required=True),
+        file("feed_prior", "上一截止的审计回执（可选）", ".json"),
+        file("feed_verify", "同截止待复验报告（可选）", ".json"),
+    ),
+)
+add(
     "strategy-one",
     "表达式回测并复验",
     "strategy",
@@ -254,6 +267,21 @@ add(
         integer("feedback_budget", "每次 CGK 门限回执额度（0仅审计）", 32, 0, 128),
     )
     + CONF,
+    advanced=True,
+)
+add(
+    "promotion-review",
+    "学习候选晋级与回退复核",
+    "strategy",
+    "独立逐轮复算冻结研究账本；两次不同合格事件才确认研究候选。只读，不改变账本或交易。",
+    (
+        file("journal", "停写并完成检查点的学习账本 SQLite", ".sqlite", required=True),
+        file("csv", "同标的连续历史日线 CSV", ".csv", required=True),
+        file("profile", "同标的固定规则 JSON", ".json", required=True),
+        file("archive", "原始冻结行情归档 SQLite（可选）", ".sqlite"),
+        text("archive_as_of", "归档已知截至 UTC（与归档配套）", required=False),
+        file("review_report", "已有复核报告（可选）", ".json"),
+    ),
     advanced=True,
 )
 add(
@@ -368,7 +396,7 @@ add(
     HISTORICAL,
     "A股历史研究验证链",
     "portfolio",
-    "按阶段复验历史排名、T+1成本、净收益与共享资金组合；不等于实盘或盈利。",
+    "按阶段复验历史排名、T+1成本、净收益、共享资金组合及板块因子对照；不等于实盘或盈利。",
     (
         choice("stage", "研究阶段", STAGES, STAGES[0]),
         file("scan_manifest", "已授权日线清单 JSON", ".json", required=True),
@@ -775,6 +803,35 @@ class LocalTools:
                 self._owned_path(action, recoverable_id or uuid4().hex, ".json"),
                 recoverable=recoverable_id is not None,
             )
+        if action == MINUTE_FEED:
+            from .market_audit_ui import execute_feed
+
+            return execute_feed(a, self._owned_path(MINUTE_FEED, uuid4().hex, ".json"))
+        if action == "promotion-review":
+            from .market import load_market, load_profile
+            from .promotion_review import review
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            report = review(
+                a["journal"],
+                load_market(csv, load_profile(profile)),
+                archive=a["archive"],
+                archive_as_of=a["archive_as_of"],
+            )
+            if a["review_report"] and encoded(read_object(a["review_report"], REPORT_LIMIT)) != encoded(report):
+                raise ValueError("学习晋级复核报告不一致")
+            target = self._owned_path("promotion-review", uuid4().hex, ".json")
+            write_report(target, report)
+            return {
+                "path": target,
+                "verified": a["review_report"] is not None,
+                "研究状态": report["status"],
+                "事件数": report["event_count"],
+                "自动部署": False,
+                "实盘资格": False,
+                "report": report,
+            }
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded
