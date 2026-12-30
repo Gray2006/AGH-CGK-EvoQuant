@@ -12,14 +12,14 @@ def test_mobile_export_has_only_shell_and_preserves_existing(tmp_path):
     original = (out / "index.html").read_bytes()
     assert main(["mobile-export", "--out", str(out)]) == 2
     assert (out / "index.html").read_bytes() == original
-    assert "evoquant.market-scan-report/1" in (out / "app.js").read_text()
-    assert "localStorage" not in (out / "app.js").read_text()
+    assert "evoquant.market-scan-report/1" in (out / "app.js").read_text(encoding="utf-8")
+    assert "localStorage" not in (out / "app.js").read_text(encoding="utf-8")
 
 
 def test_mobile_manifest_and_icons(tmp_path):
     out = tmp_path / "app"
     export_mobile(out)
-    manifest = json.loads((out / "manifest.webmanifest").read_text())
+    manifest = json.loads((out / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest["display"] == "standalone"
     for icon in manifest["icons"]:
         data = (out / icon["src"]).read_bytes()
@@ -41,7 +41,7 @@ def test_android_preview_shell_has_no_network_or_native_js_bridge():
     assert not manifest.findall("uses-permission")
     assert manifest.find("application").get(ns + "allowBackup") == "false"
     assert manifest.find("application").get(ns + "usesCleartextTraffic") == "false"
-    java = (android / "MainActivity.java").read_text()
+    java = (android / "MainActivity.java").read_text(encoding="utf-8")
     assert "addJavascriptInterface" not in java
     assert "Intent.ACTION_OPEN_DOCUMENT" in java
     assert "setAllowFileAccess(false)" in java
