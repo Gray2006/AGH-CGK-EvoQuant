@@ -222,6 +222,8 @@ jobs:
           $receipt = Get-Content receipts/original-v021-update.txt -Raw
           Write-Host $receipt
           if ($receipt -notmatch "Public release probe: available v[0-9]+\.[0-9]+\.[0-9]+ desktop_asset=True") { throw "Original updater did not detect a newer public desktop release" }
+      - name: Verify executable icon resources and native UI assets
+        run: python packaging/verify_windows_brand.py --dist dist/EvoQuant --receipt receipts/brand-icon-verification.txt
       - name: Archive portable desktop and hash
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/

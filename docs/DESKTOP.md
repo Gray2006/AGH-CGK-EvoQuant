@@ -17,6 +17,13 @@ python -m evoquant.desktop
 Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)，完整解压后运行其中的 `EvoQuant.exe`；必须保留同目录的 `_internal`。
 软件未签名，若 Windows 提示未签名，请先核对官方 SHA-256。不要从未知站点下载。
 
+## Windows 启动不了怎么办
+
+- 完整解压 ZIP 并保留同级 `_internal` 文件夹；不能只复制 EXE 或在压缩包里运行。下载中断或文件损坏时先从官方 Releases 重新下载并核对 SHA-256。
+- 正式包为 x64 Windows 便携版。Studio 2 使用微软 [Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，缺少此运行环境时可从微软官方安装对应架构。
+- 现有 v0.10.0 可在解压目录 PowerShell 运行 `.\EvoQuant.exe --native-page dashboard` 使用保留的 Tk 原版。包含 `Start-Legacy.cmd` 的后续包可直接双击该入口。不要擅自关闭防病毒或系统安全保护。
+- `Studio.html` 是静态界面预览，不是完整客户端。若仍无法打开，请记录系统版本/架构和实际错误提示；不要将下载成功或 CI 成功当作所有电脑已验证。
+
 ## 软件更新
 
 启动时自动查询 GitHub 的公开正式发行（每工作目录默认最多每天一次），左下角提示是否有新版本；也可点击「检查更新」手动刷新。在「帮助」可关闭自动检查、打开正式发行页面。比较严格的 `x.y.z`，忽略预发行/草稿、非官方链接；新版本可提示有无 Windows ZIP，仅打开正式发布页，**不会自动下载、安装或覆盖文件**。此前已收到的新版提示在重启后保留并标明待复查；联网失败不影响研究。

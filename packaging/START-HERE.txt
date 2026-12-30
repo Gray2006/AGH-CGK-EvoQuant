@@ -1,0 +1,16 @@
+EvoQuant Windows x64 portable / Windows x64 便携版
+
+1. Extract the WHOLE official ZIP; do not run the EXE inside the ZIP.
+   完整解压官方 ZIP，不要在压缩包内直接双击程序。
+2. Keep the _internal folder beside EvoQuant.exe. No Python install needed.
+   保留同级 _internal 文件夹，无需安装 Python。
+3. Double-click EvoQuant.exe. Studio 2 uses Microsoft Edge WebView2 Runtime.
+   双击 EvoQuant.exe，Studio 2 需要微软 Edge WebView2 Runtime。
+   Official Runtime: https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+4. If the Studio 2 window cannot start, double-click Start-Legacy.cmd to use the original Tk workbench.
+   新工作台打不开时，双击 Start-Legacy.cmd 启动原版工作台，无需 WebView2。
+5. Keep the original ZIP and compare its SHA-256 with the official SHA256SUMS.txt before use.
+   若遇到系统安全提示，先确认来源和校验值，不要关闭系统安全保护。
+
+The legacy workbook and existing data are not overwritten. Studio.html is a static preview, not the full application.
+原有工作数据不会被覆盖。Studio.html 只是界面预览，不是完整应用。

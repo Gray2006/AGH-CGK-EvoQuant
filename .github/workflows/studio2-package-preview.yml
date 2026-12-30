@@ -40,10 +40,14 @@ jobs:
           if (Test-Path receipts/studio2-fallback.txt) { Get-Content receipts/studio2-fallback.txt }
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/studio2-fallback.txt)) { throw "Frozen original GUI fallback failed: $($p.ExitCode)" }
           if ((Get-Content receipts/studio2-fallback.txt -Raw) -notmatch "GUI PASS:") { throw "Missing original GUI PASS receipt" }
+      - name: Verify executable icon resources and Studio 2 header bytes
+        run: python packaging/verify_windows_brand.py --dist dist/EvoQuant --studio2 --receipt receipts/brand-icon-verification.txt
       - name: Build portable archive and integrity receipt; no release
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/
           Copy-Item src/evoquant/vps_reference/LICENSE.txt dist/EvoQuant/VPS-REFERENCE-LICENSE.txt
+          Copy-Item packaging/START-HERE.txt dist/EvoQuant/START-HERE.txt
+          Copy-Item packaging/Start-Legacy.cmd dist/EvoQuant/Start-Legacy.cmd
           Copy-Item docs/STUDIO2_PREVIEW.md dist/EvoQuant/Studio2-guide.md
           Copy-Item docs/ONLINE_GATEWAY.md dist/EvoQuant/Online-Gateway-guide.md
           python -c "from pathlib import Path; import subprocess; Path('dist/EvoQuant/Studio.html').write_bytes(subprocess.check_output(['git','show','HEAD:docs/studio.html']))"
