@@ -20,7 +20,7 @@ def test_exported_mobile_icons_match_approved_artifacts(tmp_path):
         assert hashlib.sha256(data).hexdigest() == digest
         assert data[25] == 6  # RGBA PNG, preserving transparent corners.
     sw = (out / "sw.js").read_text(encoding="utf-8")
-    assert "evoquant-mobile-shell-2" in sw and 'cache:"reload"' in sw
+    assert "evoquant-mobile-shell-3" in sw and 'cache:"reload"' in sw
 
 
 def test_online_mobile_icons_match_offline_export(tmp_path):

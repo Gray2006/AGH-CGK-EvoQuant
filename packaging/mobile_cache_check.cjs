@@ -9,10 +9,10 @@ const handlers = {}, deleted = [], fetched = [];
 let requests = [], claimed = false;
 const caches = {
   open: async name => {
-    assert.equal(name, 'evoquant-mobile-shell-2');
+    assert.equal(name, 'evoquant-mobile-shell-3');
     return {addAll: async items => { requests = items; }, match: async key => 'cached:'+key};
   },
-  keys: async () => ['other-site','evoquant-mobile-shell-1','evoquant-mobile-shell-2'],
+  keys: async () => ['other-site','evoquant-mobile-shell-1','evoquant-mobile-shell-2','evoquant-mobile-shell-3'],
   delete: async key => { deleted.push(key); return true; },
 };
 const self = {registration: {scope}, clients: {claim: async () => {claimed = true;}}, addEventListener: (k,v) => {handlers[k]=v;}};
@@ -24,12 +24,12 @@ async function run(){
   assert.ok(requests.every(r => r.cache==='reload'));
   for(const n of [192,512]) assert.ok(requests.some(r=>r.url===scope+`icon-${n}.png`));
   handlers.activate({waitUntil: v=>{p=v;}}); await p;
-  assert.deepEqual(deleted,['evoquant-mobile-shell-1']); assert.ok(claimed);
+  assert.deepEqual(deleted,['evoquant-mobile-shell-1','evoquant-mobile-shell-2']); assert.ok(claimed);
   handlers.fetch({request:new Request(scope+'icon-192.png'),respondWith:v=>{p=v;}});
   assert.equal(await p,'cached:./icon-192.png');
   const prev=p;
   handlers.fetch({request:new Request('https://outside.invalid/icon-192.png'),respondWith:v=>{p=v;}});
   assert.equal(prev,p); assert.equal(fetched.length,0);
-  console.log('Mobile shell cache v1→v2 mocked lifecycle PASS');
+  console.log('Mobile shell cache v1/v2→v3 mocked lifecycle PASS');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -22,7 +22,7 @@ holdings. After reopening offline, import the report again.
 - Sector: existing peer-wide mean return and up breadth, not causal inference.
 - Position: input shares, reference cost/price, hypothetical remaining shares
   and downward stress. The result is simple arithmetic, never an order.
-- Import validates the supported shape, not authenticity. Use the existing
+- Import validates the supported shape and internal count/coverage/sector consistency, not authenticity. Use the existing
   `market-scan --verify` with original inputs on the desktop for exact
   verification. Timestamp and historical/source limitations remain visible.
 - No account connection, market subscription, network model calls, trading,
@@ -42,6 +42,6 @@ with Android 35 platform and build-tools 35.0.0, JDK, zip and unzip.
 The script creates a disposable testing signature. This is not a production
 signing key or Play Store release; installing later previews with distinct
 keys may require uninstalling the previous preview. No user data is bundled.
-A built APK and verified signature are not proof of actual handset behavior.
+The build verifies every bundled UI file and the actual launcher icon against the approved source, checks for zero requested permissions, verifies the disposable signature, and records the APK SHA-256. These package checks are not proof of actual handset behavior; the separate emulator smoke marks its own tested scope.
 
 For the authenticated online research browser interface instead, see [Online gateway](ONLINE_GATEWAY.md). It is not the offline APK shell.

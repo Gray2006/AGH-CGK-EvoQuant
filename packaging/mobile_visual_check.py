@@ -87,6 +87,14 @@ try:
             )
             expect(page.locator("#notice")).to_contain_text("导入失败")
             assert page.locator("#ready").inner_text() == str(coverage["feature_ready"])
+            # Real renderer must not display inflated coverage from a structurally valid but inconsistent report.
+            tampered = json.loads(json.dumps(report))
+            tampered["coverage"][report["session"]]["observed"] -= 1
+            page.locator("#file").set_input_files(
+                {"name": "inconsistent.json", "mimeType": "application/json", "buffer": json.dumps(tampered).encode()}
+            )
+            expect(page.locator("#notice")).to_contain_text("保留上一份报告")
+            assert page.locator("#ready").inner_text() == str(coverage["feature_ready"])
             page.evaluate("navigator.serviceWorker.ready")
             # The ready worker may need one navigation to control this page.
             # Do not relax the app CSP or use eval-based polling.
@@ -104,7 +112,7 @@ try:
     (args.out / "mobile-browser-receipt.json").write_text(json.dumps({
         "status": "PASS", "session": report["session"], "dataset_kind": report["dataset_kind"],
         "widths": [360, 393], "checks": ["native-report-import", "four-target-rankings", "symbol-search", "sectors",
-                                        "risk", "bad-input", "offline-reopen", "no-egress"]
+                                        "risk", "bad-input", "coverage-consistency", "offline-reopen", "no-egress"]
     }, indent=2), encoding="utf-8")
 finally:
     server.shutdown()

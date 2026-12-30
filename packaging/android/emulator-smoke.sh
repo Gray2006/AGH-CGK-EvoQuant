@@ -45,4 +45,37 @@ sleep 5
 # A decoded actual UI tree is required, not just package installation.
 grep -q '市场观察' "$out/window.xml"
 grep -q '导入报告' "$out/window.xml"
-printf 'PASS: signed preview installed and initial market view rendered on Android API 35 emulator. Report picker and physical phone not tested.\n' > "$out/receipt.txt"
+# The user-facing file input must open the actual system picker and cancel cleanly.
+read -r tap_x tap_y < <(python3 - "$out/window.xml" <<'PYUI'
+import re
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for node in root.iter("node"):
+    if "导入报告" not in (node.get("text", ""), node.get("content-desc", "")):
+        continue
+    values = [int(x) for x in re.findall(r"\d+", node.get("bounds", ""))]
+    if len(values) == 4 and values[2] > values[0] and values[3] > values[1]:
+        print((values[0] + values[2]) // 2, (values[1] + values[3]) // 2)
+        break
+else:
+    raise SystemExit("Native import control not found")
+PYUI
+)
+"$adb" shell input tap "$tap_x" "$tap_y"
+for i in $(seq 1 15); do
+  "$adb" shell dumpsys activity activities > "$out/picker-activity.txt"
+  if grep -Ei 'mResumedActivity.*documentsui|topResumedActivity.*documentsui' "$out/picker-activity.txt"; then break; fi
+  sleep 1
+done
+grep -Ei 'mResumedActivity.*documentsui|topResumedActivity.*documentsui' "$out/picker-activity.txt"
+"$adb" shell uiautomator dump /sdcard/evoquant-picker.xml
+"$adb" pull /sdcard/evoquant-picker.xml "$out/picker.xml"
+"$adb" shell input keyevent 4
+sleep 3
+"$adb" shell uiautomator dump /sdcard/evoquant-return.xml
+"$adb" pull /sdcard/evoquant-return.xml "$out/return.xml"
+grep -q '市场观察' "$out/return.xml"
+grep -q '尚未导入行情报告' "$out/return.xml"
+"$adb" exec-out screencap -p > "$out/picker-return.png"
+printf 'PASS: signed preview installed, initial market view rendered, actual Android system picker opened and cancel returned to the viewer on Android API 35 emulator. Report selection and physical phone not tested.\n' > "$out/receipt.txt"

@@ -20,7 +20,7 @@ cp "$root/src/evoquant/mobile_app/icon-192.png" "$work/res/drawable-nodpi/evoqua
 for item in index.html style.css app.js manifest.webmanifest icon-192.png icon-512.png; do
   cp "$root/src/evoquant/mobile_app/$item" "$work/assets/$item"
 done
-"$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
+"$tools/aapt2" compile --no-crunch --dir "$work/res" -o "$work/res.zip"
 "$tools/aapt2" link -I "$platform" --manifest "$root/packaging/android/AndroidManifest.xml" \
   -A "$work/assets" -R "$work/res.zip" --auto-add-overlay -o "$work/resources.apk"
 javac -source 8 -target 8 -classpath "$platform" -d "$work/classes" "$root/packaging/android/MainActivity.java"
@@ -36,6 +36,10 @@ keytool -genkeypair -keystore "$work/preview.jks" -storepass android -keypass an
 "$tools/apksigner" verify --verbose --print-certs "$out/EvoQuant-Android-preview.apk" > "$out/signature.txt"
 "$tools/aapt2" dump badging "$out/EvoQuant-Android-preview.apk" > "$out/manifest.txt"
 "$tools/aapt2" dump permissions "$out/EvoQuant-Android-preview.apk" > "$out/permissions.txt"
-! grep -q 'android.permission.INTERNET' "$out/permissions.txt"
+# Fail on any requested permission, not only INTERNET.
+! grep -q '^uses-permission' "$out/permissions.txt"
+grep -q "application-icon-.*evoquant_icon.png" "$out/manifest.txt"
+python3 "$root/packaging/android/verify_preview.py" --source "$root" \
+  --apk "$out/EvoQuant-Android-preview.apk" --receipt "$out/package-receipt.json"
 unzip -t "$out/EvoQuant-Android-preview.apk"
 (cd "$out" && sha256sum EvoQuant-Android-preview.apk > SHA256SUMS.txt)

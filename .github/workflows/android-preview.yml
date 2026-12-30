@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - develop/mobile-companion
+      - develop/android-package-acceptance
   workflow_dispatch:
 permissions:
   contents: read
