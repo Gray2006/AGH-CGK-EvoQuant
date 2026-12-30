@@ -11,7 +11,8 @@ readme = "README.md"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "tzdata>=2025.1; platform_system == 'Windows'"]
+calendar = ["tzdata>=2025.1"]
 studio = ["pywebview>=6,<7"]
 online = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "tzdata>=2025.1"]
 online-test = ["httpx>=0.28,<1"]
