@@ -1963,7 +1963,7 @@ class Workbench:
         ttk.Combobox(
             controls,
             textvariable=self.portfolio_mode,
-            values=("清单原设置", "fixed", "equal_active", "inverse_volatility", "greedy_min_variance"),
+            values=("清单原设置", "fixed", "equal_active", "inverse_volatility", "greedy_min_variance", "multifactor_rotation"),
             state="readonly",
             width=22,
         ).pack(side="left", padx=5)

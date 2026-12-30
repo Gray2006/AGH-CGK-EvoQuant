@@ -40,7 +40,9 @@ def test_portfolio_same_currency_shared_cash_and_replay(tmp_path):
     assert not verify_portfolio(p, r)
 
 
-@pytest.mark.parametrize("mode", ["fixed", "equal_active", "inverse_volatility", "greedy_min_variance"])
+@pytest.mark.parametrize(
+    "mode", ["fixed", "equal_active", "inverse_volatility", "greedy_min_variance", "multifactor_rotation"]
+)
 def test_allocation_modes_bound_weights(tmp_path, mode):
     p = write_demo(tmp_path / "demo")
     m = json.loads(p.read_bytes())
@@ -176,3 +178,63 @@ def test_desktop_portfolio_and_mining_replay(tmp_path):
     mined = mining_experiment(tmp_path / "workspace", None, None, None, Config())
     assert mined["verified"] and mined["report"]["candidate_count"] == 48
     assert reopen_mining(mined["path"]) == mined
+
+
+def test_rotation_tied_ranks_downside_and_cash():
+    from evoquant.portfolio import ROTATION, allocate, rotation_scores
+
+    histories = {
+        "smooth": [10, 11, 12, 13, 14, 15],
+        "scaled": [20, 22, 24, 26, 28, 30],
+        "volatile": [10, 18, 12, 13, 14, 15],
+        "flat": [10] * 6,
+        "blocked": [10, 20, 30, 40, 50, 60],
+    }
+    histories = {k: list(map(D, v)) for k, v in histories.items()}
+    votes = dict.fromkeys(histories, D(1))
+    votes["blocked"] = D(0)
+    scores = rotation_scores(votes, histories, 5)
+    assert scores["smooth"] == scores["scaled"] > scores["volatile"] > 0
+    assert scores["flat"] == scores["blocked"] == 0
+    assert scores == rotation_scores(dict(reversed(votes.items())), histories, 5)
+    weights, reason = allocate([], votes, histories, ROTATION, D(".8"), D(".5"), 6)
+    assert not any(weights.values()) and reason == "risk_warmup"
+    weights, reason = allocate([], votes, dict.fromkeys(votes, histories["flat"]), ROTATION, D(".8"), D(".5"), 5)
+    assert not any(weights.values()) and reason == "rotation_cash"
+
+
+def test_rotation_prior_close_and_evidence_replay(tmp_path):
+    p = write_demo(tmp_path / "demo")
+    m = json.loads(p.read_bytes())
+    m["allocation_mode"] = "multifactor_rotation"
+    p.write_bytes(encoded(m))
+    report = portfolio_report(p)
+    curve = report["results"]["base"]["curve"]
+    assert verify_portfolio(p, report)
+    day = next(i for i, row in enumerate(curve) if row.get("rotation_scores") and i > 50)
+    change_data(p, start=day)
+    after = portfolio_report(p)["results"]["base"]["curve"]
+    assert curve[:day] == after[:day]
+    assert curve[day]["rotation_scores"] == after[day]["rotation_scores"]
+    assert curve[day]["target_weights"] == after[day]["target_weights"]
+
+
+def test_rotation_paired_holdouts_and_training_isolation(tmp_path):
+    from evoquant.portfolio import ROTATION
+    from evoquant.studio2_tools import visible_result
+
+    p = write_demo(tmp_path / "demo")
+    spec = dict(default_study(), modes=[ROTATION, "equal_active"])
+    study = portfolio_study(p, spec)
+    assert any("多因子轮动" in row["策略/情景"] for row in visible_result(study)["rows"])
+    for fold in study["folds"]:
+        for mode in spec["modes"]:
+            for cost in ("base", "double_cost"):
+                metrics = fold["holdout"][f"paired_{mode}_5_{cost}"]
+                assert "net_return" in metrics and "fills" in metrics
+    first = study["folds"][0]
+    change_data(p, start=first["test_start"])
+    changed = portfolio_study(p, spec)["folds"][0]
+    assert first["training_trials"] == changed["training_trials"]
+    assert first["selected"] == changed["selected"]
+    assert first["holdout"] != changed["holdout"]

@@ -615,7 +615,7 @@ def portfolio_experiment(
     overrides: dict | None = None,
 ) -> dict:
     from .independent_validation import _contained
-    from .portfolio import MAX_ASSETS, SCHEMA, default_study, load_portfolio, write_demo
+    from .portfolio import MAX_ASSETS, ROTATION, SCHEMA, default_study, load_portfolio, write_demo
     from .strategy_research import read_object
 
     out = new_run(workspace, "portfolio")
@@ -648,6 +648,10 @@ def portfolio_experiment(
         load_portfolio(manifest)
     if study:
         spec = read_object(study_path) if study_path else default_study()
+        frozen = read_object(manifest)
+        if not study_path and frozen["allocation_mode"] == ROTATION:
+            spec["modes"].append(ROTATION)
+            spec["rebalance_intervals"] = [frozen["rebalance_every"]]
         (out / "study.json").write_bytes(encoded(spec))
         invoke("portfolio-study", "--manifest", manifest, "--study", out / "study.json", "--out", out / "report.json")
     else:

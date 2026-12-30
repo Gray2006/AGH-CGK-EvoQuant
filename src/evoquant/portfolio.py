@@ -27,7 +27,8 @@ REPORT_SCHEMA = "evoquant.portfolio-report/1"
 MAX_ASSETS = 8
 MAX_SESSIONS = 2000
 MAX_SLEEVES = 4
-MODES = {"fixed", "equal_active", "inverse_volatility", "greedy_min_variance"}
+ROTATION = "multifactor_rotation"
+MODES = {ROTATION, "fixed", "equal_active", "inverse_volatility", "greedy_min_variance"}
 ZERO = D(0)
 
 
@@ -95,6 +96,8 @@ def load_portfolio(path: Path, *, legacy=False):
         raise ValueError("rebalance interval out of range")
     if type(m["risk_lookback"]) is not int or not 5 <= m["risk_lookback"] <= 120 or m["allocation_mode"] not in MODES:
         raise ValueError("risk lookback or allocation mode invalid")
+    if legacy and m["allocation_mode"] == ROTATION:
+        raise ValueError("rotation requires current portfolio contract")
     entries = m["assets"]
     if type(entries) is not list or not 2 <= len(entries) <= MAX_ASSETS:
         raise ValueError("portfolio requires 2..8 synchronized same-currency assets")
@@ -214,6 +217,31 @@ def _round_weights(values):
     return {n: w.quantize(D("0.000000000001"), rounding=ROUND_FLOOR) for n, w in values.items()}
 
 
+def rotation_scores(votes, histories, lookback):
+    """Prior closes only. Equal-weight ordinal factors, ties receive the same midrank."""
+    if any(len(histories[n]) <= lookback for n in votes):
+        return dict.fromkeys(votes, ZERO)
+    factors = {}
+    for name in sorted(votes):
+        if votes[name] <= 0:
+            continue
+        prices = histories[name][-lookback - 1 :]
+        momentum = prices[-1] / prices[0] - 1
+        if momentum <= 0:
+            continue
+        downside = sum((min(ZERO, b / a - 1) ** 2 for a, b in pairwise(prices)), ZERO)
+        underwater = prices[-1] / max(prices) - 1
+        factors[name] = (momentum, underwater, -downside)
+    scores = dict.fromkeys(votes, ZERO)
+    for name, row in factors.items():
+        # Twice the one-based midrank. Avoid arbitrary tie breaks by symbol.
+        points = sum(
+            1 + sum(int(other[i] < x) + int(other[i] <= x) for other in factors.values()) for i, x in enumerate(row)
+        )
+        scores[name] = votes[name] * points
+    return scores
+
+
 def allocate(assets, votes, histories, mode, gross, cap, lookback):
     names = sorted(votes)
     if mode == "fixed":
@@ -222,6 +250,12 @@ def allocate(assets, votes, histories, mode, gross, cap, lookback):
     budget = min(gross, sum(caps.values(), ZERO))
     if mode == "equal_active":
         return _round_weights(_proportional(votes, caps, budget)), "equal_active"
+    if mode == ROTATION:
+        if any(len(histories[n]) <= lookback for n in names):
+            return dict.fromkeys(names, ZERO), "risk_warmup"
+        scores = rotation_scores(votes, histories, lookback)
+        reason = ROTATION if any(scores.values()) else "rotation_cash"
+        return _round_weights(_proportional(scores, caps, budget)), reason
     cov = covariance(histories, lookback)
     if cov is None:
         return {n: ZERO for n in names}, "risk_warmup"
@@ -257,7 +291,9 @@ def _votes(assets, histories):
     return out
 
 
-def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy=False, managed=False):
+def _simulate(
+    manifest, assets, c, cap, *, stress=False, benchmark=False, legacy=False, managed=False, matched_warmup=False
+):
     with localcontext() as ctx:
         ctx.prec = 40
         names = [a.symbol for a in assets]
@@ -311,6 +347,8 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                     budget = min(gross_cap, cap * len(names))
                     targets = _round_weights({n: budget / len(names) for n in names})
                     reason = "equal_hold_benchmark"
+                elif matched_warmup and i <= manifest["risk_lookback"]:
+                    reason = "risk_warmup"
                 else:
                     targets, reason = allocate(
                         assets, votes, histories, mode, gross_cap, cap, manifest["risk_lookback"]
@@ -503,6 +541,16 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                     "weights": {n: str(w) for n, w in weights.items()},
                     "target_weights": {n: str(w) for n, w in targets.items()},
                     "execution_target_shares": desired,
+                    **(
+                        {
+                            "rotation_scores": {
+                                k: str(v)
+                                for k, v in rotation_scores(votes, histories, manifest["risk_lookback"]).items()
+                            }
+                        }
+                        if mode == ROTATION and regular and not benchmark and i > manifest["risk_lookback"]
+                        else {}
+                    ),
                     "prior_close_votes": {n: str(v) for n, v in votes.items()},
                     "gross": str(exposure),
                     "drawdown": str(drawdown),
@@ -713,9 +761,13 @@ def portfolio_study(path: Path, study: dict, *, contract=CONTRACT):
     folds = [(start - gap, start, start + test) for start in range(train + gap, n - test + 1, test)]
     if not 2 <= len(folds) <= 6:
         raise ValueError("study requires 2..6 nonoverlapping holdout folds")
-    work = sum(2 * len(variants) * x + 4 * (z - y) for x, y, z in folds) * len(assets)
+    if legacy and ROTATION in modes:
+        raise ValueError("rotation requires current portfolio contract")
+    # Reserve both cost scenarios for the frozen strategy and its matched control.
+    paired_runs = 4 * len(intervals) if ROTATION in modes else 0
+    work = sum(2 * len(variants) * x + (4 + paired_runs) * (z - y) for x, y, z in folds) * len(assets)
     indicators_per_session = sum(_factor_work(st) for a in assets for _, st in a.sleeves)
-    factor_work = sum(2 * len(variants) * x + 2 * (z - y) for x, y, z in folds) * indicators_per_session
+    factor_work = sum(2 * len(variants) * x + (2 + paired_runs) * (z - y) for x, y, z in folds) * indicators_per_session
     if work > 120_000 or factor_work > 20_000_000:
         raise ValueError("portfolio study exceeds bounded work")
 
@@ -726,7 +778,9 @@ def portfolio_study(path: Path, study: dict, *, contract=CONTRACT):
         return {**m, "allocation_mode": mode, "rebalance_every": interval}
 
     def passed(x):
-        return x["fills"] > 0 and not x["risk_stopped"] and D(x["net_return"]) >= 0
+        net = D(x["net_return"])
+        # Preserve the frozen eligibility rule for reports without the new mode.
+        return x["fills"] > 0 and not x["risk_stopped"] and (net > 0 if ROTATION in modes else net >= 0)
 
     reports = []
     for end, start, stop in folds:
@@ -770,6 +824,16 @@ def portfolio_study(path: Path, study: dict, *, contract=CONTRACT):
         outcomes["equal_hold_double_cost"] = _simulate(m, hold, c, cap, benchmark=True, stress=True, legacy=legacy)[
             "metrics"
         ]
+        # These diagnostic runs never participate in selection, even on cash fallback.
+        if ROTATION in modes:
+            for interval in sorted(intervals):
+                for stress in (False, True):
+                    scenario = "double_cost" if stress else "base"
+                    for mode in (ROTATION, "equal_active"):
+                        key = f"paired_{mode}_{interval}_{scenario}"
+                        outcomes[key] = _simulate(
+                            config(mode, interval), hold, c, cap, stress=stress, matched_warmup=True
+                        )["metrics"]
         reports.append(
             {
                 "train_end": end,

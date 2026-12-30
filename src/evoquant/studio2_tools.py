@@ -255,13 +255,13 @@ add(
     "portfolio",
     "多资产组合回测",
     "portfolio",
-    "同一货币、共享现金；留空使用引擎人工组合。",
+    "同币种共享现金。multifactor_rotation 按动量、回撤和下行风险轮动。留空使用人工组合。",
     (
         MANIFEST,
         choice(
             "allocation_mode",
             "权重模式",
-            ("原清单", "fixed", "equal_active", "inverse_volatility", "greedy_min_variance"),
+            ("原清单", "fixed", "equal_active", "inverse_volatility", "greedy_min_variance", "multifactor_rotation"),
             "原清单",
         ),
         Field("rebalance_every", "再平衡间隔（可选）", "int", minimum=1, maximum=2000),
@@ -283,7 +283,7 @@ add(
     "portfolio-study",
     "组合训练优化与样本外",
     "portfolio",
-    "冻结组合清单和可选研究配置。",
+    "选择 multifactor_rotation 加入多因子轮动与同期投票对照。自定义研究以 JSON 为准。",
     (MANIFEST, file("study", "配置研究 JSON（可选）", ".json")) + ACTIONS["portfolio"].fields[1:],
     advanced=True,
 )
@@ -1245,6 +1245,24 @@ def visible_result(value):
                 if isinstance(regimes, dict):
                     for mode, group in regimes.items():
                         if isinstance(group, dict):
+                            if "net_return" in group and data.get("schema") == "evoquant.portfolio-study/1":
+                                selected = fold.get("selected") or {}
+                                label = {
+                                    "candidate_base": "入选 · " + selected.get("mode", "") + " · 基础成本",
+                                    "candidate_double_cost": "入选 · " + selected.get("mode", "") + " · 双倍成本",
+                                    "equal_hold_benchmark": "等权持有 · 基础成本",
+                                    "equal_hold_double_cost": "等权持有 · 双倍成本",
+                                }.get(mode, mode)
+                                if mode.startswith("paired_"):
+                                    label = mode.replace("paired_multifactor_rotation_", "多因子轮动 / ").replace(
+                                        "paired_equal_active_", "同期投票 / "
+                                    ).replace("_double_cost", " 日 · 双倍成本").replace("_base", " 日 · 基础成本")
+                                metric(label, group, period)
+                                if mode.startswith("paired_multifactor_rotation_"):
+                                    control = regimes[mode.replace("multifactor_rotation", "equal_active")]
+                                    excess = D(group["net_return"]) - D(control["net_return"])
+                                    table[-1]["相对同期投票"] = percent(excess) if group["fills"] and control["fills"] else "缺少成交"
+                                continue
                             for name, metrics in group.get("metrics", group).items():
                                 metric(f"{mode} / {name}", metrics, period)
         ref = data.get("reference")

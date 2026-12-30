@@ -28,3 +28,16 @@ python -m evoquant verify-portfolio-study --manifest runs/portfolio-input/manife
 默认提前声明四种权重规则及 5 日间隔；也可用 `--study study.json` 传入 `evoquant.portfolio-study-input/1` 格式（`modes`、`rebalance_intervals`、`min_train`、`test_size`、`gap`）。2–8 个配置。训练前缀内比较原与双倍成本、非负、非零成交、未停止条件，排名取较差训练收益，次序看超限次数和回撤；每折只向当期隔离留出评估单一候选或现金。每折独立现金和预热。所有结果完整复算；没有统计独立性、自动部署或实盘收益保证。真实金融样本需先固定独立留出清单与验证协议。
 
 另见 [自动策略结构挖掘](FACTOR_MINING.md)：自动生成安全多因子表达式，所有传入行情均用于训练，不能将训练排名冒充留出证据。
+
+## 多因子轮动与同期对照
+
+在 Studio 2 的「策略实验室 → 组合与合约 → 组合训练优化与样本外」选择权重模式 `multifactor_rotation`。不提供研究 JSON 时，桌面端将轮动加入原四种配置，按组合清单的调仓间隔进行五组训练。提供研究 JSON 时只采用其中的模式与间隔。命令行可对上方人工组合运行以下预设。
+
+```bash
+python -m evoquant portfolio-study --manifest runs/portfolio-input/manifest.json --study examples/rotation-study.json --out runs/rotation.json
+python -m evoquant verify-portfolio-study --manifest runs/portfolio-input/manifest.json --study examples/rotation-study.json --report runs/rotation.json
+```
+
+每个调仓日只使用此前已完成的收盘价。以 `risk_lookback` 个收益期为窗口，策略投票为正且累计收益为正的资产参加横截面排序。三项等权指标分别为累计收益、末价相对窗口峰值的比率、负日收益平方和的相反数。数值越高越好，同值取平均名次。名次和乘以两倍投票权重得到 `rotation_scores`。按分数比例分配并执行原有仓位限制，未预热或无人入选时目标为空仓。实际成交受停牌、流动性及风控约束。
+
+包含轮动的研究要求所有候选在训练期两档成本下均有成交、净收益严格为正且未触发停机。每个留出窗另行记录固定轮动与相同预热、间隔、原始策略投票的 `equal_active` 对照。对照按投票分配，只有票数相同时才等权。差值包含正动量筛选和排序配权两者的影响。同期对照独立于入选结果，即使退回现金也保留。反复依据留出表现调参会污染留出集，正式评估需另行冻结未使用的真实样本。
