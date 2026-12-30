@@ -190,7 +190,9 @@ def main(argv: list[str] | None = None) -> int:
     history_paper.add_argument("--folder", type=Path, required=True)
     history_paper.add_argument("--db", type=Path, required=True)
     history_paper.add_argument("--calendar", type=Path)
-    history_paper.add_argument("--create", action="store_true", help="allow creation of a new bound simulation")
+    history_creation = history_paper.add_mutually_exclusive_group()
+    history_creation.add_argument("--create", action="store_true", help="allow creation or resume (legacy)")
+    history_creation.add_argument("--create-only", action="store_true", help="require a new, exclusively created account")
     history_paper.add_argument("--max-sessions", type=int, default=128, help="0 verifies without appending")
     history_paper.add_argument("--strategy", choices=("cash", "hold", "trend"), default="trend")
     history_paper.add_argument("--lookback", type=int, default=20)
@@ -919,6 +921,7 @@ def main(argv: list[str] | None = None) -> int:
                 strategy=Strategy(args.strategy, args.lookback),
                 max_sessions=args.max_sessions,
                 create=args.create,
+                create_only=args.create_only,
             )
         elif args.action == "history-sample":
             from .plotly_sample import fetch_sample

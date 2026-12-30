@@ -5,12 +5,12 @@
 ## 运行和恢复
 
 ```bash
-python -m evoquant paper-history --folder runs/history/SNAPSHOT_HASH --calendar sessions.csv --db runs/history-paper.sqlite --create --strategy trend --lookback 5 --max-sessions 17
+python -m evoquant paper-history --folder runs/history/SNAPSHOT_HASH --calendar sessions.csv --db runs/history-paper.sqlite --create-only --strategy trend --lookback 5 --max-sessions 17
 python -m evoquant paper-history --folder runs/history/SNAPSHOT_HASH --calendar sessions.csv --db runs/history-paper.sqlite --strategy trend --lookback 5 --max-sessions 256
 python -m evoquant paper-history --folder runs/history/SNAPSHOT_HASH --calendar sessions.csv --db runs/history-paper.sqlite --strategy trend --lookback 5 --max-sessions 0
 ```
 
-- 首次显式创建；继续时必须保持同一快照、日历、策略和风险参数。已有普通手工账本不能混入；绑定历史账本也不能接受普通 `paper-apply`。
+- 首次使用 `--create-only` 严格新建，已有账户即拒绝（旧 CLI `--create` 保持允许创建或继续的兼容语义）；Studio 2 新建按钮使用严格模式。继续时必须保持同一快照、日历、策略和风险参数。已有普通手工账本不能混入；绑定历史账本也不能接受普通 `paper-apply`。
 - 全量市场模拟器按上一已可用收盘信号在下一开盘执行，前一会话成交量约束和声明市场规则、成本、风险限制保留。历史桥重新从原始历史字段核对信号实际声明可用时间严格早于开盘，而非默认为收盘即获知。
 - 用独立纸面账本对每个会话重新核对持仓、可用及未结算资金、现金和收盘权益；撮合部分或拒绝信息保留于市场报告，只有实际模拟成交才转换至纸面账本中的完整成交事件。未成交订单不伪造成成交。
 - 全计划预检通过后，按完整会话组（每组推进时钟、可选提交与成交）在 SQLite 单事务中续跑；验证已有事件必须是严格完整会话前缀。重复启动无额外成交，最终摘要与不中断一致。
@@ -38,3 +38,12 @@ python examples/aapl_2015_calendar.py runs/aapl-calendar.csv
 - 冻结绑定：`43fd39506c7ff68088475858e4bf5ab6b50964364bb0be947bd48b4ca4a7adfc`
 
 此小样本用于验证数据、时间、会计和重启机制，不是留出盈利检验，不提供投资建议；没有实盘成交、账户资金或交易凭据。
+
+## 桌面长期模拟可靠性验收
+
+独立合成夹具对沪深、美股、港股三种**声明式机制**各回放 520 会话（合计 1,560，会话原始价格全为人工数据）。
+按 127/256/137 与 256/256/8 两种分轮路径核对完整账本、最终指标、逐日对账；完成后重复续接新增为 0。
+另一 120 会话夹具在实际独立进程中写入 SQLite 事务但尚未提交时强制退出，再打开账本确认原 19 会话
+完整前缀未变，续接到 120 与独立参考账本完全一致。两窗口同时严格创建同名账户只有一个成功；
+Studio 2 拒绝重复新建和超出 256 的单轮输入。以上只验证软件的会计、时序与恢复机制，
+不是实际市场日历、收益或执行能力的认证。

@@ -557,14 +557,14 @@ add(
     "历史行情模拟：创建并启动",
     "history-paper",
     "冻结历史输入，模拟会话逐步对账。",
-    HP + (integer("sessions", "每轮会话数", 64, 1, 2000),),
+    HP + (integer("sessions", "每轮会话数（最多256）", 64, 1, 256),),
 )
 add(
     "history-resume",
     "继续历史模拟",
     "history-paper",
     "相同数据、相同绑定账本续跑。",
-    HP + (integer("sessions", "每轮会话数", 64, 1, 2000),),
+    HP + (integer("sessions", "每轮会话数（最多256）", 64, 1, 256),),
 )
 add("history-verify", "只读复验历史模拟", "history-paper", "不追加会话。", HP, advanced=True)
 add(
@@ -1173,7 +1173,7 @@ class LocalTools:
             if a["calendar"]:
                 args.extend(["--calendar", a["calendar"]])
             if action == "history-create":
-                args.append("--create")
+                args.append("--create-only")
             return svc.invoke(*args)
         if action == "update-check":
             return self.check_update()
