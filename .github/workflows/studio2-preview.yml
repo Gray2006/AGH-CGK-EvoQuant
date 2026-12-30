@@ -32,6 +32,8 @@ jobs:
           python -m pytest -q tests/test_studio2.py tests/test_studio2_tools.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python packaging/studio2_visual_check.py --workspace runs/studio-render --out receipts
+      - name: Exercise mobile viewer in phone-sized Edge viewport
+        run: python packaging/mobile_visual_check.py --workspace runs/mobile-render --out receipts/mobile
       - name: Exercise actual WebView2 bridge in native window
         run: |
           python -m evoquant.studio2 --self-test --workspace runs/studio-native --receipt receipts/studio2-native.txt --screenshot receipts/studio2-native.png

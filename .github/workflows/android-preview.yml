@@ -1,0 +1,21 @@
+name: Android mobile preview
+on:
+  push:
+    branches:
+      - develop/mobile-companion
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and verify local-only APK
+        run: bash packaging/android/build-preview.sh android-preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evoquant-android-preview
+          path: android-preview/
+          if-no-files-found: error

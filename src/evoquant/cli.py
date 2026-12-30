@@ -18,6 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evoquant")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     actions = p.add_subparsers(dest="action", required=True)
+    mobile = actions.add_parser("mobile-export", help="export the offline mobile viewer")
+    mobile.add_argument("--out", type=Path, required=True)
     scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
     scanner.add_argument("--manifest", type=Path, required=True)
     scanner.add_argument("--roster", type=Path, required=True)
@@ -315,6 +317,12 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action == "mobile-export":
+            from .mobile import export_mobile
+
+            export_mobile(args.out)
+            print("EXPORTED MOBILE VIEWER (static files only)")
+            return 0
         if args.action == "market-archive":
             from .market_archive import run_cli
 
