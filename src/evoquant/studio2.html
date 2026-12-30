@@ -1108,7 +1108,9 @@ function tradePanel(){
   }else{
     const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 USDT",d.available],["当前数量",d.qty],["单笔上限 USDT",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+d.max_leverage+"×"],["待核对订单",d.pending?"有":"无"]];
     body+='<p>'+esc(s.origin)+' · 账户快照 '+esc(new Date(d.checked*1000).toLocaleString())+'</p><div class="tool-form">'+rows.map(([k,v])=>'<div><small>'+k+'</small><div>'+esc(v)+'</div></div>').join("")+'</div>';
-    body+='<p class="note">小时线 5 / 20 均线 · 只开多 / 平多 · 2% 软件止损 · '+(d.locked?'止损锁定':!d.enabled||!d.can_trade?'仅查询':d.signal==='long'?'看多 · 目标 '+esc(d.target_leverage)+'×':d.signal==='cash'?'空仓信号':'等待评估')+'</p>';
+    body+='<p class="note">小时线 5 / 20 均线 · '+(d.shorts?'双向永续':'只开多 / 平多')+' · 2% 软件止损 · '+(d.locked?'止损锁定':!d.enabled||!d.can_trade?'仅查询':d.fee_blocked?'手续费预算不足':d.signal==='long'||d.signal==='short'?(d.signal==='long'?'看多':'看空')+' · 目标 '+esc(d.target_leverage)+'×':d.signal==='cash'?'空仓信号':'等待评估')+'</p>';
+    if(d.drawdown!=null)body+='<p class="note">账户回撤 '+(Number(d.drawdown)*100).toFixed(2)+'% · 开仓额度 '+esc(d.entry_limit??'—')+' USDT · 软件退出价 '+esc(d.exit_trigger??'—')+(d.native_stop?(d.native_verified?' · 交易所止损已核对':' · 交易所止损待核对'):'')+'</p>';
+    if(d.fees)body+='<p class="note">累计净手续费 '+(Object.entries(d.fees).map(([k,v])=>esc(v)+' '+esc(k)).join(' / ')||'0')+' · 已支出约 '+esc(d.fee_spent)+' USDT'+(d.fee_budget?' / 预算 '+esc(d.fee_budget):'')+(d.round_trip_fee!=null?' · 预计往返 '+esc(d.round_trip_fee)+' USDT':'')+(d.unknown_fee?' · 存在未折算费用，暂停开仓':'')+'</p>';
     if(d.last_order)body+='<p class="note">最近订单 '+esc(d.last_order.ordId)+' · '+esc(d.last_order.side)+' · '+esc(d.last_order.state)+' · 成交 '+esc(d.last_order.accFillSz)+'</p>';
     if(live&&!d.running&&!s.error&&d.enabled&&d.can_trade&&!d.locked)
       body+='<label class="down">核对账户、交易对、限额及杠杆后，输入「启用实盘自动交易」<input autocomplete="off" id="live-confirm"></label>';

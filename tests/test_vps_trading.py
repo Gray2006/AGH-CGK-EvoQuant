@@ -26,12 +26,25 @@ class Exchange:
             return [{"uid": "123456", "posMode": "net_mode", "perm": "read_only,trade"}]
         if path == "trade/orders-pending":
             return []
+        if path == "account/trade-fee":
+            return [{"taker": "-0.001", "takerU": "-0.0005"}]
         if path == "account/balance":
-            return [{"details": [{"ccy": "USDT", "availBal": "200"}, {"ccy": "BTC", "cashBal": self.qty}]}]
+            return [
+                {
+                    "totalEq": getattr(self, "equity", "200"),
+                    "details": [{"ccy": "USDT", "availBal": "200"}, {"ccy": "BTC", "cashBal": self.qty}],
+                }
+            ]
         if path == "account/positions":
             if self.orders and self.orders[-1]["instId"].endswith("SWAP"):
                 return [
-                    {"instId": "BTC-USDT-SWAP", "pos": self.qty, "lever": "3", "posSide": "net", "mgnMode": "isolated"}
+                    {
+                        "instId": "BTC-USDT-SWAP",
+                        "pos": self.qty,
+                        "lever": self.lever,
+                        "posSide": "net",
+                        "mgnMode": "isolated",
+                    }
                 ]
             return []
         if path == "public/instruments":
@@ -41,6 +54,7 @@ class Exchange:
                     "state": "live",
                     "minSz": "0.001",
                     "lotSz": "0.001",
+                    "tickSz": "0.01",
                     "ctVal": "0.01",
                     "ctValCcy": "BTC",
                     "ctType": "linear",
@@ -71,7 +85,7 @@ class Exchange:
                     "state": "filled",
                     "avgPx": order["px"],
                     "feeCcy": "USDT",
-                    "fee": "0.01",
+                    "fee": "-0.01",
                 }
             ]
         raise AssertionError(path)
@@ -214,3 +228,112 @@ def test_transport_modes_and_private_headers(monkeypatch):
         assert headers["OK-ACCESS-KEY"] == mode + "test"
         assert headers["x-simulated-trading"] == ("1" if mode == "demo" else "0")
         assert headers["OK-ACCESS-SIGN"]
+
+
+def test_fee_budget_and_trailing_restart(tmp_path):
+    api = Exchange()
+
+    def strategy(limit):
+        return Strategy(api, tmp_path / limit, "BTC-USDT", "20", "100", fee_budget=limit)
+
+    s = strategy("0.039")
+    s.cycle()
+    assert s.info["fee_blocked"] and not api.orders
+    s.db.close()
+    s = strategy("0.04")
+    s.cycle()
+    assert D(s.info["round_trip_fee"]) == D(".04")
+    api.price = "105"
+    s.cycle()
+    s.db.close()
+    s = strategy("0.04")
+    api.price = "103"
+    s.cycle()
+    assert s.state["locked"] and api.orders[-1]["side"] == "sell"
+    for _ in range(2):
+        assert s.snapshot()["fees"] == {"USDT": "0.02"}
+    s.db.close()
+
+
+def test_drawdown_caps_entry_and_exits(tmp_path):
+    api = Exchange()
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3)
+    s.snapshot()
+    api.equity = "188"
+    s.cycle()
+    assert api.lever == "1" and D(api.orders[0]["sz"]) == 10
+    api.equity = "180"
+    s.cycle()
+    assert api.orders[-1]["reduceOnly"] and s.state["locked"]
+    s.db.close()
+
+
+class ShortExchange(Exchange):
+    verified = True
+
+    def call(self, path, params=None, *, body=None):
+        if path == "trade/orders-algo-pending":
+            if not self.orders or not self.verified:
+                return []
+            o = self.orders[0]
+            sl = o["attachAlgoOrds"][0]
+            return [
+                {
+                    "instId": o["instId"],
+                    "state": "live",
+                    "algoClOrdId": sl["attachAlgoClOrdId"],
+                    "sz": o["sz"],
+                    "side": "buy",
+                    "slTriggerPx": sl["slTriggerPx"],
+                }
+            ]
+        result = super().call(path, params, body=body)
+        if path == "market/candles":
+            for i, b in enumerate(result):
+                b[4] = str(1000 + i)
+        if path == "trade/order" and body:
+            self.qty = "0" if body.get("reduceOnly") else "-" + body["sz"]
+        return result
+
+
+def test_short_native_verification_and_exit(tmp_path):
+    api = ShortExchange()
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3, shorts=True, native_stop=True)
+    s.cycle()
+    assert api.orders[0]["side"] == "sell" and D(api.orders[0]["attachAlgoOrds"][0]["slTriggerPx"]) == 102
+    s.cycle()
+    assert s.info["native_verified"]
+    api.verified = False
+    with pytest.raises(ValueError, match="止损未确认"):
+        s.cycle()
+    api.price = "103"
+    s.cycle()
+    assert api.orders[-1]["side"] == "buy" and api.orders[-1]["reduceOnly"]
+    assert D(s.snapshot()["qty"]) == 0
+    s.db.close()
+
+
+def test_demo_features_rejected_live(tmp_path):
+    api = Exchange()
+    api.mode = "live"
+    for option in ("shorts", "native_stop"):
+        with pytest.raises(ValueError, match="模拟永续"):
+            Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3, **{option: True})
+
+
+def test_spot_base_fee_is_converted_once(tmp_path):
+    class BaseFee(Exchange):
+        def call(self, path, params=None, *, body=None):
+            data = super().call(path, params, body=body)
+            if path == "trade/order" and not body:
+                data[0].update(feeCcy="BTC", fee="-0.0002")
+                self.qty = "0.1998"
+            return data
+
+    s = Strategy(BaseFee(), tmp_path / "db", "BTC-USDT", "20", "100")
+    s.cycle()
+    for _ in range(2):
+        info = s.snapshot()
+        assert info["fees"] == {"BTC": "0.0002"}
+        assert D(info["fee_spent"]) == D(".02") and info["qty"] == "0.1998"
+    s.db.close()

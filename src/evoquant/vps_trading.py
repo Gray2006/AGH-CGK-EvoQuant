@@ -183,12 +183,25 @@ def main():
     parser.add_argument("--instrument", choices=INSTRUMENTS, required=True)
     parser.add_argument("--amount", required=True)
     parser.add_argument("--budget", required=True)
+    parser.add_argument("--fee-budget", help="累计手续费开仓阈值 (USDT)")
+    parser.add_argument("--shorts", action="store_true")
+    parser.add_argument("--native-stop", action="store_true")
     parser.add_argument("--max-leverage", type=int, default=1)
     parser.add_argument("--enable-orders", action="store_true")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
-    strategy = Strategy(OKX(args.mode), args.db, args.instrument, args.amount, args.budget, args.max_leverage)
+    strategy = Strategy(
+        OKX(args.mode),
+        args.db,
+        args.instrument,
+        args.amount,
+        args.budget,
+        args.max_leverage,
+        shorts=args.shorts,
+        native_stop=args.native_stop,
+        fee_budget=args.fee_budget,
+    )
     token = os.environ["EVO_CONTROL_" + args.mode.upper() + "_TOKEN"]
     with server(Controller(strategy, args.enable_orders), token, args.port) as http:
         http.serve_forever()
