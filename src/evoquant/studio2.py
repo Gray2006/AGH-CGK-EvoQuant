@@ -472,7 +472,7 @@ def _webview_smoke(
         )
         expect_js('document.querySelector(".value").textContent === money(state.snapshots.PORTFOLIO.equity)')
         expect_js(
-            'document.querySelectorAll("nav .main-nav").length===7 && document.querySelectorAll("svg.plot").length===1'
+            'document.querySelectorAll("nav .main-nav").length===6 && document.querySelectorAll("svg.plot").length===1'
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
@@ -490,13 +490,13 @@ def _webview_smoke(
         # Actual unified operations run through JS -> allowlisted bridge, not subprocess.
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[1].click(); true')
         expect_js(
-            'selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null && document.querySelectorAll("nav [data-subtool]").length===2'
+            'selectedTool==="data" && document.querySelector(".runbar button[data-action=preview]")!==null && document.querySelectorAll("nav [data-subtool]").length===0 && document.querySelector("option[value=quote-poll]")!==null'
         )
         window.evaluate_js('document.querySelector(".runbar button[data-action=preview]").click(); true')
         expect_js("!busy && toolResults.preview && toolResults.preview.ok && toolResults.preview.result.rows.length>0")
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[3].click(); true')
         expect_js(
-            'selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null && document.querySelectorAll("nav [data-subtool]").length===6 && !document.querySelector("#subnav-1")'
+            'selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null && document.querySelectorAll(".tool-tabs [data-key]").length===3 && !document.querySelector("#subnav-1")'
         )
         window.evaluate_js(
             'let x=document.querySelector("input[data-field=lookback]"); x.value="12"; x.dispatchEvent(new Event("input")); true'
@@ -512,7 +512,7 @@ def _webview_smoke(
         window.evaluate_js(
             'let slider=document.querySelector("[data-curve-point=backtest]"); slider.value="0"; slider.dispatchEvent(new Event("input")); true'
         )
-        expect_js('document.querySelector("#curve-reading").textContent.includes("原始第 1 点")')
+        expect_js('document.querySelector("#curve-reading-backtest").textContent.includes("原始第 1 点")')
         if screenshot:
             _capture_native_webview(window, screenshot.with_name(screenshot.stem + "-workspace.png"))
         # Verify primary modules in the same actual rendered work area.
@@ -523,7 +523,7 @@ def _webview_smoke(
             ("swap", "swap"),
             ("paper", "paper-create"),
         ):
-            window.evaluate_js(f'showTool("{tool}"); true')
+            window.evaluate_js(f'showTool("{tool}"); selectAction("{action}"); true')
             expect_js(
                 f'selectedTool==="{tool}" && document.querySelector(".runbar button[data-action={action}]")!==null'
             )

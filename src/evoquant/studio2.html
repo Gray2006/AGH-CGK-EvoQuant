@@ -544,6 +544,14 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .intel .dim{color:#9eafc5;font-size:12px;line-height:1.75}
 @media(max-width:980px){.intel{grid-template-columns:1fr}}
 @media(min-width:1150px){.tool-form:has([data-field="paper_mode"]){grid-template-columns:repeat(4,minmax(0,1fr))}}
+.paired {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.paired article {min-width:0}
+.paired .tool-head {display:block}
+.paired .tool-head select {margin-top:10px;width:100%;max-width:100%}
+.paired .runbar {flex-wrap:wrap}
+.paired .tool-form {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.shared-inputs {margin-bottom:16px}
+@media(max-width:1080px){.paired {grid-template-columns:minmax(0,1fr)}}
 </style></head>
 <body>
 <aside>
@@ -551,9 +559,8 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
   <nav id="nav" aria-label="工作区"></nav>
   <div class="foot">
     <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
-    <button onclick="go(7)">⚙　系统设置</button>
-    <button onclick="go(7)">↻　检查更新</button>
-    <button onclick="go(8)">ⓘ　关于 EvoQuant</button>
+    <button onclick="go(7)">⚙　设置与关于</button>
+    <button onclick="currentAction.settings='update-check';go(7)">↻　检查更新</button>
     <small style="margin:0" id="version">EvoQuant</small><br>
     <span class="up">●　离线模拟</span><br>
     <small style="margin:0">Studio 2 · 量化研究</small>
@@ -571,7 +578,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 <script>
 "use strict";
 const initialState = /*STATE*/ null;
-const names = ["工作台","行情中心","模拟账户","策略实验室","CGK 进化","风险中心","审计记录","系统设置","关于 EvoQuant"];
+const names = ["工作台","行情中心","模拟账户","策略实验室","CGK 进化","风险中心","审计与评估","系统设置","关于 EvoQuant"];
 const icons = [
         "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         "M5 3v18M2 7h6v9H2zM13 2v17M10 5h6v7h-6zM21 7v15",
@@ -590,11 +597,18 @@ const childNav = {
   4:[["cgk","CGK 学习"],["batch","VPS 批量研究"]],
   6:[["history","历史与审计"],["vps","多维评估与 VPS"]],
 };
-let expandedNav=new Set();
-function allExpanded(){return Object.keys(childNav).every(i=>expandedNav.has(Number(i)))}
-function toggleAllNav(){
-  expandedNav=allExpanded()?new Set():new Set(Object.keys(childNav).map(Number));render();
-}
+// Tools keep their bridge IDs and independent drafts within a shared workspace.
+const workspaces={
+  1:[["行情与规则","data","live"]],
+  2:[["模拟账户","paper","history-paper"]],
+  3:[["策略与回测","strategy","simulation"],["组合与合约","portfolio","swap"],["独立验证","rolling","transfer"]],
+  4:[["学习与批量研究","cgk","batch"]],
+  6:[["审计与评估","history","vps"]],
+  7:[["系统设置与更新","settings"]]
+};
+function workspace(){return workspaces[page]?.find(([, ...keys])=>keys.includes(selectedTool))}
+let fullNav=false;
+function toggleAllNav(){fullNav=!fullNav;render()}
 let market = state.snapshots.PORTFOLIO ? "PORTFOLIO" : "CN_A", page=0, period=90, busy=false, history=[], ready=false;
 let selectedTool=null, catalog={}, runs=[], currentAction={}, drafts={}, fileNames={}, toolResults={}, updateStatus={}, sharedSource={}, autoQuote=false;
 const $ = id=>document.getElementById(id);
@@ -607,20 +621,16 @@ const S=()=>state.snapshots[market];
 let timer=null;
 function message(t){$("toast").textContent=t;$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,6000);}
 function go(i){
-  if(childNav[i]){
-    if(page===i && expandedNav.has(i)) expandedNav.delete(i);
-    else if(!allExpanded()) expandedNav=new Set([i]);
-  }else if(!allExpanded()) expandedNav=new Set();
   page=i;selectedTool=i===7?"settings":childNav[i]?.[0]?.[0]||null;render();if(i===6)refreshReports();
 }
 function switchScope(k){if(!scopes.find(x=>x[0]===k))return;market=k;render();}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';}
 function nav(){
-  return [[0,1,2],[3,4],[5,6]].map((g,j)=>"<small>"+["概览","研究","治理"][j]+"</small>"+
+  return [[0,1,2],[3,4],[6]].map((g,j)=>"<small>"+["概览","研究","治理"][j]+"</small>"+
    g.map(i=>{
-      const children=childNav[i]||[],opened=expandedNav.has(i);
-      let result='<button class="main-nav '+(page===i?"on":"")+'" '+(children.length?'aria-expanded="'+opened+'" aria-controls="subnav-'+i+'"':'')+' onclick="go('+i+')">'+svgIcon(i)+'<span>'+names[i]+'</span>'+
-        (children.length?'<span class="nav-meta">'+children.length+' '+(opened?"⌄":"›")+'</span>':'')+"</button>";
+      const children=childNav[i]||[],opened=fullNav;
+      let result='<button class="main-nav '+(page===i?"on":"")+'" onclick="go('+i+')">'+svgIcon(i)+'<span>'+names[i]+'</span>'+
+        "</button>";
       if(children.length && opened){
         result+='<div id="subnav-'+i+'" class="subnav">'+children.map(([key,label])=>
           '<button data-subtool="'+key+'" class="'+(selectedTool===key?'selected-tool':'')+'" onclick="showTool(this.dataset.subtool)">'+esc(label)+'</button>').join("")+'</div>';
@@ -719,7 +729,7 @@ function risk(s){
     let v=num(value),c=num(cap),p=v===null?0:c>0?Math.min(100,v/c*100):Math.min(100,v*100);
     return '<div class="risk"><div class="row">'+name+'<span>'+percent(value)+' <small>/ '+percent(cap)+'</small></span></div><div class="track"><div style="width:'+Math.max(0,p)+'%;background:'+(c!==null&&v>c?"#ff8494":["#efb568","#819eff","#44dfbe"][i])+'"></div></div></div>';
   }).join("");
-  return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>',"risk-panel",5);
+  return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>'+'<details><summary>风险相关研究</summary><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></details>',"risk-panel");
 }
 const toolNames=Object.fromEntries(Object.values(childNav).flat().map(x=>[x[0],x[1]]));toolNames.settings="系统设置与更新";
 function toolbar(s){
@@ -729,10 +739,17 @@ function toolbar(s){
 function showTool(key){
   if(!(key in toolNames))return;
   const group=Object.keys(childNav).find(i=>childNav[i].some(pair=>pair[0]===key));
-  page=Number(group);selectedTool=key;if(!allExpanded())expandedNav=new Set([page]);render();
+  if(key==="settings")return go(7);
+  if(!group)return;
+  page=Number(group);selectedTool=key;render();
+  if(matchMedia("(max-width:1080px)").matches)
+    document.getElementById("panel-"+key)?.scrollIntoView({block:"nearest"});
 }
 function groupTabs(){
-  return '<div class="tool-tabs">'+(childNav[page]||[]).map(([k,t])=>'<button class="'+(k===selectedTool?'on':'')+'" data-key="'+k+'" onclick="showTool(this.dataset.key)">'+esc(t)+'</button>').join("")+'</div>';
+  const groups=workspaces[page];
+  if(groups.length===1)return "";
+  return '<div class="tool-tabs">'+groups.map(([label,...keys])=>
+    '<button class="'+(keys.includes(selectedTool)?'on':'')+'" data-key="'+keys[0]+'" onclick="showTool(this.dataset.key)">'+esc(label)+'</button>').join("")+'</div>';
 }
 function opts(f){
   return f.kind==="run"?runs.filter(r=>!f.options.length||f.options.some(prefix=>r.startsWith(prefix))):f.options;
@@ -763,7 +780,7 @@ function toggleBrief(){
 }
 async function tickBrief(){
   if(!watch||busy||Date.now()<watch.next||document.visibilityState!=="visible")return;
-  if(selectedTool!=="vps"||currentAction.vps!=="vps-brief"||watch.params!==JSON.stringify(formDraft("vps-brief"))){watch=null;return}
+  if(page!==6||currentAction.vps!=="vps-brief"||watch.params!==JSON.stringify(formDraft("vps-brief"))){watch=null;return}
   const active=watch;
   active.next=Infinity;
   await runTool("vps-brief",true);
@@ -789,7 +806,13 @@ function inputHtml(id,f){
   return '<div class="tool-field"><label>'+esc(f.label)+(f.required?" *":"")+'</label>'+inner+'</div>';
 }
 const advancedKeys=new Set(["initial_cash","fee_fixed","fee_bps","slippage_bps","max_allocation","max_drawdown","max_volume_fraction","rebalance_every","max_asset_weight","training"]);
-function selectAction(id){if(catalog[id]){currentAction[selectedTool]=id;render();}}
+function selectAction(id){
+  const tool=catalog[id]?.tool;
+  if(!workspace()?.slice(1).includes(tool))return;
+  selectedTool=tool;
+  currentAction[tool]=id;
+  render();
+}
 function safeCell(x){return esc(x&&typeof x==="object"?JSON.stringify(x):x);}
 const curveSelections={};
 function curveDisplay(id,series){
@@ -799,17 +822,17 @@ function curveDisplay(id,series){
   return '<div class="verified-chart"><div class="row"><strong>模拟权益 · 已复验观察点</strong><select aria-label="权益情景" data-curve-series="'+esc(id)+'" onchange="chooseCurve(this.dataset.curveSeries,this.value)">'+
     series.map((x,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
     '<small>'+esc(c.unit)+' · '+p.length+'/'+c.total+' 个观察点（长序列保留分段极值） · 非实盘</small>'+
-    '<svg viewBox="0 0 1000 185" preserveAspectRatio="none" role="img" aria-label="已复验模拟权益曲线"><path d="M25 25V155H975" stroke="#435265" fill="none"/><polyline points="'+coords+'" stroke="#5addb7" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line id="curve-marker" x1="'+(25+q.x*.95)+'" x2="'+(25+q.x*.95)+'" y1="25" y2="155" stroke="#d3a75d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+
+    '<svg viewBox="0 0 1000 185" preserveAspectRatio="none" role="img" aria-label="已复验模拟权益曲线"><path d="M25 25V155H975" stroke="#435265" fill="none"/><polyline points="'+coords+'" stroke="#5addb7" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line id="curve-marker-'+id+'" x1="'+(25+q.x*.95)+'" x2="'+(25+q.x*.95)+'" y1="25" y2="155" stroke="#d3a75d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+
     '<input aria-label="查看观察点" data-curve-point="'+esc(id)+'" type="range" min="0" max="'+(p.length-1)+'" step="1" value="'+index+'" oninput="inspectCurve(this.dataset.curvePoint,this.value)">'+
-    '<div class="chart-reading" id="curve-reading">'+esc(q.at)+' · 权益 '+esc(q.equity)+' · 原始第 '+(q.index+1)+' 点</div><small>区间最小 '+esc(c.low)+' / 最大 '+esc(c.high)+'；横轴为观察顺序，连接线不代表区间成交。</small></div>';
+    '<div class="chart-reading" id="curve-reading-'+id+'">'+esc(q.at)+' · 权益 '+esc(q.equity)+' · 原始第 '+(q.index+1)+' 点</div><small>区间最小 '+esc(c.low)+' / 最大 '+esc(c.high)+'；横轴为观察顺序，连接线不代表区间成交。</small></div>';
 }
 function chooseCurve(id,value){curveSelections[id]={series:Number(value),point:-1};render();}
 function inspectCurve(id,value){
   const series=toolResults[id]?.result?.curves;if(!series?.length)return;
   const state=curveSelections[id]||{series:0,point:-1}, c=series[Math.min(state.series,series.length-1)], q=c.points[Number(value)];
   if(!q)return;curveSelections[id]={series:state.series,point:Number(value)};
-  $("curve-reading").textContent=q.at+" · 权益 "+q.equity+" · 原始第 "+(q.index+1)+" 点";
-  const x=25+q.x*.95,$m=$("curve-marker");$m.setAttribute("x1",x);$m.setAttribute("x2",x);
+  $("curve-reading-"+id).textContent=q.at+" · 权益 "+q.equity+" · 原始第 "+(q.index+1)+" 点";
+  const x=25+q.x*.95,$m=$("curve-marker-"+id);$m.setAttribute("x1",x);$m.setAttribute("x2",x);
 }
 function spotReview(r){
   const axes={base_profit:"基础收益非正",stress_profit:"压力收益非正",base_excess_equal_weight:"基础收益未跑赢等权",
@@ -916,14 +939,41 @@ function actualResult(id){
   h+='<details class="result-json" '+(rows.length?'':'open')+'><summary>实际结果与验证证据</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
   return h;
 }
+const commonTests=new Set(["backtest","strategy-one","strategy-grid","strategy-robust","strategy-family"]);
+function commonField(f){
+  return f.key!=="lookback" && catalog.backtest.fields.some(field=>field.key===f.key);
+}
+function submission(id){
+  const values={...formDraft(id)};
+  if(commonTests.has(id)){
+    for(const f of catalog[id].fields.filter(commonField))values[f.key]=formDraft("backtest")[f.key];
+  }
+  return values;
+}
 function toolPage(){
-  const actions=Object.entries(catalog).filter(([id,a])=>a.tool===selectedTool);
-  if(!actions.length)return '<section><h2>'+esc(toolNames[selectedTool]||"工作区")+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
-  let id=currentAction[selectedTool]||actions[0][0];if(!catalog[id])id=actions[0][0];currentAction[selectedTool]=id;
+  const [, ...keys]=workspace();
+  if(keys.length===1)return toolPanel(keys[0]);
+  let shared="";
+  if(keys.includes("simulation")&&catalog.backtest){
+    const fields=catalog.backtest.fields.filter(commonField);
+    const inputs=advanced=>fields.filter(f=>advancedKeys.has(f.key)===advanced).map(f=>inputHtml("backtest",f)).join("");
+    shared='<section class="shared-inputs"><h2>工坊与趋势回测 · 共用行情</h2><div class="tool-form">'+inputs(false)+
+      '</div><details class="advanced-form"><summary>共用模拟资金、费用与风险约束</summary><div class="tool-form">'+inputs(true)+'</div></details></section>';
+  }
+  return shared+'<div class="paired">'+keys.map(key=>'<article id="panel-'+key+'">'+toolPanel(key)+'</article>').join("")+'</div>';
+}
+function toolPanel(tool){
+  const title=toolNames[tool];
+  const actions=Object.entries(catalog).filter(([,a])=>a.tool===tool);
+  if(!actions.length)return '<section><h2>'+esc(title)+'</h2>'+empty("正在加载本地操作目录；静态视觉快照不提供执行。")+'</section>';
+  const id=currentAction[tool]||(tool==="strategy"&&catalog["strategy-one"]?"strategy-one":actions[0][0]);
+  if(catalog[id]?.tool!==tool)return empty("该操作暂不可用");
+  currentAction[tool]=id;
   const mode=id==="vps-brief"?formDraft(id).feed_mode:null;
-  const a=catalog[id], normal=a.fields.filter(f=>!advancedKeys.has(f.key)&&(!mode||
-    (f.key!=="target"||mode==="VPS 在线拉取")&&(f.key!=="brief"||mode==="本地快照"))), advanced=a.fields.filter(f=>advancedKeys.has(f.key));
-  let b='<section><div class="tool-head"><div><h2>'+esc(toolNames[selectedTool])+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="操作类型" onchange="selectAction(this.value)">';
+  const a=catalog[id], fields=a.fields.filter(f=>!commonTests.has(id)||!commonField(f));
+  const normal=fields.filter(f=>!advancedKeys.has(f.key)&&(!mode||
+    (f.key!=="target"||mode==="VPS 在线拉取")&&(f.key!=="brief"||mode==="本地快照"))), advanced=fields.filter(f=>advancedKeys.has(f.key));
+  let b='<section><div class="tool-head"><div><h2>'+esc(title)+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="'+esc(title)+'操作类型" onchange="selectAction(this.value)">';
   for(const [label,isAdvanced] of [["常用操作",false],["高级研究 / 导出",true]]){
     const entries=actions.filter(([,a])=>Boolean(a.advanced)===isAdvanced);
     if(entries.length)b+='<optgroup label="'+label+'">'+entries.map(([key,item])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+esc(item.title)+'</option>').join("")+'</optgroup>';
@@ -936,8 +986,8 @@ function toolPage(){
   if(id==="vps-brief"&&formDraft(id).feed_mode==="VPS 在线拉取"){
     b+='<section style="margin-top:12px" class="row"><div><h2>在线研究任务</h2><small>仅在本页可见时运行 · 每轮 60 秒间隔 · 锁定格式 CN_A/600000.SH</small></div><button class="primary" onclick="toggleBrief()" '+(!watch&&(!ready||busy)?'disabled':'')+'>'+(watch?'停止后续任务 · 剩余 '+watch.left+' 轮':'启动 6 轮任务')+'</button></section>';
   }
-  if(selectedTool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
-  return b+'<section class="tool-result"><h2 style="margin-bottom:14px">执行结果</h2>'+actualResult(id)+'</section>';
+  if(tool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
+  return b+(toolResults[id]?'<section class="tool-result"><h2 style="margin-bottom:14px">上次执行结果 · '+esc(a.title)+'</h2>'+actualResult(id)+'</section>':"");
 }
 async function pickFile(id,key){
   if(!ready||busy)return;
@@ -955,14 +1005,14 @@ function setQuoteAuto(enabled){
   autoQuote=enabled;render();
 }
 function quoteTick(){
-  if(!autoQuote||busy||selectedTool!=="live"||currentAction.live!=="quote-poll"||document.visibilityState!=="visible")return;
+  if(!autoQuote||busy||page!==1||currentAction.live!=="quote-poll"||document.visibilityState!=="visible")return;
   const d=formDraft("quote-poll");
   if(!/^[A-Z0-9]{1,16}-[A-Z0-9]{1,16}$/.test(d.instrument||""))return;
   runTool("quote-poll",true);
 }
 async function runTool(id,automated=false){
   if(!ready||busy||!catalog[id]||(!automated&&id==="vps-brief"&&watch))return;
-  const submitted={...formDraft(id)};
+  const submitted=submission(id);
   if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
   busy=true;render();
   try{const r=await window.pywebview.api.run_action(id,submitted);toolResults[id]=r;delete curveSelections[id];
@@ -973,23 +1023,21 @@ async function runTool(id,automated=false){
   finally{busy=false;await loadCatalog();await refresh(true);}
 }
 function render(){
-  if(watch&&(selectedTool!=="vps"||currentAction.vps!=="vps-brief"))watch=null;
+  if(watch&&(page!==6||currentAction.vps!=="vps-brief"))watch=null;
   const s=S();
-  $("nav").innerHTML=nav();$("title").textContent=selectedTool?toolNames[selectedTool]:names[page];$("version").textContent="EvoQuant v"+state.version;
-  document.body.classList.toggle("nav-all",allExpanded());
-  $("nav-toggle").textContent=allExpanded()?"⌄　收起全部功能":"▸　展开全部功能";
-  $("nav-toggle").setAttribute("aria-expanded",String(allExpanded()));
-  const isBrief=selectedTool==="vps"&&(!currentAction.vps||currentAction.vps==="vps-brief");
-  const isManaged=selectedTool==="portfolio"&&currentAction.portfolio==="managed";
+  $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
+  document.body.classList.toggle("nav-all",fullNav);
+  $("nav-toggle").textContent=fullNav?"⌄　收起全部功能":"▸　展开全部功能";
+  $("nav-toggle").setAttribute("aria-expanded",String(fullNav));
+  const isBrief=page===6&&(!currentAction.vps||currentAction.vps==="vps-brief");
+  const isManaged=workspace()?.includes("portfolio")&&currentAction.portfolio==="managed";
   $("asof").textContent=isManaged?(toolResults.managed?.result?.data?.last?.date||"待对账"):isBrief?(toolResults["vps-brief"]?.result?.data?.as_of?.slice(0,10)||"待评估"):(s?.date||"尚无报告");
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
   $("markets").hidden=isBrief||isManaged;
   $("markets").style.display=isBrief||isManaged?"none":"";
   let body="";
   if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
-  else if(page===5)body='<div class="grid">'+risk(s)+holdings(s)+'</div><section><h2>风险相关研究</h2><p class="note">同一窗口内按需选择对应研究功能。</p><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></section>';
-  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><h2>原版回滚</h2><p class="note">除显式拉取 VPS 快照、公开行情与版本检查外，所有研究为本地计算。原版保留，不自动安装或更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
-  else if(page===8)body='<section><h2>'+esc(names[page])+' · 工作台</h2><p class="note">仅在拉取 VPS 快照、公开行情或查询版本时联网；不访问实盘或账户、不调用在线模型。结果来自独立本地计算。原 docs/studio.html、原 GUI 和 v0.8.0 保留。若确需使用尚未迁移的原版低频功能或联网设置，可明确选择回滚入口。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</section>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><details><summary>关于 EvoQuant · v'+esc(state.version)+' 与原版回滚</summary><p class="note">仅在拉取 VPS 快照、公开行情或查询版本时联网。研究在本地计算，不访问实盘账户，不自动安装更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</details></section>';
   else if(selectedTool)body=groupTabs()+toolPage();
   $("view").innerHTML=body;
 }

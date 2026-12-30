@@ -36,7 +36,7 @@ with sync_playwright() as p:
         page.goto(render_file.resolve().as_uri())
         page.locator(".cards section").first.wait_for()
         assert page.locator(".cards section").count() == 4
-        assert page.locator("nav .main-nav").count() == 7
+        assert page.locator("nav .main-nav").count() == 6
         assert page.locator("svg.plot").count() == 1
         assert page.get_by_text("DEMO-A", exact=False).count() >= 1
         assert page.locator(".value").first.inner_text().replace(",", "") == f"{float(report['equity']):.2f}"
@@ -52,7 +52,7 @@ with sync_playwright() as p:
                 "height": height,
                 "geometry": geometry,
                 "cards": 4,
-                "nav": 7,
+                "nav": 6,
                 "holdings": len(report["rows"]),
                 "source": report["source"],
                 "equity": report["equity"],
@@ -71,6 +71,45 @@ with sync_playwright() as p:
             )
             assert visible, "one or more full child controls are clipped on large desktop"
             page.screenshot(path=str(args.out / "studio2-expanded-sidebar.png"), full_page=False)
+        page.locator("#nav-toggle").click()
+        actions = bridge.tool_catalog()["actions"]
+        page.evaluate("(items)=>{catalog=items;render()}", actions)
+        page.locator("nav .main-nav").nth(3).click()
+        assert page.locator(".tool-tabs [data-key]").count() == 3
+        page.locator("input[data-field=lookback]").fill("12")
+        assert page.locator("[data-field=csv]").count() == 1
+        assert page.locator("[data-field=expression]").is_visible()
+        assert page.locator(".runbar [data-action=backtest]").is_visible()
+        page.evaluate('writeDraft("backtest","initial_cash","34567")')
+        assert page.evaluate('submission("strategy-one").initial_cash') == "34567"
+        chooser = page.get_by_label("策略工坊操作类型")
+        chooser.select_option("strategy-family")
+        chooser.select_option("strategy-one")
+        assert page.locator("input[data-field=lookback]").input_value() == "12"
+        for action in ("backtest", "strategy-one"):
+            result = bridge.run_action(action, page.evaluate("id=>submission(id)", action))
+            assert result["ok"], result.get("error")
+            page.evaluate("([id,r])=>{toolResults[id]=r;render()}", [action, result])
+        assert page.locator(".paired .tool-result").count() == 2
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        other = page.locator("#curve-reading-strategy-one").inner_text()
+        page.evaluate('inspectCurve("backtest",0)')
+        assert "原始第 1 点" in page.locator("#curve-reading-backtest").inner_text()
+        assert page.locator("#curve-reading-strategy-one").inner_text() == other
+        page.screenshot(path=str(args.out / f"studio2-lab-{width}.png"), full_page=True)
+        reachable = page.evaluate("""() => {
+          const ids = new Set();
+          for(const [i,groups] of Object.entries(workspaces)){
+            go(Number(i));
+            for(const [,key] of groups){
+              if(key!=="settings")showTool(key);
+              if(document.documentElement.scrollWidth>innerWidth+1)throw Error("overflow "+key);
+              for(const option of document.querySelectorAll('.tool-head option'))ids.add(option.value);
+            }
+          }
+          return [...ids];
+        }""")
+        assert set(reachable) == set(actions)
         page.close()
     browser.close()
 assert not errors, errors
