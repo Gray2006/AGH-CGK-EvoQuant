@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_persistent(
         actions.add_parser("persistent-portfolio", help="shared-cash T+1 research account with calibrated gating")
     )
+    from .intraday_snapshot import configure_parser as configure_intraday
+
+    configure_intraday(
+        actions.add_parser("intraday-snapshot", help="validate intraday breadth without creating finalized daily bars")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -459,6 +464,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "persistent-portfolio":
             from .persistent_portfolio import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "intraday-snapshot":
+            from .intraday_snapshot import run_cli
 
             run_cli(args)
             return 0
