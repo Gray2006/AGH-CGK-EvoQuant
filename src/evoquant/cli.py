@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     configure_ranked_cohort(
         actions.add_parser("ranked-cohort-replay", help="fixed T+1 opening-price proxy on causal rankings")
     )
+    from .ashare_selection import configure_parser as configure_ashare
+
+    configure_ashare(actions.add_parser("ashare-selection", help="sector concentration-aware and cost-gated mainboard selection"))
     from .net_return_policy import configure_parser as configure_net_return
 
     configure_net_return(
@@ -482,6 +485,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "ranked-cohort-replay":
             from .ranked_cohort_replay import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "ashare-selection":
+            from .ashare_selection import run_cli
 
             run_cli(args)
             return 0

@@ -165,6 +165,19 @@ add(
     ),
 )
 add(
+    "ashare-selection",
+    "A股主板分散选股与成本筛选",
+    "strategy",
+    "独立四种目标；原始排名、板块限额、风控排名及市场广度组合对照；历史校准和留出门槛，不承诺成交或概率。",
+    (
+        file("scan_manifest", "扫描清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -1026,6 +1039,23 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action == "ashare-selection":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .ashare_selection import evaluate
+            from .report import encoded
+            from .strategy_research import write_report
+
+            cfg = json.loads(ms._read(a["scan_manifest"],65536),object_pairs_hook=ra._unique)
+            report = evaluate(cfg,ms._read(a["scan_roster"],160<<20),ms._read(a["scan_bars"],160<<20))
+            expected = a["scan_report"]
+            if expected and ms._read(expected,100<<20) != encoded(report):
+                raise ValueError("A股选股报告不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target,report)
+            # No entire historical detailed cohort arrays sent to the WebView.
+            summary = {k:v for k,v in report.items() if k != "records"}
+            return {"path":target,"verified":False,"report":summary}
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded
@@ -1644,6 +1674,24 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.ashare-selection/1":
+            labels = {"limit_touch":"盘中触板","limit_close":"收盘封板","intraday_ge5":"盘中+5%","close_ge5":"收盘+5%"}
+            policies = {"baseline":"原排名","diversified":"板块分散","balanced":"风险均衡","regime":"广度联动"}
+            for t,group in data["latest_shadow_rankings"].items():
+                for p,rank in group.items():
+                    for i,c in enumerate(rank["selected"],1):
+                        table.append({"目标":labels[t],"策略":policies[p],"排名":i,"代码":c["symbol"],"板块":c["sector"],
+                                      "研究分数（非概率）":c["score"],"板块上涨占比":percent(c["sector_breadth"]),
+                                      "量比":c["volume_ratio"],"风险扣分":c["risk_penalty"],"入选校准策略":data["chosen"][t]==p,
+                                      "独立留出门禁":data["research_gates"][t]})
+            for stage,targets in data["summary"].items():
+                for t,group in targets.items():
+                    for p,r in group.items():
+                        for cost,m in r["costs"].items():
+                            table.append({"阶段":stage,"目标":labels[t],"策略":policies[p],"成本倍数":cost,
+                                          "计划数":r["planned"],"事件命中下界":percent(r["hit_lower"]),
+                                          "已平仓胜率":percent(m["win_rate"]),"净收益":percent(m["mean_all_cohort_net_return"]),
+                                          "空仓数":m["intentional_cash"],"未结算":m["unresolved_slots"]})
         if data.get("schema") == "evoquant.market-scan-report/1":
             labels = {
                 "limit_touch": "盘中触板",
