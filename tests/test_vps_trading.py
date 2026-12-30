@@ -1,0 +1,216 @@
+import threading
+import time
+from decimal import Decimal as D
+
+import pytest
+
+from evoquant.okx_execution import Strategy, signal
+from evoquant.vps_trading import Connections, Controller, server
+
+
+class Exchange:
+    mode = "demo"
+    price = "100"
+    confirmed = True
+    lost = False
+
+    def __init__(self):
+        self.orders = []
+        self.qty = "0"
+        self.now = int(time.time() * 1000)
+        self.bar = self.now // 3600000 * 3600000 - 3600000
+
+    def call(self, path, params=None, *, body=None):
+        inst = (params or body or {}).get("instId")
+        if path == "account/config":
+            return [{"uid": "123456", "posMode": "net_mode", "perm": "read_only,trade"}]
+        if path == "trade/orders-pending":
+            return []
+        if path == "account/balance":
+            return [{"details": [{"ccy": "USDT", "availBal": "200"}, {"ccy": "BTC", "cashBal": self.qty}]}]
+        if path == "account/positions":
+            if self.orders and self.orders[-1]["instId"].endswith("SWAP"):
+                return [
+                    {"instId": "BTC-USDT-SWAP", "pos": self.qty, "lever": "3", "posSide": "net", "mgnMode": "isolated"}
+                ]
+            return []
+        if path == "public/instruments":
+            return [
+                {
+                    "instId": inst,
+                    "state": "live",
+                    "minSz": "0.001",
+                    "lotSz": "0.001",
+                    "ctVal": "0.01",
+                    "ctValCcy": "BTC",
+                    "ctType": "linear",
+                    "settleCcy": "USDT",
+                }
+            ]
+        if path == "market/candles":
+            return [[self.bar - i * 3600000, 0, 0, 0, str(1000 - i), 0, 0, 0, "1"] for i in range(21)]
+        if path == "market/ticker":
+            return [{"ts": self.now, "instId": inst, "askPx": self.price, "bidPx": self.price}]
+        if path == "account/set-leverage":
+            self.lever = body["lever"]
+            return [{}]
+        if path == "account/leverage-info":
+            return [{"instId": inst, "mgnMode": "isolated", "lever": self.lever if self.confirmed else "9"}]
+        if path == "trade/order" and body:
+            self.orders.append(body)
+            self.qty = body["sz"] if body["side"] == "buy" else "0"
+            if self.lost:
+                raise TimeoutError
+            return [{"clOrdId": body["clOrdId"], "sCode": "0"}]
+        if path == "trade/order":
+            order = self.orders[-1]
+            return [
+                {
+                    **order,
+                    "accFillSz": order["sz"],
+                    "state": "filled",
+                    "avgPx": order["px"],
+                    "feeCcy": "USDT",
+                    "fee": "0.01",
+                }
+            ]
+        raise AssertionError(path)
+
+
+@pytest.mark.parametrize("instrument", ["BTC-USDT", "BTC-USDT-SWAP"])
+def test_execution_recovery_and_exit(tmp_path, instrument):
+    api = Exchange()
+    path = tmp_path / "test.sqlite"
+    strategy = Strategy(api, path, instrument, "20", "20", 3)
+    api.lost = True
+    with pytest.raises(TimeoutError):
+        strategy.cycle()
+    strategy.db.close()
+    strategy = Strategy(api, path, instrument, "20", "20", 3)
+    api.lost = False
+    strategy.cycle()
+    assert len(api.orders) == 1
+    assert strategy.state["used"] == "20"
+    api.price = "97"
+    strategy.cycle()
+    assert len(api.orders) == 2 and api.orders[1]["side"] == "sell"
+    assert strategy.state["locked"]
+    if instrument.endswith("SWAP"):
+        assert api.lever == "3" and api.orders[1]["reduceOnly"] is True
+        assert D(api.orders[0]["sz"]) == 20
+    else:
+        assert api.orders[0]["tdMode"] == "cash" and D(api.orders[0]["sz"]) == D(".2")
+    with pytest.raises(ValueError):
+        strategy.cycle()
+    assert len(api.orders) == 2
+    strategy.db.close()
+
+
+def test_refuse_unverified_leverage_and_stale_quotes(tmp_path):
+    api = Exchange()
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "20", "20", 3)
+    api.confirmed = False
+    with pytest.raises(ValueError, match="杠杆"):
+        s.cycle()
+    api.confirmed = True
+    api.now -= 7000
+    with pytest.raises(ValueError, match="报价"):
+        s.cycle()
+    assert not api.orders
+    s.db.close()
+
+
+def test_leverage_thresholds():
+    api = Exchange()
+    for change, expected in [(".003", 3), (".006", 2), (".015", 1), (".03", 1)]:
+        bars = api.call("market/candles")
+        for i, b in enumerate(bars):
+            b[4] = str(D(100) * (1 + D(change)) ** (20 - i))
+        _, long, level = signal(bars, api.now, 3)
+        assert level == expected and long == (change != ".03")
+        assert signal(bars, api.now, 1)[2] == 1
+
+
+@pytest.mark.parametrize("mode", ["live", "demo"])
+def test_control_loopback(tmp_path, mode):
+    api = Exchange()
+    api.mode = mode
+    s = Strategy(api, tmp_path / "db", "BTC-USDT", "20", "20")
+    token = "X" * 40
+    ctl = Controller(s, True)
+    with server(ctl, token, 0) as http:
+        t = threading.Thread(target=http.serve_forever, daemon=True)
+        t.start()
+        origin = f"http://127.0.0.1:{http.server_port}"
+        client = Connections()
+        try:
+            assert not client.request(mode, "connect", origin, "Y" * 40)["ok"]
+            assert not client.request("live" if mode == "demo" else "demo", "connect", origin, token)["ok"]
+            if mode == "live":
+                assert not client.request(mode, "quick", origin, token)["ok"]
+                assert client.request(mode, "connect", origin, token)["ok"]
+                assert not client.request(mode, "start")["ok"]
+                assert not api.orders
+                result = client.request(mode, "start", confirm="启用实盘自动交易")
+            else:
+                result = client.request(mode, "quick", origin, token)
+            assert result["data"]["running"] and token not in str(result)
+            assert client.request(mode, "status")["ok"] and len(api.orders) == 1
+            assert not client.request(mode, "pause")["data"]["running"]
+            assert not client.request(mode, "status")["data"]["pending"]
+        finally:
+            http.shutdown()
+            t.join()
+            s.db.close()
+
+
+def test_read_only_server_and_wrong_challenge(tmp_path):
+    api = Exchange()
+    s = Strategy(api, tmp_path / "demo", "ETH-USDT", "15", "30")
+    controller = Controller(s, False)
+    challenge = controller.handle("status", "")["challenge"]
+    with pytest.raises(ValueError):
+        controller.handle("start", challenge)
+    controller.enabled = True
+    controller.handle("pause", "")
+    with pytest.raises(ValueError):
+        controller.handle("start", challenge)
+    assert not api.orders
+    s.db.close()
+
+
+def test_transport_modes_and_private_headers(monkeypatch):
+    from evoquant import okx_execution
+
+    requests = []
+
+    class Mock:
+        status = 200
+
+        def __init__(self, host, timeout):
+            assert host == "www.okx.com"
+
+        def request(self, method, path, body, headers):
+            requests.append((method, path, body, headers))
+
+        def getresponse(self):
+            return self
+
+        def read(self, size):
+            return b'{"code":"0","data":[]}'
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(okx_execution, "HTTPSConnection", Mock)
+    for mode in ("demo", "live"):
+        for key in ("KEY", "SECRET", "PASSPHRASE"):
+            monkeypatch.setenv(f"EVO_OKX_{mode.upper()}_{key}", mode + "test")
+        api = okx_execution.OKX(mode)
+        api.call("market/ticker", {"instId": "BTC-USDT"})
+        assert "OK-ACCESS-KEY" not in requests[-1][3]
+        api.call("account/balance")
+        headers = requests[-1][3]
+        assert headers["OK-ACCESS-KEY"] == mode + "test"
+        assert headers["x-simulated-trading"] == ("1" if mode == "demo" else "0")
+        assert headers["OK-ACCESS-SIGN"]

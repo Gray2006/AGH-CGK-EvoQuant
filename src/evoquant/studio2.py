@@ -203,7 +203,13 @@ class Studio2:
         self._run_lock = threading.Lock()
         self._native_process = None
         self._window = None
+        from .vps_trading import Connections
+
         self._tools = LocalTools(self._workspace)
+        self._connections = Connections()
+
+    def trading(self, mode, action, origin="", token="", confirm=""):
+        return self._connections.request(mode, action, origin, token, confirm)
 
     def state(self) -> dict:
         with self._state_lock:

@@ -74,6 +74,33 @@ with sync_playwright() as p:
         page.locator("#nav-toggle").click()
         actions = bridge.tool_catalog()["actions"]
         page.evaluate("(items)=>{catalog=items;render()}", actions)
+        # Exercise the trading view using a local stub, never an exchange session.
+        page.evaluate("""() => {
+          window.calls=[];
+          window.pywebview={api:{trading:async(mode,action)=>{
+            window.calls.push([mode,action]);
+            return {ok:true,data:{running:action==="start"||action==="quick",enabled:true,can_trade:true,
+              uid_tail:"0123",instrument:"BTC-USDT-SWAP",available:"100",amount:"10",budget:"50",
+              max_leverage:3,checked:1700000000,qty:"0",used:"0"}};
+          }}};
+          ready=true;go(2)
+        }""")
+        assert page.locator("[data-control=quick]").is_visible()
+        page.locator("#trade-token").fill("demo-token")
+        page.locator("[data-control=quick]").click()
+        page.locator("[data-mode=live]").click()
+        assert page.locator("#trade-token").input_value() == ""
+        assert page.locator("[data-control=quick],#panel-paper").count() == 0
+        page.locator("[data-control=connect]").click()
+        page.locator("[data-control=start]").click()
+        assert page.evaluate("window.calls") == [["demo", "quick"], ["live", "connect"]]
+        page.locator("#live-confirm").fill("启用实盘自动交易")
+        page.locator("[data-control=start]").click()
+        assert page.evaluate("window.calls.at(-1)") == ["live", "start"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        page.locator("[data-control=pause]").click()
+        assert page.evaluate("window.calls.at(-1)") == ["live", "pause"]
+        page.evaluate("ready=false;delete window.pywebview;tradeSwitch('demo')")
         page.locator("nav .main-nav").nth(3).click()
         assert page.locator(".tool-tabs [data-key]").count() == 3
         page.locator("input[data-field=lookback]").fill("12")

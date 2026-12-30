@@ -19,7 +19,7 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 **EvoQuant 是跨市场量化研究与策略演化框架。** 把数据、回测、风险约束、样本外验证和长期策略实验连接起来。核心独立运行，[CGK](https://github.com/Gray2006/AGH-CGK) 是可选的经验学习模块，不需要大模型、智能体或 API 密钥才能进行基础离线研究。
 
-> **离线研究与模拟，不是投资建议或实盘交易系统。** 所有成交均为模拟，不保证真实市场收益，不接入交易账户或下单。
+> **默认离线研究与模拟。** [OKX VPS 快连](docs/OKX_TRADING.md) 为独立实验功能，启用实盘自动交易后会使用真实资金下单。尚未完成交易所联机验收。
 
 **[下载 Windows x64 图形化软件](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/EvoQuant-0.9.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.9.0/agh_cgk_evoquant-0.9.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
 
@@ -212,7 +212,7 @@ flowchart LR
 ```
 
 风险与成交逻辑由确定性代码控制，CGK 无券商凭据和交易权限。
-当前仅本地研究与模拟，未提供任何下单接口。
+本节的研究命令仅供离线模拟。交易入口见 [VPS 快连](docs/OKX_TRADING.md)。
 
 ## 文档与测试
 

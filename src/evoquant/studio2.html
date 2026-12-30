@@ -556,6 +556,10 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 .workflow-step .runbar {margin-top:10px;flex-wrap:wrap}
 .workflow-step .tool-form:empty {display:none}
 .workflow-step .tool-result {margin-top:12px;padding:12px}
+body.real-trading #modeBadge {background:#3a1c29;border:1px solid #863b4e}
+body.real-trading [data-control=start] {background:#ac324e;color:white}
+body.real-trading [data-mode=live] {background:#3a1c29;color:#ff97ab}
+#trade-token,#trade-origin,#live-confirm {min-width:0;width:100%}
 </style></head>
 <body>
 <aside>
@@ -566,13 +570,13 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
     <button onclick="go(7)">⚙　设置与关于</button>
     <button onclick="go(7);document.querySelector('[data-action=update-check]')?.focus()">↻　检查更新</button>
     <small style="margin:0" id="version">EvoQuant</small><br>
-    <span class="up">●　离线模拟</span><br>
+    <span id="modeStatus" class="up">●　本地研究</span><br>
     <small style="margin:0">Studio 2 · 量化研究</small>
   </div>
 </aside>
 <main>
 <header>
-  <div class="row"><h1 id="title">工作台</h1><span class="badge">模拟账户</span></div>
+  <div class="row"><h1 id="title">工作台</h1><span id="modeBadge" class="badge">模拟账户</span></div>
   <div class="row"><div class="tabs" id="markets" aria-label="报告市场"></div><time id="asof"></time>
     <button class="primary" onclick="go(3)">＋ 新建研究</button>
   </div>
@@ -582,7 +586,7 @@ body.nav-all nav .subnav button {padding:2px 4px;margin:0;font-size:12px;line-he
 <script>
 "use strict";
 const initialState = /*STATE*/ null;
-const names = ["工作台","行情中心","模拟账户","策略实验室","CGK 进化","风险中心","审计与评估","系统设置","关于 EvoQuant"];
+const names = ["工作台","行情中心","交易","策略实验室","CGK 进化","风险中心","审计与评估","系统设置","关于 EvoQuant"];
 const icons = [
         "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         "M5 3v18M2 7h6v9H2zM13 2v17M10 5h6v7h-6zM21 7v15",
@@ -745,6 +749,7 @@ function showTool(key){
   const group=Object.keys(childNav).find(i=>childNav[i].some(pair=>pair[0]===key));
   if(key==="settings")return go(7);
   if(!group)return;
+  if(Number(group)===2)tradeMode="demo";
   page=Number(group);selectedTool=key;render();
   if(matchMedia("(max-width:1080px)").matches)
     document.getElementById("panel-"+key)?.scrollIntoView({block:"nearest"});
@@ -1085,22 +1090,77 @@ async function runTool(id,automated=false){
   }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
   finally{busy=false;await loadCatalog();await refresh(true);}
 }
+let tradeMode="demo",tradeBusy=false;
+const tradeSessions={demo:{},live:{}};
+function tradeSwitch(mode){
+  if(tradeBusy)return;
+  tradeMode=mode;
+  render();
+}
+function tradePanel(){
+  const live=tradeMode==="live",s=tradeSessions[tradeMode],d=s.data;
+  const btn=(action,title,primary=false)=>'<button class="'+(primary?"primary":"")+'" data-control="'+action+'" onclick="tradeRequest(this.dataset.control)" '+(!ready||tradeBusy?'disabled':'')+'>'+title+'</button>';
+  const switcher=["demo","live"].map(m=>'<button class="'+(tradeMode===m?'on':'')+'" data-mode="'+m+'" onclick="tradeSwitch(this.dataset.mode)">'+(m==="live"?"实盘":"模拟盘")+(tradeSessions[m].data?.running?' · 运行中':'')+'</button>').join("");
+  let body='<div class="tool-tabs">'+switcher+'</div><section class="shared-inputs"><div class="row"><h2>OKX · '+(live?'实盘交易':'模拟交易')+'</h2><strong class="'+(live?'down':'up')+'">'+(s.error?'状态未确认':!d?'未连接':d.problem?'异常暂停':d.running?'托管运行中':'已暂停')+'</strong></div>';
+  body+='<p class="note">'+(live?'真实资金 · 开启后会自动下单，仅使用独立账户。':'连接模拟盘后在 VPS 上运行策略，下方为独立本地模拟。')+'暂停停止策略和止损检查，不撤单、不平仓。退出桌面后 VPS 可继续运行。</p>';
+  if(!d){
+    body+='<div class="tool-form"><label>VPS 服务地址<input id="trade-origin" type="url" autocomplete="off" placeholder="https://trade.example.com" value="'+esc(s.origin||"")+'"></label><label>VPS 控制令牌（非交易所密钥）<input type="password" id="trade-token" autocomplete="off"></label></div><div class="runbar">'+btn("connect","连接并查询",live)+(live?"":btn("quick","一键连接并托管",true))+'</div>';
+  }else{
+    const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 USDT",d.available],["当前数量",d.qty],["单笔上限 USDT",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+d.max_leverage+"×"],["待核对订单",d.pending?"有":"无"]];
+    body+='<p>'+esc(s.origin)+' · 账户快照 '+esc(new Date(d.checked*1000).toLocaleString())+'</p><div class="tool-form">'+rows.map(([k,v])=>'<div><small>'+k+'</small><div>'+esc(v)+'</div></div>').join("")+'</div>';
+    body+='<p class="note">小时线 5 / 20 均线 · 只开多 / 平多 · 2% 软件止损 · '+(d.locked?'止损锁定':!d.enabled||!d.can_trade?'仅查询':d.signal==='long'?'看多 · 目标 '+esc(d.target_leverage)+'×':d.signal==='cash'?'空仓信号':'等待评估')+'</p>';
+    if(d.last_order)body+='<p class="note">最近订单 '+esc(d.last_order.ordId)+' · '+esc(d.last_order.side)+' · '+esc(d.last_order.state)+' · 成交 '+esc(d.last_order.accFillSz)+'</p>';
+    if(live&&!d.running&&!s.error&&d.enabled&&d.can_trade&&!d.locked)
+      body+='<label class="down">核对账户、交易对、限额及杠杆后，输入「启用实盘自动交易」<input autocomplete="off" id="live-confirm"></label>';
+    body+='<div class="runbar">'+btn("status","刷新账户")+(!d.running&&!s.error&&d.enabled&&d.can_trade&&!d.locked?btn("start",live?"启用实盘自动交易":"开始托管",!live):"")+btn("pause","暂停托管")+(!d.running&&!s.error?btn("forget","断开连接"):"")+'</div>';
+  }
+  return body+(s.error?'<p class="down">'+esc(s.error)+'</p>':'')+(tradeBusy?'<p>正在等待 VPS 确认…</p>':'')+'</section>';
+}
+async function tradeRequest(action){
+  if(!ready||tradeBusy)return;
+  const mode=tradeMode,s=tradeSessions[mode];
+  const origin=$("trade-origin")?.value.trim()||s.origin||"";
+  let confirmation="";
+  if(mode==="live"&&action==="start"){
+    confirmation=$("live-confirm")?.value||"";
+    if(confirmation!=="启用实盘自动交易"){message("请先输入完整的实盘确认文字");return}
+  }
+  const token=$("trade-token")?.value||"";
+  if($("trade-token"))$("trade-token").value="";
+  tradeBusy=true;s.origin=origin;
+  render();
+  try{
+    const reply=await window.pywebview.api.trading(mode,action,origin,token,confirmation);
+    if(!reply.ok)throw Error();
+    tradeSessions[mode]={origin,data:reply.data};
+  }catch(e){s.error="状态未知，请核对服务、证书、模式、账户和令牌。操作可能已生效，请重新查询。"}
+  finally{tradeBusy=false;render()}
+}
 function render(){
+  const trading=page===2,live=trading&&tradeMode==="live";
+  $("modeBadge").textContent=live?"实盘 · 真实资金":trading?"模拟盘":"模拟研究";
+  $("modeBadge").style.color=live?"#ff8494":"";
+  $("modeStatus").textContent=tradeSessions.live.data?.running?"●　实盘托管已启动":tradeSessions.live.error?"实盘状态待确认":"●　"+(live?"实盘交易":"模拟研究");
+  $("modeStatus").className=live||tradeSessions.live.data?.running||tradeSessions.live.error?"down":"up";
+
   if(watch&&(page!==6||currentAction.vps!=="vps-brief"))watch=null;
   const s=S();
   $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
   document.body.classList.toggle("nav-all",fullNav);
+  document.body.classList.toggle("real-trading",live);
   $("nav-toggle").textContent=fullNav?"⌄　收起全部功能":"▸　展开全部功能";
   $("nav-toggle").setAttribute("aria-expanded",String(fullNav));
   const isBrief=page===6&&(!currentAction.vps||currentAction.vps==="vps-brief");
   const isManaged=workspace()?.includes("portfolio")&&currentAction.portfolio==="managed";
   $("asof").textContent=isManaged?(toolResults.managed?.result?.data?.last?.date||"待对账"):isBrief?(toolResults["vps-brief"]?.result?.data?.as_of?.slice(0,10)||"待评估"):(s?.date||"尚无报告");
   $("markets").innerHTML=scopes.map(([k,n])=>'<button class="'+(market===k?"on":"")+'" data-scope="'+k+'" onclick="switchScope(this.dataset.scope)">'+n+'</button>').join("");
-  $("markets").hidden=isBrief||isManaged;
-  $("markets").style.display=isBrief||isManaged?"none":"";
+  $("asof").hidden=trading;
+  $("markets").hidden=trading||isBrief||isManaged;
+  $("markets").style.display=trading||isBrief||isManaged?"none":"";
   let body="";
   if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
-  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><details><summary>关于 EvoQuant · v'+esc(state.version)+' 与原版回滚</summary><p class="note">仅在拉取 VPS 快照、公开行情或查询版本时联网。研究在本地计算，不访问实盘账户，不自动安装更新。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</details></section>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><details><summary>关于 EvoQuant · v'+esc(state.version)+' 与原版回滚</summary><p class="note">研究在本地计算。VPS 托管可访问 OKX 账户，实盘启动后可自动下单。更新不会自动安装。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</details></section>';
+  else if(trading)body=tradePanel()+(live?"":toolPage());
   else if(selectedTool)body=groupTabs()+toolPage();
   $("view").innerHTML=body;
 }

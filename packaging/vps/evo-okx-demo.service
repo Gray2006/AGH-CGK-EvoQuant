@@ -1,0 +1,23 @@
+[Unit]
+Description=EvoQuant OKX demo account
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=evo-okx-demo
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/evo-okx-demo
+EnvironmentFile=/etc/evoquant/demo.env
+ExecStart=/opt/evoquant/.venv/bin/python -m evoquant.vps_trading --mode demo --instrument BTC-USDT --amount 20 --budget 100 --db account.sqlite --port 8766 --enable-orders
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
