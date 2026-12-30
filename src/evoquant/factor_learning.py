@@ -9,6 +9,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from .cgk_compat import require_supported
 from .factor_family import FAMILY_SCHEMA
 from .strategy_research import verify_expression
 
@@ -28,8 +29,7 @@ def learn_family_training(snapshot, report, db_path: Path, *, market=None, budge
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError as exc:
         raise ValueError("optional CGK runtime not installed; install .[cgk] for family learning") from exc
-    if cgk_version != "1.2.0":
-        raise ValueError("family learning requires tested CGK 1.2.0")
+    require_supported(cgk_version)
     if db_path.is_symlink() or (db_path.exists() and not db_path.is_file()):
         raise ValueError("family learning journal must be a regular local SQLite file")
     if budget == 0 and not db_path.is_file():

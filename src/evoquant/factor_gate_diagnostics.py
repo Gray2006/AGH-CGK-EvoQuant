@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from .cgk_compat import require_supported
 from .data import synthetic
 from .factor_family import FAMILY_SCHEMA, MAX_TOTAL_CANDIDATES
 from .report import digest, encoded
@@ -156,8 +157,7 @@ def _runtime():
         from agh_cgk.tasks import Fact, Task, TaskLedger
     except ImportError as exc:
         raise ValueError("optional CGK runtime required; install the pinned .[cgk] extra") from exc
-    if version != "1.2.0":
-        raise ValueError("gate diagnostics require tested CGK 1.2.0")
+    require_supported(version)
     return version, Fact, Task, TaskLedger
 
 

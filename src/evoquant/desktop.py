@@ -677,7 +677,7 @@ class Workbench:
     def make_cgk(self):
         p = self.cgk_tab
         available = importlib.util.find_spec("agh_cgk") is not None
-        self.title(p, "CGK 自主研究", "可选 1.2.0 运行时 · 本地证据记忆与有限预算试验 · 不调用模型或交易接口")
+        self.title(p, "CGK 自主研究", "可选 1.2.0 / 1.3.0 运行时 · 本地证据记忆与有限预算试验 · 不调用模型或交易接口")
         ttk.Label(
             p,
             text="CGK 已检测到" if available else "未安装 CGK：核心功能不受影响；源码环境可安装 .[cgk]",

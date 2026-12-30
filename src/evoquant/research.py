@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from . import ENGINE_CONTRACT_VERSION
+from .cgk_compat import bind_frozen_version, require_supported
 from .data import FIELDS, Snapshot, parse
 from .engine import Config, Strategy, run
 from .report import digest, encoded
@@ -98,8 +99,7 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError as exc:
         raise ValueError("optional CGK runtime not installed; install .[cgk] for research") from exc
-    if cgk_version != "1.2.0":
-        raise ValueError("research adapter requires tested CGK 1.2.0")
+    require_supported(cgk_version)
     if type(budget) is not int or not 0 <= budget <= len(LOOKBACKS):
         raise ValueError("budget must be 0..4")
     if len(snapshot.bars) < 120:
@@ -119,7 +119,6 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
         "config": asdict(config),
         "objective": "training risk_not_stopped and nonnegative net_return; rank net_return descending then drawdown ascending",
     }
-    project = "evoquant:" + digest(encoded(identity))
     # One database per frozen experiment. No external data or model calls.
     if db_path.is_symlink() or (db_path.exists() and not db_path.is_file()):
         raise ValueError("research database must be a regular local file")
@@ -134,9 +133,14 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
         if row is None:
             db.execute("INSERT INTO eq_manifest VALUES(1,?)", (metadata,))
         elif row[0] != metadata:
-            raise ValueError("research database bound to another immutable experiment; use a different local file")
+            identity = bind_frozen_version(
+                identity,
+                row[0],
+                error="research database bound to another immutable experiment; use a different local file",
+            )
         before = {int(k): json.loads(v) for k, v in db.execute("SELECT lookback,summary FROM eq_trials")}
         final = db.execute("SELECT body FROM eq_final WHERE id=1").fetchone()
+    project = "evoquant:" + digest(encoded(identity))
     ledger = TaskLedger(db_path)
     fact = Fact("research", "training_data_sha256", train.sha256, "local-snapshot", 0)
     existing = ledger.recall(project, fact.subject, fact.relation, as_of=0)
@@ -189,6 +193,7 @@ def research(snapshot: Snapshot, db_path: Path, *, config: Config = DEFAULT_CONF
             holdout_result = None
     return {
         "identity": identity,
+        "runtime_cgk_version": cgk_version,
         "project": project,
         "status": "screened" if holdout_result is not None else "partial",
         "new_training_backtests": executed,

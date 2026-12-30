@@ -564,6 +564,7 @@ def explore_family(
 ) -> dict:
     from dataclasses import replace
 
+    from .cgk_compat import SUPPORTED_VERSIONS
     from .factor_exploration import explore, prepare
     from .report import digest
     from .strategy_research import read_object
@@ -591,7 +592,20 @@ def explore_family(
     if market:
         config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
     manifest, _, _ = prepare(snapshot, catalog, config, source, market)
-    path = workspace / ("explore-" + digest(encoded(manifest)))
+    # A supported runtime upgrade must reopen the previous exact workspace, not
+    # silently start a second experiment over the same already-seen training data.
+    alternatives = [
+        (workspace / ("explore-" + digest(encoded(m))), m)
+        for v in SUPPORTED_VERSIONS
+        for m in [{**manifest, "cgk_version": v}]
+    ]
+    existing = [(p, m) for p, m in alternatives if p.exists() or p.is_symlink()]
+    if len(existing) > 1:
+        raise ValueError("同一训练输入存在多个版本工作区；请明确复验原记录")
+    if existing:
+        path, manifest = existing[0]
+    else:
+        path = workspace / ("explore-" + digest(encoded(manifest)))
     path.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise ValueError("训练工作区不能是符号链接")

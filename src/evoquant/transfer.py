@@ -18,6 +18,7 @@ from pathlib import Path
 from statistics import median
 
 from . import ENGINE_CONTRACT_VERSION
+from .cgk_compat import require_supported
 from .data import Snapshot
 from .engine import Config, Strategy, run
 from .market import FIELDS, MARKETS, MarketData, MarketProfileV2, load_market, load_profile, mechanism_fixtures
@@ -268,8 +269,7 @@ def learn_transfer_training(markets: dict[str, MarketData], report: dict, db_pat
     except ImportError as exc:
         raise ValueError("optional CGK runtime not installed; install .[cgk] for transfer learning") from exc
 
-    if cgk_version != "1.2.0":
-        raise ValueError("transfer journal requires tested CGK 1.2.0")
+    require_supported(cgk_version)
     if not verify_transfer(markets, report):
         raise ValueError("transfer report must reproduce before learning")
     if db_path.is_symlink() or (db_path.exists() and not db_path.is_file()):
