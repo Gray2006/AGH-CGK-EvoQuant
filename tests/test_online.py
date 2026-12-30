@@ -366,3 +366,33 @@ def test_portfolio_uploaded_bundle_and_manifest_containment(owner, tmp_path):
             else:
                 assert result["status"] == "succeeded", result["error"]
                 assert result["result"]["receipt"]["verified_replay"] and result["has_artifact"]
+
+
+def test_cached_quote_watchlist_is_bounded_consistent_and_never_fetches(owner):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    root, auth = owner
+    observation = tick()
+    t = [observation["source_time_ms"] + 30000]
+    calls = []
+
+    def fetch(symbol):
+        calls.append(symbol)
+        return {**observation, "instrument":symbol}
+
+    with client(online.create_app(root, enable_sina=True, minute_fetch=fetch, clock=lambda:t[0])) as c:
+        assert c.get("/api/v1/quote-watchlist?symbols=600172").status_code == 401
+        assert c.get("/api/v1/quote/600172?refresh=true", headers=auth).status_code == 200
+        individual = c.get("/api/v1/quote/600172", headers=auth).json()
+        watch = c.get("/api/v1/quote-watchlist?symbols=000001,600172", headers=auth).json()
+        assert watch["requested"] == 2 and watch["network_calls"] == 0
+        assert not watch["full_market_live"] and watch["not_tick_realtime"]
+        assert watch["freshness_counts"] == {"unavailable":1,"recent_minute":1}
+        assert watch["results"][1] == individual and watch["results"][0]["observation"] is None
+        assert calls == ["600172"]
+        for invalid in ("600172,600172", "600172,../etc", "", ",".join(f"60{i:04d}" for i in range(201))):
+            assert c.get("/api/v1/quote-watchlist", params={"symbols":invalid}, headers=auth).status_code == 400
+        t[0] += 200000
+        watch = c.get("/api/v1/quote-watchlist?symbols=600172", headers=auth).json()
+        assert watch["freshness_counts"] == {"stale":1}
+        assert calls == ["600172"]

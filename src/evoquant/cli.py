@@ -27,6 +27,99 @@ def main(argv: list[str] | None = None) -> int:
     scan_output = scanner.add_mutually_exclusive_group(required=True)
     scan_output.add_argument("--out", type=Path)
     scan_output.add_argument("--verify", type=Path)
+    from .market_rank_audit import configure_parser as configure_rank_audit
+
+    configure_rank_audit(
+        actions.add_parser("market-rank-audit", help="full cross-section heldout rankings before next-day labels")
+    )
+    from .ranked_cohort_replay import configure_parser as configure_ranked_cohort
+
+    configure_ranked_cohort(
+        actions.add_parser("ranked-cohort-replay", help="fixed T+1 opening-price proxy on causal rankings")
+    )
+    from .ashare_selection import configure_parser as configure_ashare
+
+    configure_ashare(actions.add_parser("ashare-selection", help="sector concentration-aware and cost-gated mainboard selection"))
+    from .ashare_execution_model import configure_parser as configure_ashare_execution
+
+    configure_ashare_execution(actions.add_parser("ashare-execution-model", help="conditional fill and net return research"))
+    from .market_batch_import import configure_parser as configure_market_batch
+
+    configure_market_batch(actions.add_parser("market-batch-import", help="local permission-declared historical batch audit and new archive creation"))
+    from .retrospective_mainboard import configure_parser as configure_retrospective
+
+    configure_retrospective(actions.add_parser("retrospective-mainboard", help="explicit non-PIT public sample audit and fixed-rule replay"))
+    from .retrospective_regimes import configure_parser as configure_regimes
+
+    configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
+    for action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+        finance = actions.add_parser(action, help="local financial cognition and delayed feedback research")
+        if action != "financial-memory-audit":
+            finance.add_argument("--input", type=Path, required=True)
+        if action in ("financial-cognition", "financial-cognition-stress"):
+            out = finance.add_mutually_exclusive_group(required=True)
+            out.add_argument("--out", type=Path)
+            out.add_argument("--verify", type=Path)
+        else:
+            finance.add_argument("--db", type=Path, required=True)
+            if action == "financial-memory-record":
+                finance.add_argument("--create", action="store_true")
+            else:
+                finance.add_argument("--as-of", required=True)
+    company = actions.add_parser("company-analysis", help="point-in-time local company financial snapshot")
+    company.add_argument("--input", type=Path, required=True)
+    company.add_argument("--selection-context", type=Path)
+    company.add_argument("--allocation-context", type=Path)
+    company_output = company.add_mutually_exclusive_group(required=True)
+    company_output.add_argument("--out", type=Path)
+    company_output.add_argument("--verify", type=Path)
+    for action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+        sleeve = actions.add_parser(action, help="frozen diversified strategy sleeve allocation research")
+        sleeve.add_argument("--plan", type=Path, required=True)
+        if action=="strategy-sleeve-allocation":
+            sleeve.add_argument("--policy", type=Path)
+        else:
+            sleeve.add_argument("--allocation", type=Path, required=True)
+        output = sleeve.add_mutually_exclusive_group(required=True)
+        output.add_argument("--out", type=Path)
+        output.add_argument("--verify", type=Path)
+    from .net_return_policy import configure_parser as configure_net_return
+
+    configure_net_return(
+        actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research")
+    )
+    from .winrate_distillation import configure_parser as configure_distillation
+
+    configure_distillation(
+        actions.add_parser("winrate-distillation", help="purged teacher/student net-positive cohort research")
+    )
+    from .teacher_fusion import configure_parser as configure_fusion
+
+    configure_fusion(actions.add_parser("multi-teacher-fusion", help="training-only teacher reliability fusion"))
+    from .liquidity_flow import configure_audit, configure_replay
+
+    configure_audit(actions.add_parser("liquidity-flow-audit", help="local fixed-period directional flow reconciliation"))
+    configure_replay(actions.add_parser("liquidity-teacher-replay", help="frozen liquidity model execution replay"))
+    from .multi_asset_relative import configure_audit as configure_multi_asset_audit
+    from .multi_asset_relative import configure_parser as configure_multi_asset
+
+    configure_multi_asset_audit(actions.add_parser("multi-asset-relative-audit", help="predeclared universe coverage without price scoring"))
+    configure_multi_asset(actions.add_parser("multi-asset-relative-replay", help="frozen shared-capital multi-asset proxy replay"))
+    from .persistent_portfolio import configure_parser as configure_persistent
+
+    configure_persistent(
+        actions.add_parser("persistent-portfolio", help="shared-cash T+1 research account with calibrated gating")
+    )
+    from .intraday_snapshot import configure_parser as configure_intraday
+
+    configure_intraday(
+        actions.add_parser("intraday-snapshot", help="validate intraday breadth without creating finalized daily bars")
+    )
+    from .snapshot_import import configure_parser as configure_snapshot_import
+
+    configure_snapshot_import(
+        actions.add_parser("snapshot-import", help="normalize an authorized local rt_k snapshot export")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -39,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             online.add_argument("--tls-cert", type=Path)
             online.add_argument("--tls-key", type=Path)
             online.add_argument("--enable-sina", action="store_true", help="explicit opt-in public A-share minute data")
+            online.add_argument("--session-calendar", type=Path, help="optional explicit local CN_A calendar JSON")
     for action in ("decision-study", "verify-decision-study", "decision-learn"):
         decision = actions.add_parser(action, help="causal trade/cash/target-duration research, simulated only")
         decision.add_argument("--csv", type=Path)
@@ -159,7 +253,9 @@ def main(argv: list[str] | None = None) -> int:
     history_paper.add_argument("--folder", type=Path, required=True)
     history_paper.add_argument("--db", type=Path, required=True)
     history_paper.add_argument("--calendar", type=Path)
-    history_paper.add_argument("--create", action="store_true", help="allow creation of a new bound simulation")
+    history_creation = history_paper.add_mutually_exclusive_group()
+    history_creation.add_argument("--create", action="store_true", help="allow creation or resume (legacy)")
+    history_creation.add_argument("--create-only", action="store_true", help="require a new, exclusively created account")
     history_paper.add_argument("--max-sessions", type=int, default=128, help="0 verifies without appending")
     history_paper.add_argument("--strategy", choices=("cash", "hold", "trend", "buffered"), default="trend")
     history_paper.add_argument("--lookback", type=int, default=20)
@@ -185,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
     live_import.add_argument("--db", type=Path, required=True)
     live_import.add_argument("--input", type=Path, required=True)
     live_import.add_argument("--create", action="store_true")
+    live_batch = actions.add_parser("live-import-batch", help="atomically import authorized local quote batch")
+    live_batch.add_argument("--db", type=Path, required=True)
+    live_batch.add_argument("--input", type=Path, required=True)
+    live_batch.add_argument("--create", action="store_true")
     for action, spec_name in (
         ("strategy-backtest", "--spec"),
         ("strategy-study", "--grid"),
@@ -354,7 +454,10 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     import uvicorn
 
-                    app = create_app(args.workspace, enable_sina=args.enable_sina)
+                    from .session_clock import SessionClock
+
+                    calendar = SessionClock.from_path(args.session_calendar) if args.session_calendar else None
+                    app = create_app(args.workspace, enable_sina=args.enable_sina, session_calendar=calendar)
                 except ImportError as exc:
                     raise ValueError("install optional .[online] to run the gateway") from exc
                 uvicorn.run(
@@ -419,6 +522,137 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "market-archive":
             from .market_archive import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "market-rank-audit":
+            from .market_rank_audit import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "ranked-cohort-replay":
+            from .ranked_cohort_replay import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "ashare-selection":
+            from .ashare_selection import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "ashare-execution-model":
+            from .ashare_execution_model import run_cli
+            run_cli(args)
+            return 0
+        if args.action == "market-batch-import":
+            from .market_batch_import import run_cli
+            run_cli(args)
+            return 0
+        if args.action == "retrospective-mainboard":
+            from .retrospective_mainboard import run_cli
+            run_cli(args)
+            return 0
+        if args.action == "retrospective-regimes":
+            from .retrospective_regimes import run_cli
+            run_cli(args)
+            return 0
+        if args.action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+            from .strategy_sleeve_allocation import allocate, evaluate, verify, verify_evaluation
+
+            if args.action=="strategy-sleeve-allocation":
+                if args.verify:
+                    if not verify(args.plan,read_object(args.verify,REPORT_LIMIT)):
+                        raise ValueError("allocation does not reproduce")
+                    print("VERIFIED")
+                else:
+                    write_report(args.out,allocate(args.plan,read_object(args.policy,65536) if args.policy else None))
+            else:
+                allocation=read_object(args.allocation,REPORT_LIMIT)
+                if args.verify:
+                    if not verify_evaluation(args.plan,allocation,read_object(args.verify,REPORT_LIMIT)):
+                        raise ValueError("evaluation does not reproduce")
+                    print("VERIFIED")
+                else:
+                    write_report(args.out,evaluate(args.plan,allocation))
+            return 0
+        if args.action in ("financial-cognition", "financial-cognition-stress", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+            from .financial_cognition import Memory, evaluate, read, stress_scenarios
+            from .report import encoded
+
+            if args.action in ("financial-cognition", "financial-cognition-stress"):
+                operation = stress_scenarios if args.action == "financial-cognition-stress" else evaluate
+                report = encoded(operation(read(args.input)))
+                if args.verify:
+                    if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size > 4 << 20 or args.verify.read_bytes() != report:
+                        raise ValueError("financial cognition report mismatch")
+                    print("VERIFIED")
+                else:
+                    with args.out.open("xb") as file:
+                        file.write(report)
+                return 0
+            memory = Memory.create(args.db) if args.action == "financial-memory-record" and args.create else Memory(args.db)
+            if args.action == "financial-memory-record":
+                result = {"receipt_id": memory.remember(read(args.input))}
+            elif args.action == "financial-memory-feedback":
+                result = memory.feedback(read(args.input), as_of=args.as_of)
+            else:
+                result = memory.audit(as_of=args.as_of)
+            print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+            return 0
+        if args.action == "company-analysis":
+            from .company_analysis import analyze_company_file, research_context
+            from .report import encoded
+
+            report=analyze_company_file(args.input)
+            if args.selection_context or args.allocation_context:
+                report["research_context"]=research_context(report,args.selection_context,args.allocation_context)
+            raw=encoded(report)
+            if args.verify:
+                if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size>1<<20 or args.verify.read_bytes()!=raw:
+                    raise ValueError("company analysis report mismatch")
+                print("VERIFIED")
+            else:
+                with args.out.open("xb") as file:
+                    file.write(raw)
+            return 0
+        if args.action == "net-return-policy":
+            from .net_return_policy import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "winrate-distillation":
+            from .winrate_distillation import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "multi-teacher-fusion":
+            from .teacher_fusion import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
+            from .liquidity_flow import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
+            from .multi_asset_relative import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "persistent-portfolio":
+            from .persistent_portfolio import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "intraday-snapshot":
+            from .intraday_snapshot import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "snapshot-import":
+            from .snapshot_import import run_cli
 
             run_cli(args)
             return 0
@@ -778,19 +1012,20 @@ def main(argv: list[str] | None = None) -> int:
                 result = {"status": "SIMULATED", "schema": report["schema"], "report": str(args.out)}
                 if "research_status" in report:
                     result["research_status"] = report["research_status"]
-        elif args.action in {"live-init", "live-poll", "live-status", "live-import"}:
+        elif args.action in {"live-init", "live-poll", "live-status", "live-import", "live-import-batch"}:
             import math
             import time
 
-            from .live_data import QuoteStore, read_local_quote
+            from .live_data import QuoteStore, read_local_quote, read_local_quote_batch
 
             if args.action == "live-init":
                 QuoteStore.create(args.db)
                 result = {"status": "CREATED_LOCAL_QUOTE_CACHE"}
             else:
-                if args.action == "live-import" and args.input.resolve() == args.db.resolve():
+                if args.action in {"live-import", "live-import-batch"} and args.input.resolve() == args.db.resolve():
                     raise ValueError("quote database must not also be the input")
                 quote = read_local_quote(args.input) if args.action == "live-import" else None
+                batch = read_local_quote_batch(args.input) if args.action == "live-import-batch" else None
                 if args.action == "live-poll" and (
                     not 1 <= args.count <= 120 or not math.isfinite(args.interval) or not 2 <= args.interval <= 60
                 ):
@@ -804,6 +1039,17 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.action == "live-import":
                     result = store.ingest_local(quote)
                     if result["last_result"] not in {"accepted", "duplicate"}:
+                        exit_code = 3
+                elif args.action == "live-import-batch":
+                    statuses = store.ingest_local_batch(batch)
+                    counts = {}
+                    for item in statuses:
+                        k = item["last_result"]
+                        counts[k] = counts.get(k, 0) + 1
+                    result = {"schema": "evoquant.local-quote-batch-result/1", "count": len(statuses),
+                              "result_counts": counts, "fresh_for_display": sum(s["fresh_for_display"] for s in statuses),
+                              "network_calls": 0, "execution_enabled": False, "statuses": statuses}
+                    if any(s["last_result"] not in {"accepted","duplicate"} for s in statuses):
                         exit_code = 3
                 else:
                     observations = []
@@ -855,6 +1101,7 @@ def main(argv: list[str] | None = None) -> int:
                 strategy=Strategy(args.strategy, args.lookback),
                 max_sessions=args.max_sessions,
                 create=args.create,
+                create_only=args.create_only,
             )
         elif args.action == "history-sample":
             from .plotly_sample import fetch_sample

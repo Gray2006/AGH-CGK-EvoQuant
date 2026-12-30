@@ -161,10 +161,8 @@ def test_leverage_thresholds():
         assert signal(bars, api.now, 1)[2] == 1
 
 
-@pytest.mark.parametrize("mode", ["live", "demo"])
-def test_control_loopback(tmp_path, mode):
+def test_control_loopback_demo_only(tmp_path):
     api = Exchange()
-    api.mode = mode
     s = Strategy(api, tmp_path / "db", "BTC-USDT", "20", "20")
     token = "X" * 40
     ctl = Controller(s, True)
@@ -174,20 +172,15 @@ def test_control_loopback(tmp_path, mode):
         origin = f"http://127.0.0.1:{http.server_port}"
         client = Connections()
         try:
-            assert not client.request(mode, "connect", origin, "Y" * 40)["ok"]
-            assert not client.request("live" if mode == "demo" else "demo", "connect", origin, token)["ok"]
-            if mode == "live":
-                assert not client.request(mode, "quick", origin, token)["ok"]
-                assert client.request(mode, "connect", origin, token)["ok"]
-                assert not client.request(mode, "start")["ok"]
-                assert not api.orders
-                result = client.request(mode, "start", confirm="启用实盘自动交易")
-            else:
-                result = client.request(mode, "quick", origin, token)
+            assert not client.request("demo", "connect", origin, "Y" * 40)["ok"]
+            for action in ("connect","quick","status","start","pause","forget"):
+                assert not client.request("live", action, origin, token)["ok"]
+            assert not api.orders and "live" not in client.sessions
+            result = client.request("demo", "quick", origin, token)
             assert result["data"]["running"] and token not in str(result)
-            assert client.request(mode, "status")["ok"] and len(api.orders) == 1
-            assert not client.request(mode, "pause")["data"]["running"]
-            assert not client.request(mode, "status")["data"]["pending"]
+            assert client.request("demo", "status")["ok"] and len(api.orders) == 1
+            assert not client.request("demo", "pause")["data"]["running"]
+            assert not client.request("demo", "status")["data"]["pending"]
         finally:
             http.shutdown()
             t.join()
@@ -233,17 +226,23 @@ def test_transport_modes_and_private_headers(monkeypatch):
             pass
 
     monkeypatch.setattr(okx_execution, "HTTPSConnection", Mock)
-    for mode in ("demo", "live"):
-        for key in ("KEY", "SECRET", "PASSPHRASE"):
-            monkeypatch.setenv(f"EVO_OKX_{mode.upper()}_{key}", mode + "test")
-        api = okx_execution.OKX(mode)
-        api.call("market/ticker", {"instId": "BTC-USDT"})
-        assert "OK-ACCESS-KEY" not in requests[-1][3]
+    for key in ("KEY", "SECRET", "PASSPHRASE"):
+        monkeypatch.setenv(f"EVO_OKX_DEMO_{key}", "demo-test")
+    with pytest.raises(ValueError, match="仅支持模拟盘"):
+        okx_execution.OKX("live")
+    assert not requests
+    api = okx_execution.OKX("demo")
+    api.call("market/ticker", {"instId": "BTC-USDT"})
+    assert "OK-ACCESS-KEY" not in requests[-1][3]
+    api.call("account/balance")
+    headers = requests[-1][3]
+    assert headers["OK-ACCESS-KEY"] == "demo-test"
+    assert headers["x-simulated-trading"] == "1"
+    assert headers["OK-ACCESS-SIGN"]
+    api.mode="live"
+    with pytest.raises(ValueError, match="仅支持模拟盘"):
         api.call("account/balance")
-        headers = requests[-1][3]
-        assert headers["OK-ACCESS-KEY"] == mode + "test"
-        assert headers["x-simulated-trading"] == ("1" if mode == "demo" else "0")
-        assert headers["OK-ACCESS-SIGN"]
+    assert len(requests)==2
 
 
 def test_fee_budget_and_trailing_restart(tmp_path):
@@ -329,12 +328,19 @@ def test_short_native_verification_and_exit(tmp_path):
     s.db.close()
 
 
-def test_demo_features_rejected_live(tmp_path):
+def test_all_live_features_rejected_before_credentials_or_network(tmp_path):
+    from evoquant.studio2 import Studio2
+
     api = Exchange()
     api.mode = "live"
-    for option in ("shorts", "native_stop"):
-        with pytest.raises(ValueError, match="模拟永续"):
-            Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3, **{option: True})
+    for options in ({}, {"shorts":True}, {"native_stop":True}):
+        with pytest.raises(ValueError, match="仅支持模拟盘"):
+            Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "30", "100", 3, **options)
+    assert not (tmp_path/"db").exists() and not api.orders
+    b=Studio2(tmp_path/"work")
+    for action in ("connect","quick","status","start","pause","forget"):
+        assert not b.trading("live",action)["ok"]
+    assert not b._connections.sessions
 
 
 def test_spot_base_fee_is_converted_once(tmp_path):

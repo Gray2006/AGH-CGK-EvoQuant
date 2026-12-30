@@ -180,6 +180,41 @@ class MarketArchive:
             return {"replayed": False, "captured_at": captured_at, "receipt": receipt, "coverage": coverage,
                     "source_evidence": info}
 
+    def append_batch(self, captures):
+        """One immutable transaction: identical retries allowed, any conflict rolls back."""
+        if not isinstance(captures, (list, tuple)) or not 1 <= len(captures) <= MAX_DAYS:
+            raise ValueError("bounded daily batch required")
+        days = [scan._day(r[0]) for r in captures]
+        if days != sorted(set(days)):
+            raise ValueError("batch sessions must be sorted and distinct")
+        with self._transaction(write=True) as conn:
+            config, head, index, existing = self._load(conn, tuple(days))
+            rows = []
+            seq = len(index)
+            last_day = next(reversed(index), None)
+            for day, captured_at, roster, bars, evidence in captures:
+                info = _source_evidence(evidence)
+                evidence_raw = encoded(info)
+                if len(evidence_raw) > 4096:
+                    raise ValueError("oversized source evidence")
+                coverage = _validate_day(config, day, captured_at, roster, bars)
+                if day in index:
+                    if index[day]["captured_at"] != captured_at or existing[day] != (roster, bars, evidence_raw):
+                        raise ValueError("conflicting immutable daily capture")
+                    rows.append({"session": day, "replayed": True, **index[day], "coverage": coverage})
+                    continue
+                if seq >= MAX_DAYS or (last_day is not None and day <= last_day):
+                    raise ValueError("archive capacity or chronological append violated")
+                seq += 1
+                receipt = _receipt(seq, day, captured_at, roster, bars, evidence_raw, head)
+                conn.execute("INSERT INTO captures VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (seq, day, captured_at, roster, bars, evidence_raw, head, receipt))
+                head, last_day = receipt, day
+                rows.append({"session": day, "replayed": False, "captured_at": captured_at,
+                             "receipt": receipt, "source_evidence": info, "coverage": coverage})
+            conn.execute("UPDATE archive SET count=?, head=? WHERE id=1", (seq, head))
+            return {"head_sha256": head, "capture_count": seq, "captures": rows}
+
     def append_vendor(self, day, captured_at, roster, vendor_raw, mapping):
         from .market_ingest import normalize
 

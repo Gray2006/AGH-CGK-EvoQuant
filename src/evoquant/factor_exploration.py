@@ -10,6 +10,7 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 from . import ENGINE_CONTRACT_VERSION
+from .cgk_compat import bind_frozen_version, require_supported
 from .engine import Config, run
 from .factor_family import catalog_candidates, default_catalog, training_scope
 from .report import digest, encoded
@@ -36,8 +37,7 @@ def _runtime():
         from agh_cgk.exploration import next_point
     except ImportError as exc:
         raise ValueError("optional CGK runtime not installed; install .[cgk] for active exploration") from exc
-    if version != "1.2.0":
-        raise ValueError("active exploration requires tested CGK 1.2.0")
+    require_supported(version)
     return version, next_point
 
 
@@ -215,6 +215,7 @@ def explore(
     if budget == 0 and not db_path.is_file():
         raise ValueError("zero-budget audit/seal requires an existing exploration journal")
     manifest, groups, next_point = prepare(snapshot, catalog, config, source, market)
+    runtime_version = manifest["cgk_version"]
     db_path.parent.mkdir(parents=True, exist_ok=True)
     new = 0
     audited_count = 0
@@ -242,7 +243,9 @@ def explore(
                 raise ValueError("no existing exploration manifest to audit")
             db.execute("INSERT INTO eq_explore_manifest VALUES(1,?)", (body,))
         elif frozen[0] != body:
-            raise ValueError("exploration journal already bound to another training input or catalog")
+            manifest = bind_frozen_version(
+                manifest, frozen[0], error="exploration journal already bound to another training input or catalog"
+            )
         db.execute("COMMIT")
         while True:
             db.execute(begin)
@@ -291,6 +294,7 @@ def explore(
     return {
         "schema": SCHEMA,
         "manifest": manifest,
+        "runtime_cgk_version": runtime_version,
         "probes": records,
         "training_receipt_sha256": chain,
         "new_probes": new,

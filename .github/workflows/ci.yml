@@ -55,9 +55,26 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[dev,cgk]"
+      - run: python -m pip install -e ".[dev,cgk,online]"
       - run: python -m pip check
       - run: python -m pytest -q
+      - name: Actual bidirectional CGK 1.2 / 1.4 and 1.3 / 1.4 journal migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/cgk-legacy"
+          "$RUNNER_TEMP/cgk-legacy/bin/python" -m pip install 'agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@b77ac1e1d84e22c56a1156c43726e3ba3fc00157'
+          python packaging/cgk_migration_check.py --old-python "$RUNNER_TEMP/cgk-legacy/bin/python" --new-python "$(command -v python)" --old-version 1.2.0 --new-version 1.4.0 --out runs/cgk-migration-120
+          python -m venv "$RUNNER_TEMP/cgk-130"
+          "$RUNNER_TEMP/cgk-130/bin/python" -m pip install 'agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@68eae43f368b72221882077bbd429f80556b667c'
+          python packaging/cgk_migration_check.py --old-python "$RUNNER_TEMP/cgk-130/bin/python" --new-python "$(command -v python)" --old-version 1.3.0 --new-version 1.4.0 --out runs/cgk-migration-130
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cgk-bidirectional-migration-proof
+          path: |
+            runs/cgk-migration-120/receipt.json
+            runs/cgk-migration-130/receipt.json
+          if-no-files-found: error
       - run: python -m evoquant research --db runs/research.sqlite --budget 2
       - run: python -m evoquant research --db runs/research.sqlite --budget 2
       - run: python -m evoquant research --db runs/research.sqlite --budget 0
@@ -205,6 +222,8 @@ jobs:
           $receipt = Get-Content receipts/original-v021-update.txt -Raw
           Write-Host $receipt
           if ($receipt -notmatch "Public release probe: available v[0-9]+\.[0-9]+\.[0-9]+ desktop_asset=True") { throw "Original updater did not detect a newer public desktop release" }
+      - name: Verify executable icon resources and native UI assets
+        run: python packaging/verify_windows_brand.py --dist dist/EvoQuant --receipt receipts/brand-icon-verification.txt
       - name: Archive portable desktop and hash
         run: |
           Copy-Item receipts/*.txt dist/EvoQuant/
@@ -479,3 +498,101 @@ jobs:
           gh release view v0.11.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
           PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.10.0"); assert r.state=="available" and r.latest=="v0.11.0" and r.desktop_asset; print(r)'
+
+  release-v0120:
+    # Only the maintainer-approved v0.12.0 main commit; candidate branches never publish.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && contains(github.event.head_commit.message, '[release v0.12.0]')
+    needs: [offline, cgk, package, desktop-windows, studio2-validation, studio2-frozen, online-gateway]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: evoquant-python-distributions
+          path: release/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio2-window-package
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: online-gateway-browser-proof
+          path: release/online
+      - name: Validate exact version, both runtimes, and uploaded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.12.0"
+          mkdir -p release/verified
+          cp release/python/agh_cgk_evoquant-0.12.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.12.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.12.0-windows-x64.zip release/verified/
+          (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
+          python - <<'PYTHON'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import json
+          from tarfile import open as taropen
+          from hashlib import sha256
+          with ZipFile("release/verified/EvoQuant-0.12.0-windows-x64.zip") as archive:
+              assert archive.testzip() is None
+              assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
+              assert sha256(archive.read("EvoQuant/Studio.html")).hexdigest() == sha256(Path("docs/studio.html").read_bytes()).hexdigest()
+              assert b"Copyright (c) 2026 Gray2006" in archive.read("EvoQuant/VPS-REFERENCE-LICENSE.txt")
+              native = archive.read("EvoQuant/studio2-frozen.txt")
+              assert b"Studio2 native bridge PASS:" in native and b"actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls" in native
+              assert b"6 main navigation buttons and all 15 child tools" in native
+              assert b"native company and financial cognition tests" in native
+              brand = json.loads(archive.read("EvoQuant/brand-icon-verification.txt"))
+              assert brand["status"] == "pass" and brand["studio2_header_verified"] and brand["icon_frames"] == [16,24,32,48,64,128,256]
+              diagnostic = json.loads(archive.read("EvoQuant/startup-check.txt"))
+              assert diagnostic["frozen"] and not diagnostic["gui_launch_verified"] and diagnostic["network_calls"] == 0
+              assert all("EvoQuant/"+n in archive.namelist() for n in ("START-HERE.txt","Start-Legacy.cmd","Start-Diagnostics.cmd"))
+              old = archive.read("EvoQuant/studio2-fallback.txt")
+              assert b"GUI PASS:" in old and b"/dashboard-native-scroll-market/vps-batch-resume-export" in old
+              assert not any('/PIL/' in n or '/numpy/' in n for n in archive.namelist())
+              assert archive.read("EvoQuant/Online-Gateway-guide.md").replace(b"\r\n", b"\n") == Path("docs/ONLINE_GATEWAY.md").read_bytes()
+          with ZipFile("release/verified/agh_cgk_evoquant-0.12.0-py3-none-any.whl") as wheel:
+              assert wheel.testzip() is None
+              assert wheel.read("evoquant/studio2.html") == Path("src/evoquant/studio2.html").read_bytes()
+              for name in ("online_app/index.html", "online_app/app.js", "online_app/style.css", "online_app/manifest.webmanifest", "mobile_app/index.html", "online.py", "decision_learning.py", "financial_cognition.py", "company_analysis.py", "strategy_sleeve_allocation.py"):
+                  assert wheel.read("evoquant/" + name) == Path("src/evoquant/" + name).read_bytes()
+          with taropen("release/verified/agh_cgk_evoquant-0.12.0.tar.gz") as source:
+              html = next(m for m in source.getmembers() if m.name.endswith('/src/evoquant/studio2.html'))
+              assert source.extractfile(html).read() == Path("src/evoquant/studio2.html").read_bytes()
+              for name in ("src/evoquant/online_app/app.js", "src/evoquant/online_app/index.html", "src/evoquant/mobile_app/index.html", "tests/studio2_lifecycle.cjs", "docs/ONLINE_GATEWAY.md", "docs/FINANCIAL_COGNITION_PLAN.md", "examples/financial_cognition_synthetic.json"):
+                  member = next(m for m in source.getmembers() if m.name.endswith("/" + name))
+                  assert source.extractfile(member).read() == Path(name).read_bytes()
+          proof = json.loads(Path("release/online/receipt.json").read_text(encoding="utf-8"))
+          assert proof["job_count"] == 1 and proof["actual_server"] and proof["closed_then_reconnected"] and proof["desktop_replay_verified"]
+          assert proof["network_outside_loopback"] == 0 and proof["synthetic_research_fixture"] and not proof["provider_enabled"]
+          assert proof["phone_viewport"] == 390 and proof["desktop_viewport"] == 1440 and proof["engine_report_id"]
+          assert len(list(Path("release/verified").iterdir())) == 3
+          PYTHON
+          (cd release/verified && sha256sum *.whl *.tar.gz *.zip > SHA256SUMS.txt)
+          cp docs/releases/v0.12.0.md release/notes.md
+          printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
+      - name: Publish only the validated exact v0.12.0 commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -z "$(git ls-remote --tags origin refs/tags/v0.12.0)"
+          if gh release view v0.12.0 >/dev/null 2>&1; then
+            echo "Existing release; refusing to overwrite"; exit 1
+          fi
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          gh release create v0.12.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.12.0" --notes-file release/notes.md
+          mkdir release/redownload
+          gh release download v0.12.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          (cd release/redownload && sha256sum -c SHA256SUMS.txt)
+          cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
+          gh release edit v0.12.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.12.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
+          PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.11.0"); assert r.state=="available" and r.latest=="v0.12.0" and r.desktop_asset; print(r)'

@@ -59,8 +59,9 @@ with sync_playwright() as p:
             }
         )
         page.locator("#nav-toggle").click()
-        assert page.locator("nav [data-subtool]").count() == 14
-        assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 14
+        assert page.locator("nav [data-subtool]").count() == 15
+        assert len(set(page.locator("nav [data-subtool]").evaluate_all("(els)=>els.map(x=>x.dataset.subtool)"))) == 15
+        assert page.locator("nav [data-subtool=company]").count() == 1
         if width == 1440:
             page.locator("nav").evaluate("(el)=>el.scrollTop=0")
             # Full child controls, not blank trailing margins, must fit in the
@@ -89,17 +90,15 @@ with sync_playwright() as p:
         page.locator("#trade-token").fill("demo-token")
         page.locator("[data-control=quick]").click()
         page.locator("[data-mode=live]").click()
-        assert page.locator("#trade-token").input_value() == ""
-        assert page.locator("[data-control=quick],#panel-paper").count() == 0
-        page.locator("[data-control=connect]").click()
-        page.locator("[data-control=start]").click()
-        assert page.evaluate("window.calls") == [["demo", "quick"], ["live", "connect"]]
-        page.locator("#live-confirm").fill("启用实盘自动交易")
-        page.locator("[data-control=start]").click()
-        assert page.evaluate("window.calls.at(-1)") == ["live", "start"]
+        assert page.get_by_text("实盘入口 · 暂未开放").is_visible()
+        assert page.locator("#trade-token,#trade-origin,[data-control=start],[data-control=connect]").count() == 0
+        assert page.locator("#panel-paper").count() == 0
+        page.evaluate("tradeRequest('start')")
+        assert page.evaluate("window.calls") == [["demo", "quick"]]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        page.locator("[data-mode=demo]").click()
         page.locator("[data-control=pause]").click()
-        assert page.evaluate("window.calls.at(-1)") == ["live", "pause"]
+        assert page.evaluate("window.calls.at(-1)") == ["demo", "pause"]
         page.evaluate("ready=false;delete window.pywebview;tradeSwitch('demo')")
         page.locator("nav .main-nav").nth(3).click()
         assert page.locator(".tool-tabs [data-key]").count() == 3

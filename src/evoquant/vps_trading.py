@@ -22,6 +22,7 @@ TOKEN = re.compile(r"[A-Za-z0-9._~-]{32,256}")
 
 class Controller:
     def __init__(self, strategy, enabled):
+        check(strategy.api.mode == "demo", "本版本仅支持模拟盘")
         self.strategy = strategy
         self.enabled = enabled
         self.running = False
@@ -30,6 +31,7 @@ class Controller:
         self.next_run = 0
 
     def tick(self):
+        check(self.strategy.api.mode == "demo", "本版本仅支持模拟盘")
         if self.running and time.monotonic() >= self.next_run:
             try:
                 self.strategy.cycle()
@@ -39,6 +41,7 @@ class Controller:
             self.next_run = time.monotonic() + 15
 
     def handle(self, action, challenge):
+        check(self.strategy.api.mode == "demo", "本版本仅支持模拟盘")
         if action == "pause":
             self.running = False
             self.challenge = secrets.token_urlsafe(24)
@@ -70,6 +73,7 @@ class Controller:
 def server(controller, token, port):
     check(TOKEN.fullmatch(token), "需要独立的控制令牌，至少 32 位")
     mode = controller.strategy.api.mode
+    check(mode == "demo", "本版本仅支持模拟盘")
 
     class Service(HTTPServer):
         def service_actions(self):
@@ -111,17 +115,18 @@ class Connections:
         self.lock = threading.Lock()
 
     def request(self, mode, action, origin="", token="", confirm=""):
+        if mode != "demo":
+            return {"ok":False,"error":"本版本实盘入口未开放"}
         with self.lock:
             try:
                 check(
-                    mode in ("demo", "live") and action in ("connect", "quick", "status", "start", "pause", "forget"),
+                    mode == "demo" and action in ("connect", "quick", "status", "start", "pause", "forget"),
                     "无效操作",
                 )
                 if action == "forget":
                     self.sessions.pop(mode, None)
                     return {"ok": True}
                 if action in ("connect", "quick"):
-                    check(action != "quick" or mode == "demo", "实盘必须分步启用")
                     check(
                         TOKEN.fullmatch(token) and re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?", origin),
                         "无效地址或令牌",
@@ -135,8 +140,6 @@ class Connections:
                     if action == "quick":
                         return self._command(mode, "start")
                 else:
-                    if mode == "live" and action == "start":
-                        check(confirm == "启用实盘自动交易", "实盘确认不匹配")
                     return self._command(mode, action)
                 return {"ok": True, "data": result}
             except Exception:  # noqa: BLE001 - never expose exchange credentials or server errors
@@ -152,6 +155,7 @@ class Connections:
         return {"ok": True, "data": result}
 
     def _send(self, session, mode, action):
+        check(mode == "demo", "本版本仅支持模拟盘")
         dest, token, challenge = session
         connection = HTTPSConnection if dest.scheme == "https" else HTTPConnection
         con = connection(dest.hostname, dest.port, timeout=30)
@@ -180,7 +184,7 @@ class Connections:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("demo", "live"), default="demo")
+    parser.add_argument("--mode", choices=("demo",), default="demo")
     parser.add_argument("--instrument", choices=INSTRUMENTS, required=True)
     parser.add_argument("--amount", required=True)
     parser.add_argument("--budget", required=True)

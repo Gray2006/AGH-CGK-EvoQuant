@@ -26,16 +26,17 @@ def check(ok, message):
 
 class OKX:
     def __init__(self, mode):
-        check(mode in ("demo", "live"), "模式无效")
+        check(mode == "demo", "本版本仅支持模拟盘")
         self.mode = mode
         prefix = "EVO_OKX_" + mode.upper() + "_"
         self.key, self.secret, self.passphrase = (os.environ[prefix + k] for k in ("KEY", "SECRET", "PASSPHRASE"))
 
     def call(self, path, params=None, *, body=None):
+        check(self.mode == "demo", "本版本仅支持模拟盘")
         target = "/api/v5/" + path + ("?" + urlencode(params) if params else "")
         method = "GET" if body is None else "POST"
         payload = "" if body is None else json.dumps(body, separators=(",", ":"))
-        headers = {"Content-Type": "application/json", "x-simulated-trading": "1" if self.mode == "demo" else "0"}
+        headers = {"Content-Type": "application/json", "x-simulated-trading": "1"}
         if not path.startswith(("market/", "public/")):
             stamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             msg = (stamp + method + target + payload).encode()
@@ -103,6 +104,7 @@ class Strategy:
             instrument in INSTRUMENTS and (leverage == "auto" or (type(leverage) is int and leverage >= 1)),
             "品种或杠杆不支持",
         )
+        check(api.mode == "demo", "本版本仅支持模拟盘")
         self.api, self.inst, self.amount, self.budget = api, instrument, D(amount), D(budget)
         check(0 < self.amount <= self.budget and self.budget.is_finite(), "需要正数开仓额度")
         self.swap = instrument.endswith("-SWAP")
@@ -202,6 +204,7 @@ class Strategy:
         self.save("reconciled")
 
     def snapshot(self):
+        check(self.api.mode == "demo", "本版本仅支持模拟盘")
         call = self.api.call
         s = self.state
         cfg = call("account/config")[0]
@@ -281,6 +284,7 @@ class Strategy:
         return self.info
 
     def cycle(self):
+        check(self.api.mode == "demo", "本版本仅支持模拟盘")
         info = self.snapshot()
         check(info["can_trade"], "缺少交易权限")
         call = self.api.call

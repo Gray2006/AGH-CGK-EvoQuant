@@ -418,6 +418,48 @@ def decision_experiment(workspace, csv, profile, config, *, train=80, test=40, g
     return reopen_decision(out)
 
 
+def strategy_evolution(workspace, csv, profile, config, *, train=80, test=40, gap=1, cycles=3):
+    from dataclasses import replace
+
+    from .strategy_evolution import evolve
+    from .strategy_research import write_report
+
+    if profile and not csv:
+        raise ValueError("市场规则必须配套行情 CSV")
+    market = load_market(csv, load_profile(profile)) if profile else None
+    snapshot = market.snapshot if market else load(csv) if csv else synthetic()
+    source = "market_profile" if market else "user_csv" if csv else "synthetic"
+    if market:
+        config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+    report = evolve(snapshot, config, source=source, market=market, train=train, test=test, gap=gap, cycles=cycles)
+    out = new_run(workspace, "evolution")
+    out.mkdir()
+    if csv:
+        (out / "market.csv").write_bytes(snapshot.raw)
+    if market:
+        (out / "profile.json").write_bytes(encoded(market.profile.__dict__))
+    write_report(out / "report.json", report)
+    return reopen_evolution(out)
+
+
+def reopen_evolution(path):
+    from .strategy_evolution import verify
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择本地冻结策略迭代研究目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    snapshot, market = _decision_inputs(path, report.get("source"))
+    if not verify(snapshot, report, market=market):
+        raise ValueError("策略迭代报告或冻结输入复验不一致")
+    return {
+        "path": path,
+        "report": report,
+        "verified": True,
+        "source": "人工样本" if report["source"] == "synthetic" else "用户提供历史行情",
+    }
+
+
 def reopen_decision(path):
     from .decision_learning import verify_study
     from .strategy_research import REPORT_LIMIT, read_object
@@ -510,6 +552,37 @@ def reopen_external(path: Path) -> dict:
     return {"path": path, "report": read_object(path / "report.json", REPORT_LIMIT), "verified": True}
 
 
+def external_evidence_experiment(workspace: Path, manifest_path: Path, *, evaluate: bool = False) -> dict:
+    from .external_evidence_audit import audit_report, audited_validation_report
+    from .strategy_research import write_report
+
+    out = _freeze_external(workspace, manifest_path, kind="external-audit")
+    report = audited_validation_report(out / "manifest.json") if evaluate else audit_report(out / "manifest.json")
+    write_report(out / "report.json", report)
+    return reopen_external_evidence(out)
+
+
+def reopen_external_evidence(path: Path) -> dict:
+    from .external_evidence_audit import VALIDATION_SCHEMA, verify
+    from .strategy_research import REPORT_LIMIT, read_object
+
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("请选择独立外部证据审计运行目录")
+    report = read_object(path / "report.json", REPORT_LIMIT)
+    if not verify(path / "manifest.json", report):
+        raise ValueError("外部证据审计复算不一致")
+    audit = report["audit"] if report["schema"] == VALIDATION_SCHEMA else report
+    return {
+        "path": path,
+        "verified": True,
+        "审计范围": "检查精确比例路径重用；未证明样本独立性或市场收益",
+        "复用样本对数": len(audit["reused_path_pairs"]),
+        "允许条件统计推断": audit["conditional_inference_allowed"],
+        "结果状态": audit["status"],
+        "report": report,
+    }
+
+
 def explore_family(
     workspace: Path,
     csv: Path | None,
@@ -522,6 +595,7 @@ def explore_family(
 ) -> dict:
     from dataclasses import replace
 
+    from .cgk_compat import SUPPORTED_VERSIONS
     from .factor_exploration import explore, prepare
     from .report import digest
     from .strategy_research import read_object
@@ -549,7 +623,20 @@ def explore_family(
     if market:
         config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
     manifest, _, _ = prepare(snapshot, catalog, config, source, market)
-    path = workspace / ("explore-" + digest(encoded(manifest)))
+    # A supported runtime upgrade must reopen the previous exact workspace, not
+    # silently start a second experiment over the same already-seen training data.
+    alternatives = [
+        (workspace / ("explore-" + digest(encoded(m))), m)
+        for v in SUPPORTED_VERSIONS
+        for m in [{**manifest, "cgk_version": v}]
+    ]
+    existing = [(p, m) for p, m in alternatives if p.exists() or p.is_symlink()]
+    if len(existing) > 1:
+        raise ValueError("同一训练输入存在多个版本工作区；请明确复验原记录")
+    if existing:
+        path, manifest = existing[0]
+    else:
+        path = workspace / ("explore-" + digest(encoded(manifest)))
     path.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise ValueError("训练工作区不能是符号链接")

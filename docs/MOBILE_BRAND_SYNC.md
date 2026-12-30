@@ -1,0 +1,7 @@
+# Mobile brand asset synchronization
+
+The approved rounded RGBA emblem in `assets/brand/evoquant-refined-icon.png` (repository commit `73f5dd9`) now supplies the 192 px and 512 px ordinary mobile PNGs. These are size conversions of the approved asset, not a new identity. The offline export, private online manifest routes, and existing Android preview build all consume the same two PNGs. The old mobile artwork remains available in the parent revision. No app ID, permissions, version, signing key or URL scope is changed.
+
+The offline service worker uses a new shell-v2 cache and reloads its shell resources at install, then removes only older EvoQuant shell caches at activation. The normal worker lifecycle waits for the old clients to close; it does not force an update or erase user data. The online router already returns `Cache-Control: no-store`. `node packaging/mobile_cache_check.cjs` exercises the mocked install/activate/fetch lifecycle; the Python tests verify exact exported and online-served PNG bytes. These checks do not prove an installed PWA updates its launcher automatically. Platform icon shapes vary; the ordinary icon is not marked maskable.
+
+Before shipping a mobile package, independently verify an Android build and launcher resource, a clean PWA install, and a session upgraded from shell-v1. The source change alone does not update a previously installed APK. The preview build is not a production-signed upgrade.

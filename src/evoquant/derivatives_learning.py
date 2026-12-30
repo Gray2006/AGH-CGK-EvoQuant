@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from .cgk_compat import require_supported
 from .derivatives import verify_file
 from .report import digest, encoded
 from .strategy_research import REPORT_LIMIT, read_object
@@ -23,8 +24,7 @@ def learn(manifest: Path, report_file: Path, db_path: Path, budget: int):
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError as exc:
         raise ValueError("optional CGK runtime not installed; use .[cgk]") from exc
-    if version != "1.2.0":
-        raise ValueError("requires tested CGK 1.2.0")
+    require_supported(version)
     if db_path.is_symlink() or (db_path.exists() and not db_path.is_file()) or (not budget and not db_path.is_file()):
         raise ValueError("invalid local learning journal")
     db_path.parent.mkdir(parents=True, exist_ok=True)

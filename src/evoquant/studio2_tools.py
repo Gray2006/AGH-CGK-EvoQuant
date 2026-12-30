@@ -16,11 +16,12 @@ from . import __version__, updates
 from . import desktop_service as svc
 from .engine import Config
 from .factor_family import default_catalog
+from .market_audit_ui import HISTORICAL, MINUTE_FEED, SNAPSHOT, STAGES, file_limit
 
 D = Decimal
 RUN_PATTERN = re.compile(
-    r"(?:backtest|rolling|transfer|strategy|external|sealed-review|portfolio|swap-research|"
-    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
+    r"(?:backtest|rolling|transfer|strategy|external-audit|external|sealed-review|portfolio|swap-research|"
+    r"swap-window|vps-spot|vps-audit|mining|composed|committed-external|decision|evolution)-[a-f0-9]{32}|explore-[a-f0-9]{64}"
 )
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
 
@@ -174,6 +175,32 @@ add(
     (Field("folder","日历与每日行情目录","folder",required=True),integer("count","候选上限",6,1,20)),
 )
 add(
+    "financial-cognition",
+    "金融认知核心研究",
+    "cgk",
+    "读取有时点的本地专家证据，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
+    (file("cognition_input","本地金融认知输入 JSON",".json",required=True),),
+)
+add(
+    "financial-cognition-stress",
+    "金融认知决策敏感度",
+    "cgk",
+    "固定加倍成本、流动性缺失、行情陈旧及风险预算拒绝的决策门限反事实，不是价格回测。",
+    (file("cognition_input","同一金融研究输入 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "company-analysis",
+    "公司分析评估",
+    "company",
+    "同一公司时点的经营说明、已披露财务、估值、增长、现金流、偿债及风险关注项；缺失陈旧明示，不输出买卖评分。",
+    (file("company_input","本地授权公司财务与行情 JSON",".json",required=True),
+     file("company_selection","同证券已有选股研究报告（可选）",".json"),
+     file("company_allocation","同证券已有组合配权报告（可选）",".json"),
+     text("company_quote_cache","已导入报价缓存标识（可选）",required=False),
+     text("company_quote_provider","同一报价缓存来源，例如 local:source（可选）",required=False)),
+)
+add(
     "market-scan",
     "A股全市场 / 板块选股",
     "strategy",
@@ -183,6 +210,96 @@ add(
         file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
         file("scan_bars", "逐日行情 CSV", ".csv", required=True),
         file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
+    "ashare-selection",
+    "A股主板分散选股与成本筛选",
+    "strategy",
+    "独立四种目标；原始排名、板块限额、风控排名及市场广度组合对照；历史校准和留出门槛，不承诺成交或概率。",
+    (
+        file("scan_manifest", "扫描清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "ashare-execution-model",
+    "A股成交条件与净收益模型研究",
+    "strategy",
+    "三个训练头分别考虑可闭合成交、条件净收益和盈利；未结算不作零标签，严格校准和样本外门禁。",
+    (
+        file("scan_manifest", "扫描清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "market-batch-audit",
+    "历史行情批量导入前审计",
+    "data",
+    "检查本地数据授权声明、逐日文件哈希、历史交易日、缺失日期与可用覆盖；不填补、不训练。",
+    (file("batch_manifest","本地批量历史行情清单 JSON",".json",required=True),),
+)
+add(
+    "market-batch-import",
+    "批量导入历史行情归档",
+    "data",
+    "由已声明的本地授权数据创建新的不可变SQLite归档；缺日拒绝，不覆盖旧档案。",
+    (file("batch_manifest","本地批量历史行情清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "retrospective-mainboard-audit",
+    "公开历史样本质量审计（非PIT）",
+    "data",
+    "不假造历史可得时点或名单；检查有限公开样本实际缺行及普通价格带连续性。",
+    (file("retro_manifest","本地公开历史样本清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "retrospective-mainboard-replay",
+    "A股历史小样本规则回放（非PIT）",
+    "strategy",
+    "仅回放明确非PIT的完整观察样本与预设固定规则；不验证市场广泛收益、自动晋级或真实成交。",
+    (file("retro_manifest","本地公开历史样本清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    "retrospective-regimes",
+    "公开历史样本多规则跨年对照",
+    "strategy",
+    "固定2024开发和2025新评价，反转、风险调整、样本广度与强基准；非PIT、不自动晋级。",
+    (file("retro_manifest","本地两期研究清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
+    SNAPSHOT,
+    "盘中快照与板块覆盖",
+    "data",
+    "本地授权的批次快照、时间戳、覆盖、午休/重开审查；仅展示，不是收盘日线或实时预测。",
+    (
+        file("scan_manifest", "快照清单 JSON", ".json", required=True),
+        file("scan_roster", "当日主板与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "盘中快照 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
+    MINUTE_FEED,
+    "分钟数据连续性审计",
+    "data",
+    "本地明确授权的批次记录；核对跨时段缺失、迟到、冲突及追加断点，不代表实时接入。",
+    (
+        file("feed_manifest", "分钟审计清单 JSON", ".json", required=True),
+        file("feed_calendar", "显式交易日历 JSON", ".json", required=True),
+        file("feed_batches", "分钟接收批次 JSONL", ".jsonl", required=True),
+        file("feed_prior", "上一截止的审计回执（可选）", ".json"),
+        file("feed_verify", "同截止待复验报告（可选）", ".json"),
     ),
 )
 add(
@@ -213,6 +330,71 @@ add(
     "strategy",
     "预登记多因子目录与双成本研究。",
     SOURCE + CATALOG + WINDOWS + CONF,
+    advanced=True,
+)
+add(
+    "strategy-evolution",
+    "策略自主迭代学习",
+    "strategy",
+    "自动多轮：训练挖掘、冻结候选、不同时间段双成本验证、保留或回退；仅研究，不自动实盘部署。",
+    SOURCE
+    + (
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+        integer("cycles", "自主迭代轮数", 3, 2, 4),
+    )
+    + CONF,
+)
+add(
+    "strategy-learning",
+    "持续学习（更新行情）",
+    "strategy",
+    "首次冻结训练候选；再次导入同一标的的追加完整日线后自动复验、迭代；没有成熟新增数据时等待，不重复学习，不改变模拟账本。",
+    (
+        file("csv", "同标的连续历史日线 CSV（必须）", ".csv", required=True),
+        file("profile", "固定市场规则 JSON（必须）", ".json", required=True),
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+    )
+    + CONF,
+    advanced=True,
+)
+add(
+    "archive-strategy-learning",
+    "归档行情持续学习",
+    "strategy",
+    "验证授权本地A股归档、交易日日历和普通涨跌停连续性；首日仅作前收锚点，成熟新增日线自动续接同一研究账本。",
+    (
+        file("archive", "原始冻结行情归档 SQLite", ".sqlite", required=True),
+        file("calendar", "完整追加交易日列表 JSON（含前收首日）", ".json", required=True),
+        file("profile", "同标的固定规则 JSON", ".json", required=True),
+        text("as_of", "数据已知截至 UTC（YYYY-MM-DDTHH:MM:SSZ）"),
+        integer("train", "训练窗口", 80, 60, 240),
+        integer("test", "验证窗口", 40, 22, 120),
+        integer("gap", "隔离窗口", 1, 1, 30),
+        choice(
+            "feedback_mode", "CGK 训练反馈（确认数据有权用于本地训练门限学习）", ("关闭", "授权本地训练门限"), "关闭"
+        ),
+        integer("feedback_budget", "每次 CGK 门限回执额度（0仅审计）", 32, 0, 128),
+    )
+    + CONF,
+    advanced=True,
+)
+add(
+    "promotion-review",
+    "学习候选晋级与回退复核",
+    "strategy",
+    "独立逐轮复算冻结研究账本；两次不同合格事件才确认研究候选。只读，不改变账本或交易。",
+    (
+        file("journal", "停写并完成检查点的学习账本 SQLite", ".sqlite", required=True),
+        file("csv", "同标的连续历史日线 CSV", ".csv", required=True),
+        file("profile", "同标的固定规则 JSON", ".json", required=True),
+        file("archive", "原始冻结行情归档 SQLite（可选）", ".sqlite"),
+        text("archive_as_of", "归档已知截至 UTC（与归档配套）", required=False),
+        file("review_report", "已有复核报告（可选）", ".json"),
+    ),
     advanced=True,
 )
 add(
@@ -266,6 +448,17 @@ add(
     "strategy",
     "本地外部样本清单；先冻结输入后计算。",
     (file("manifest", "外部清单", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "external-audit",
+    "独立外部证据审计",
+    "strategy",
+    "检测跨样本重复价格路径，保守阻断条件显著性推断；保留全部描述性结果。",
+    (
+        file("manifest", "外部清单", ".json", required=True),
+        choice("mode", "研究范围", ("仅检查", "验证并复算"), "仅检查"),
+    ),
     advanced=True,
 )
 add(
@@ -330,6 +523,135 @@ add(
      decimal("gross_limit","总仓上限","",False),decimal("single_limit","单标的上限","",False),
      decimal("stop_limit","回撤停机线","",False),
      Field("interval","调仓间隔（天）","int",minimum=1,maximum=60)),
+)
+add(
+    HISTORICAL,
+    "A股历史研究验证链",
+    "portfolio",
+    "按阶段复验历史排名、T+1成本、净收益、共享资金组合及板块因子对照；不等于实盘或盈利。",
+    (
+        choice("stage", "研究阶段", STAGES, STAGES[0]),
+        file("scan_manifest", "已授权日线清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场/板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "已验证收盘日线 CSV", ".csv", required=True),
+        file("scan_report", "已有报告（留空＝新建）", ".json"),
+    ),
+)
+add(
+    "winrate-distillation",
+    "策略蒸馏与净盈利胜率对照",
+    "strategy",
+    "按时间隔离训练两种教师及轻量学生；可选授权外部教师训练预测；固定5槽、原/双成本样本外对照，不自动晋级。",
+    (
+        file("scan_manifest", "本地主板历史清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日证券名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("teacher_export", "授权外部教师训练预测（可选）", ".json"),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "multi-teacher-fusion",
+    "多教师可靠性融合与胜率对照",
+    "strategy",
+    "授权二至四个外教师；前向训练损失与相关分组仅用此前成熟样本，等权学生并列对照；无自动晋级。",
+    (
+        file("scan_manifest", "本地主板历史清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日证券名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("teacher_bundle", "授权外部教师组合（可选）", ".json"),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "liquidity-flow-audit",
+    "真实历史量价与流向质量审计",
+    "data",
+    "验证已授权固定期间单池OHLC、双向量/金额/笔数、时间连续、EVO成交量映射；非实时流动性储备证明。",
+    (file("flow_manifest", "本地同目录数据清单 JSON", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "liquidity-teacher-replay",
+    "量价流向模型执行复验",
+    "strategy",
+    "复算冻结五日决策、成本、风险、完整平仓周期；训练和阈值选择未重新验收。",
+    (
+        file("flow_manifest", "本地同目录数据清单 JSON", ".json", required=True),
+        file("liquidity_report", "冻结模型研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
+    "multi-asset-relative-audit",
+    "多资产逐日覆盖与缺失审计",
+    "data",
+    "按声明的资产集合及日期核对真实观测文件，缺失日不填补，不计算分数或收益。",
+    (file("relative_manifest", "本地多资产清单 JSON", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "multi-asset-relative-replay",
+    "多资产相对强弱与资金组合研究复验",
+    "strategy",
+    "固定两资产同日面板、成本压力与分段校准复算；分数模型训练未重新验证，无真实交易能力证明。",
+    (
+        file("relative_manifest", "本地多资产清单 JSON", ".json", required=True),
+        file("relative_report", "冻结研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
+    "spot-teacher-replay",
+    "真实历史单资产模型执行复验",
+    "strategy",
+    "选择本地真实历史代理CSV和已冻结研究报告；独立重放成本、成交、回撤及完整平仓胜率。不能证明重新训练。",
+    (
+        file("spot_csv", "授权单资产日线 CSV", ".csv", required=True),
+        file("spot_report", "冻结模型研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
+    "strategy-sleeve-allocation",
+    "策略组合配权与资金储备",
+    "portfolio",
+    "仅训练期已复验策略，按信号重叠与双成本净收益相关性筛选；固定槽权重，闲置权重留现金，不读取未来数据。",
+    (file("allocation_plan","本地组合研究计划 JSON",".json",required=True),
+     file("allocation_policy","自定冻结配权规则（可选）",".json")),
+)
+add(
+    "strategy-sleeve-evaluate",
+    "冻结策略组合后续复盘",
+    "portfolio",
+    "复算训练配置后才打开声明的后续行情；原始/双成本、同风险等权基准、费用后仓位与现金约束。",
+    (file("allocation_plan","同一组合研究计划 JSON",".json",required=True),
+     file("allocation_report","冻结配权报告 JSON",".json",required=True)),
+)
+add(
+    "portfolio-attribution",
+    "组合盈亏归因与同成本基准复盘",
+    "portfolio",
+    "逐日精确拆解隔夜/日内/费用/滑点，逐资产和月度超额贡献，回撤恢复与跟踪误差；同标的同成本基准。",
+    (
+        runid("run", "已生成的组合研究目录", ("portfolio-",)),
+        file("attribution_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
+    "portfolio-shock",
+    "组合极端行情冲击",
+    "portfolio",
+    "冻结既有组合清单和历史持仓；在每个收盘估值施加预先声明的价格冲击（非实际成交、非预测）。",
+    (
+        runid("run", "已生成的组合研究目录", ("portfolio-",)),
+        file("shock_plan", "明确冲击方案 JSON（留空＝固定10%与25%示例）", ".json"),
+        file("shock_report", "已有冲击报告（可选）", ".json"),
+    ),
+    advanced=True,
 )
 add(
     "portfolio-study",
@@ -488,16 +810,24 @@ add(
     "历史行情模拟：创建并启动",
     "history-paper",
     "冻结历史输入，模拟会话逐步对账。",
-    HP + (integer("sessions", "每轮会话数", 64, 1, 2000),),
+    HP + (integer("sessions", "每轮会话数（最多256）", 64, 1, 256),),
 )
 add(
     "history-resume",
     "继续历史模拟",
     "history-paper",
     "相同数据、相同绑定账本续跑。",
-    HP + (integer("sessions", "每轮会话数", 64, 1, 2000),),
+    HP + (integer("sessions", "每轮会话数（最多256）", 64, 1, 256),),
 )
 add("history-verify", "只读复验历史模拟", "history-paper", "不追加会话。", HP, advanced=True)
+add(
+    "quote-import-batch",
+    "批量刷新本地授权行情",
+    "live",
+    "同一来源市场最多6500条报价，单事务校验，失败/重复/时效状态明确，不调用网络或交易。",
+    (alias("报价缓存标识"),file("quote_batch","授权本地行情批次 JSON",".json",required=True)),
+    advanced=True,
+)
 add(
     "quote-import",
     "导入授权本地报价",
@@ -517,12 +847,20 @@ add(
         text("instrument", "标的", "BTC-USDT"),
     ),
 )
+
 add(
     "replay",
     "历史报告独立复验",
     "history",
     "按明确记录调用对应验证器，所有结果为本地研究。",
     (runid("run", "工作区报告"),),
+)
+add(
+    "task-history",
+    "查看跨会话任务记录",
+    "history",
+    "只读显示开始、完成与未确认状态。不自动重跑，也不代表报告已经重新验证。",
+    (integer("limit", "最近任务数", 30, 1, 100),),
 )
 
 add(
@@ -571,10 +909,7 @@ class LocalTools:
         if p.is_symlink() or p.resolve() != p.absolute():
             raise ValueError("不接受符号链接或跨目录重定向")
         if f.kind == "file" and (
-            not p.is_file()
-            or p.suffix.lower() not in f.extensions
-            or p.stat().st_size
-            > ((160 if action == "market-scan" and key in {"scan_bars", "scan_roster"} else 64) * 1024**2)
+            not p.is_file() or p.suffix.lower() not in f.extensions or p.stat().st_size > file_limit(action, key)
         ):
             raise ValueError("文件类型或大小不符合约束")
         if f.kind == "folder" and not p.is_dir():
@@ -618,14 +953,18 @@ class LocalTools:
     def runs(self):
         result = []
         for p in self.workspace.iterdir():
-            if (
-                RUN_PATTERN.fullmatch(p.name)
-                and not p.is_symlink()
-                and p.is_dir()
-                and p.resolve().parent == self.workspace
-            ):
-                result.append(p.name)
-        return sorted(result, reverse=True)[:300]
+            try:
+                if (
+                    RUN_PATTERN.fullmatch(p.name)
+                    and not p.is_symlink()
+                    and p.is_dir()
+                    and p.resolve().parent == self.workspace
+                ):
+                    # UUID lexical order is random, not creation/update order.
+                    result.append((p.stat().st_mtime_ns, p.name))
+            except OSError:
+                continue
+        return [name for _, name in sorted(result, reverse=True)[:300]]
 
     def _parse(self, action, values):
         if not isinstance(action, str) or action not in ACTIONS or type(values) is not dict:
@@ -733,7 +1072,7 @@ class LocalTools:
             "automatic_installation": False,
         }
 
-    def execute(self, action, values):
+    def execute(self, action, values, *, recoverable_id=None):
         a = self._parse(action, values)
         w = self.workspace
         csv, profile = a.get("csv"), a.get("profile")
@@ -756,8 +1095,6 @@ class LocalTools:
             with target.open("xb") as stream:
                 stream.write(encoded(report))
             return {"path":target,"report":report}
-        if action == "preview":
-            return svc.preview(csv, profile)
         if action == "cn-daily":
             from .cn_daily import run
             from .report import digest
@@ -767,6 +1104,240 @@ class LocalTools:
             if result.get("tracking"):
                 result = {**result, "tracking": {**result["tracking"], "today": result["tracking"]["today"][:12]}}
             return result
+        if action == "task-history":
+            from .desktop_task_log import DesktopTaskLog
+
+            return {"schema": "evoquant.desktop-task-history/1", "tasks": DesktopTaskLog(w).recent(a["limit"])}
+        if action == "preview":
+            return svc.preview(csv, profile)
+        if action in (HISTORICAL, SNAPSHOT):
+            from .market_audit_ui import execute
+
+            if recoverable_id is not None and (
+                not isinstance(recoverable_id, str) or not re.fullmatch(r"[a-f0-9]{32}", recoverable_id)
+            ):
+                raise ValueError("invalid internal recoverable job identity")
+            return execute(
+                action,
+                a,
+                self._owned_path(action, recoverable_id or uuid4().hex, ".json"),
+                recoverable=recoverable_id is not None,
+            )
+        if action == MINUTE_FEED:
+            from .market_audit_ui import execute_feed
+
+            return execute_feed(a, self._owned_path(MINUTE_FEED, uuid4().hex, ".json"))
+        if action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
+            from .liquidity_flow import _read_report, audit_manifest, replay_report
+            from .strategy_research import write_report
+
+            result = (audit_manifest(a["flow_manifest"]) if action == "liquidity-flow-audit"
+                      else replay_report(a["flow_manifest"], _read_report(a["liquidity_report"])))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
+        if action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
+            from .multi_asset_relative import audit_manifest, read_report, replay
+            from .strategy_research import write_report
+
+            result = (audit_manifest(a["relative_manifest"]) if action == "multi-asset-relative-audit"
+                      else replay(a["relative_manifest"], read_report(a["relative_report"])))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
+        if action == "spot-teacher-replay":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .spot_teacher_replay import verify_execution
+            from .strategy_research import write_report
+
+            report = json.loads(ms._read(a["spot_report"], file_limit(action, "spot_report")),
+                                object_pairs_hook=ra._unique)
+            result = verify_execution(ms._read(a["spot_csv"], file_limit(action, "spot_csv")), report)
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
+        if action == "multi-teacher-fusion":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .report import encoded
+            from .teacher_fusion import evaluate
+
+            cfg = json.loads(ms._read(a["scan_manifest"], file_limit(action, "scan_manifest")),
+                             object_pairs_hook=ra._unique)
+            report = evaluate(cfg, ms._read(a["scan_roster"], file_limit(action, "scan_roster")),
+                              ms._read(a["scan_bars"], file_limit(action, "scan_bars")),
+                              ms._read(a["teacher_bundle"], file_limit(action, "teacher_bundle"))
+                              if a["teacher_bundle"] else None)
+            raw = encoded(report)
+            if a["scan_report"] and ms._read(a["scan_report"], file_limit(action, "scan_report")) != raw:
+                raise ValueError("多教师研究报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            with target.open("xb") as f:
+                f.write(raw)
+            compact = {k: report[k] for k in ("schema", "target", "dataset_kind", "as_of", "summaries",
+                       "declared_history_gate", "automatic_promotion", "live_eligible", "warning")}
+            compact["training"] = {k: report["training"][k] for k in ("status", "sampled", "known",
+                                   "oof_samples", "teacher_training_keys_sha256", "teachers", "external_teachers")
+                                   if k in report["training"]}
+            return {"path": target, "verified": a["scan_report"] is not None, "report": compact}
+        if action == "winrate-distillation":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .report import encoded
+            from .winrate_distillation import evaluate
+
+            cfg = json.loads(ms._read(a["scan_manifest"], file_limit(action, "scan_manifest")),
+                             object_pairs_hook=ra._unique)
+            report = evaluate(cfg, ms._read(a["scan_roster"], file_limit(action, "scan_roster")),
+                              ms._read(a["scan_bars"], file_limit(action, "scan_bars")),
+                              ms._read(a["teacher_export"], file_limit(action, "teacher_export"))
+                              if a["teacher_export"] else None)
+            raw = encoded(report)
+            if a["scan_report"] and ms._read(a["scan_report"], file_limit(action, "scan_report")) != raw:
+                raise ValueError("蒸馏研究报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            with target.open("xb") as f:
+                f.write(raw)
+            compact = {k: report[k] for k in ("schema", "target", "dataset_kind", "as_of", "summaries",
+                       "declared_history_gate", "automatic_promotion", "live_eligible", "warning")}
+            compact["training"] = {k: report["training"][k] for k in ("status", "sampled", "known",
+                                   "oof_samples", "teacher_training_keys_sha256", "external_teacher")
+                                   if k in report["training"]}
+            return {"path": target, "verified": a["scan_report"] is not None, "report": compact}
+        if action == "promotion-review":
+            from .market import load_market, load_profile
+            from .promotion_review import review
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            report = review(
+                a["journal"],
+                load_market(csv, load_profile(profile)),
+                archive=a["archive"],
+                archive_as_of=a["archive_as_of"],
+            )
+            if a["review_report"] and encoded(read_object(a["review_report"], REPORT_LIMIT)) != encoded(report):
+                raise ValueError("学习晋级复核报告不一致")
+            target = self._owned_path("promotion-review", uuid4().hex, ".json")
+            write_report(target, report)
+            return {
+                "path": target,
+                "verified": a["review_report"] is not None,
+                "研究状态": report["status"],
+                "事件数": report["event_count"],
+                "自动部署": False,
+                "实盘资格": False,
+                "report": report,
+            }
+        if action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+            from .strategy_sleeve_allocation import allocate, evaluate
+
+            if action=="strategy-sleeve-allocation":
+                report=allocate(a["allocation_plan"],read_object(a["allocation_policy"],65536) if a["allocation_policy"] else None)
+                summary=report
+            else:
+                allocation=read_object(a["allocation_report"],REPORT_LIMIT)
+                report=evaluate(a["allocation_plan"],allocation)
+                summary={k:v for k,v in report.items() if k!="portfolio"}
+                summary["portfolio"]={"results":{k:{"metrics":v["metrics"]} for k,v in report["portfolio"]["results"].items()},
+                                      "execution_integrity":report["portfolio"]["execution_integrity"]}
+            target=self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":summary}
+        if action in ("financial-cognition", "financial-cognition-stress"):
+            from .financial_cognition import evaluate, read, stress_scenarios
+            from .strategy_research import write_report
+
+            operation = stress_scenarios if action == "financial-cognition-stress" else evaluate
+            report = operation(read(a["cognition_input"]))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, report)
+            return {"path":target,"verified":False,"report":report}
+        if action == "company-analysis":
+            from .company_analysis import analyze_company_file, company_quote_context, research_context
+            from .strategy_research import write_report
+
+            report=analyze_company_file(a["company_input"])
+            if a["company_selection"] or a["company_allocation"]:
+                report["research_context"]=research_context(report,a["company_selection"],a["company_allocation"])
+            cache, provider = a["company_quote_cache"], a["company_quote_provider"]
+            if cache or provider:
+                from .live_data import QuoteStore
+
+                if not cache or not provider or not ALIAS.fullmatch(cache):
+                    raise ValueError("须同时指定合法报价缓存标识与来源")
+                report["current_quote_context"] = company_quote_context(
+                    report, QuoteStore(self._owned_path("quotes",cache)), provider)
+            target=self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":report}
+        if action == "retrospective-regimes":
+            from .retrospective_regimes import evaluate, load
+            from .strategy_research import write_report
+
+            report = evaluate(*load(a["retro_manifest"]))
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            summary = {k:v for k,v in report.items() if k != "outputs"}
+            summary["outputs"] = {stage:{arm:{cost:{"summary":r["summary"]} for cost,r in costs.items()}
+                                  for arm,costs in arms.items()} for stage,arms in report["outputs"].items()}
+            return {"path":target,"verified":False,"report":summary}
+        if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay"):
+            from .retrospective_mainboard import audit, load, replay
+            from .strategy_research import write_report
+
+            spec,bars=load(a["retro_manifest"])
+            report = replay(spec,bars) if action=="retrospective-mainboard-replay" else audit(spec,bars)
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":report}
+        if action in ("market-batch-audit","market-batch-import"):
+            from .market_batch_import import audit_batch, import_new
+            from .strategy_research import write_report
+
+            archive = None
+            if action == "market-batch-import":
+                archive = self._owned_path(action,uuid4().hex,".sqlite3")
+                report = import_new(a["batch_manifest"],archive)
+            else:
+                report = audit_batch(a["batch_manifest"])
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            return {"path":target,"archive_path":archive.name if archive else None,"verified":False,"report":report}
+        if action == "ashare-execution-model":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .ashare_execution_model import evaluate
+            from .report import encoded
+            from .strategy_research import write_report
+
+            cfg = json.loads(ms._read(a["scan_manifest"],65536),object_pairs_hook=ra._unique)
+            report = evaluate(cfg,ms._read(a["scan_roster"],160<<20),ms._read(a["scan_bars"],160<<20))
+            expected = a["scan_report"]
+            if expected and ms._read(expected,100<<20) != encoded(report):
+                raise ValueError("A股成交条件报告不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":{k:v for k,v in report.items() if k != "records"}}
+        if action == "ashare-selection":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .ashare_selection import evaluate
+            from .report import encoded
+            from .strategy_research import write_report
+
+            cfg = json.loads(ms._read(a["scan_manifest"],65536),object_pairs_hook=ra._unique)
+            report = evaluate(cfg,ms._read(a["scan_roster"],160<<20),ms._read(a["scan_bars"],160<<20))
+            expected = a["scan_report"]
+            if expected and ms._read(expected,100<<20) != encoded(report):
+                raise ValueError("A股选股报告不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target,report)
+            # No entire historical detailed cohort arrays sent to the WebView.
+            summary = {k:v for k,v in report.items() if k != "records"}
+            return {"path":target,"verified":False,"report":summary}
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded
@@ -851,6 +1422,50 @@ class LocalTools:
                 test=a.get("test", 60),
                 gap=a.get("gap", 1),
             )
+        if action == "strategy-evolution":
+            return svc.strategy_evolution(
+                w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"], cycles=a["cycles"]
+            )
+        if action == "archive-strategy-learning":
+            from .archive_learning import convert
+            from .evolution_journal import advance, export_report
+            from .market import load_profile
+            from .market_archive import _input_json
+
+            market, capture = convert(a["archive"], _input_json(a["calendar"]), a["as_of"], load_profile(profile))
+            config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+            journal = self._owned_path("strategy-learning", "journal")
+            r = advance(
+                journal, market, config, train=a["train"], test=a["test"], gap=a["gap"], archive_receipt=capture
+            )
+            r["archive_input"] = capture
+            receipt = export_report(journal.parent, r)
+            if a["feedback_mode"] == "授权本地训练门限":
+                import sqlite3
+
+                from .evolution_feedback import learn_frozen_training
+
+                feedback_db = self._owned_path("strategy-learning", "cgk-feedback")
+                try:
+                    feedback = learn_frozen_training(
+                        market, r["journal"], feedback_db, consent=True, budget=a["feedback_budget"]
+                    )
+                except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
+                    # Research already committed independently; report a separate feedback failure.
+                    feedback = {"status": "unavailable", "error": str(exc)[:240], "automatic_deployment": False}
+                r = {**r, "cgk_feedback": feedback, "original_research_receipt": receipt.name}
+                receipt = export_report(journal.parent, r)
+            return {"path": receipt, "verified": r["replayed_state"], "source": "已验证声明归档", "report": r}
+        if action == "strategy-learning":
+            from .evolution_journal import advance, export_report
+            from .market import load_market, load_profile
+
+            market = load_market(csv, load_profile(profile))
+            config = replace(config, fee_fixed=market.profile.fixed_fee, fee_bps="0")
+            journal = self._owned_path("strategy-learning", "journal")
+            r = advance(journal, market, config, train=a["train"], test=a["test"], gap=a["gap"])
+            receipt = export_report(journal.parent, r)
+            return {"path": receipt, "verified": r["replayed_state"], "source": "声明的本地市场档案", "report": r}
         if action == "decision-study":
             return svc.decision_experiment(w, csv, profile, config, train=a["train"], test=a["test"], gap=a["gap"])
         if action == "decision-learn":
@@ -898,6 +1513,8 @@ class LocalTools:
             )
         if action == "external":
             return svc.external_experiment(w, a["manifest"])
+        if action == "external-audit":
+            return svc.external_evidence_experiment(w, a["manifest"], evaluate=a["mode"] == "验证并复算")
         if action == "exploration-review":
             return svc.exploration_review(w, a["run"], a["manifest"])
         if action == "external-commit":
@@ -925,6 +1542,65 @@ class LocalTools:
                 manifest=a.pop("manifest") or write_demo(Path(tmp)/"demo")
                 db=self._owned_path("managed",a.pop("alias"))
                 return advance(manifest,db,**a)
+        if action == "portfolio-attribution":
+            from .portfolio_attribution import audit
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            result = audit(a["run"] / "manifest.json")
+            if a["attribution_report"] and encoded(read_object(a["attribution_report"], REPORT_LIMIT)) != encoded(result):
+                raise ValueError("组合盈亏归因报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            summary = {k: result[k] for k in ("schema", "currency", "assets", "benchmark", "warning")}
+            summary["pairs"] = {
+                k: {n: v[n] for n in ("strategy_totals_minor", "benchmark_totals_minor", "excess_totals_minor",
+                    "excess_by_asset_minor", "end_return_difference", "relative_wealth_minus_one", "risk", "monthly")}
+                for k, v in result["pairs"].items()
+            }
+            return {"path": target, "verified": a["attribution_report"] is not None, "report": summary}
+        if action == "portfolio-shock":
+            from .portfolio_shock import audit, default_plan
+            from .report import encoded
+            from .strategy_research import REPORT_LIMIT, read_object, write_report
+
+            manifest = a["run"] / "manifest.json"
+            plan = read_object(a["shock_plan"]) if a["shock_plan"] else default_plan(manifest)
+            result = audit(manifest, plan)
+            if a["shock_report"] and encoded(read_object(a["shock_report"], REPORT_LIMIT)) != encoded(result):
+                raise ValueError("组合冲击报告复验不一致")
+            target = self._owned_path("portfolio-shock", uuid4().hex, ".json")
+            write_report(target, result)
+            summary = {
+                k: result[k] for k in ("schema", "currency", "session", "scenarios", "warning", "automatic_promotion")
+            }
+            summary["results"] = {
+                key: {
+                    "scenarios": {
+                        ident: {
+                            "status": case["status"],
+                            "exposed_sessions": case["exposed_sessions"],
+                            "loss_limit_breach_sessions": case["loss_limit_breach_sessions"],
+                            "drawdown_limit_breach_sessions": case["drawdown_limit_breach_sessions"],
+                            "stressed_cap_breach_sessions": case["stressed_cap_breach_sessions"],
+                            "worst_loss": case["worst_loss_witness"]["immediate_loss"]
+                            if case["worst_loss_witness"]
+                            else None,
+                            "worst_drawdown": case["worst_drawdown_witness"]["drawdown_from_unshocked_high_water"]
+                            if case["worst_drawdown_witness"]
+                            else None,
+                        }
+                        for ident, case in variant["scenarios"].items()
+                    }
+                }
+                for key, variant in result["results"].items()
+            }
+            return {
+                "path": target,
+                "verified": a["shock_report"] is not None,
+                "source": "local declared portfolio research",
+                "report": summary,
+            }
         if action in {"portfolio", "portfolio-study"}:
             overrides = {} if a["allocation_mode"] == "原清单" else {"allocation_mode": a["allocation_mode"]}
             for name in ("rebalance_every", "max_asset_weight"):
@@ -1027,7 +1703,7 @@ class LocalTools:
             if a["calendar"]:
                 args.extend(["--calendar", a["calendar"]])
             if action == "history-create":
-                args.append("--create")
+                args.append("--create-only")
             return svc.invoke(*args)
         if action == "update-check":
             return self.check_update()
@@ -1049,6 +1725,21 @@ class LocalTools:
                 1,
                 accepted_statuses=(0, 3),
             )
+        if action == "quote-import-batch":
+            from .live_data import QuoteStore, read_local_quote_batch
+
+            quotes=read_local_quote_batch(a["quote_batch"])
+            path=self._owned_path("quotes",a["alias"])
+            store=QuoteStore(path) if path.exists() else QuoteStore.create(path)
+            rows=store.ingest_local_batch(quotes)
+            counts={}
+            for r in rows:
+                k=r["last_result"]
+                counts[k]=counts.get(k,0)+1
+            return {"schema":"evoquant.local-quote-batch-result/1","count":len(rows),
+                    "result_counts":counts,"fresh_for_display":sum(r["fresh_for_display"] for r in rows),
+                    "visible_statuses":rows[:20],"additional_statuses":max(0,len(rows)-20),
+                    "network_calls":0,"execution_enabled":False}
         if action == "quote-import":
             return svc.invoke(
                 "live-import",
@@ -1085,7 +1776,9 @@ class LocalTools:
                 ("transfer-", svc.reopen_transfer),
                 ("strategy-", svc.reopen_strategy),
                 ("decision-", svc.reopen_decision),
+                ("evolution-", svc.reopen_evolution),
                 ("portfolio-", svc.reopen_portfolio),
+                ("external-audit-", svc.reopen_external_evidence),
                 ("external-", svc.reopen_external),
                 ("explore-", svc.reopen_exploration),
                 ("mining-", svc.reopen_mining),
@@ -1274,6 +1967,215 @@ def visible_result(value):
         )
 
     if isinstance(data, dict):
+        from .market_audit_ui import rows as market_audit_rows
+
+        table.extend(market_audit_rows(data))
+        if data.get("schema") == "evoquant.liquidity-flow-audit/1":
+            for period in data["periods"]:
+                table.append({"阶段": period["role"], "开始": period["start"], "结束": period["end"],
+                              "完整日": period["days"], "成交笔数": period["swaps"],
+                              "交易者侧买UNI笔数": period["buy_uni_swaps"], "交易者侧卖UNI笔数": period["sell_uni_swaps"],
+                              "UNI量": period["base_volume"], "USDC量": period["quote_volume"],
+                              "数量方向净差占比": percent(period["quantity_imbalance"]), "逐日对账": "通过"})
+        if data.get("schema") == "evoquant.liquidity-teacher-execution-replay/1":
+            for stage, arms in data["outputs"].items():
+                for arm, a in arms.items():
+                    for cost, result in a["costs"].items():
+                        m,c=result["metrics"],result["cycles"]
+                        table.append({"阶段": stage, "成本": cost, "模型": arm,
+                                      "执行复验": "通过（非重新训练）", "模拟净收益": percent(m["net_return"]),
+                                      "回撤": percent(m["max_drawdown"]), "目标活跃天": a["active_decision_days"],
+                                      "完整平仓周期": c["closed_cycles"], "盈利周期": c["wins"],
+                                      "平仓胜率": percent(c["closed_cycle_win_rate"])})
+        if data.get("schema") == "evoquant.multi-asset-relative-coverage/1":
+            for period in data["periods"]:
+                table.append({"资产": period["symbol"], "阶段": period["role"],
+                              "应有日数": period["expected"], "观察日数": period["observed"],
+                              "缺失日数": len(period["missing_dates"]), "完整": period["complete"]})
+        if data.get("schema") == "evoquant.multi-asset-relative-replay/1":
+            for stage, arms in data["outputs"].items():
+                for arm, costs in arms.items():
+                    for cost, result in costs.items():
+                        table.append({"阶段": stage, "模型": arm, "成本": cost,
+                                      "执行复验": "通过（非重新训练）", "模拟净收益": percent(result["net_return"]),
+                                      "回撤": percent(result["max_drawdown"]), "已完成周期": result["closed_cycles"],
+                                      "盈利周期": result["wins"], "胜率": percent(result["win_rate"]),
+                                      "盈亏比": result["payoff_ratio"], "盈利因子": result["profit_factor"]})
+        if data.get("schema") == "evoquant.spot-teacher-execution-replay/1":
+            for stage, group in data["outputs"].items():
+                for cost, arms in group["costs"].items():
+                    for arm, result in arms.items():
+                        m, c = result["metrics"], result["cycles"]
+                        table.append({"阶段": stage, "成本": cost, "模型": arm,
+                                      "执行复验": "已通过（未重新训练）", "模拟净收益": percent(m["net_return"]),
+                                      "回撤": percent(m["max_drawdown"]), "完整平仓周期": c["closed_cycles"],
+                                      "盈利周期": c["wins"], "平仓胜率": percent(c["closed_cycle_win_rate"]),
+                                      "期末未平仓": c["open_cycle"], "手续费": m["fees"]})
+        if data.get("schema") == "evoquant.portfolio-attribution/1":
+            for variant, pair in data["pairs"].items():
+                for asset, components in pair["excess_by_asset_minor"].items():
+                    table.append({"成本": variant, "范围": asset,
+                                  "隔夜超额（分）": components["overnight_minor"],
+                                  "日内超额（分）": components["intraday_minor"],
+                                  "手续费差（分）": components["fee_impact_minor"],
+                                  "滑点差（分）": components["slippage_impact_minor"],
+                                  "净超额（分）": components["net_pnl_minor"]})
+                for month in pair["monthly"]:
+                    v = month["excess_components_minor"]
+                    table.append({"成本": variant, "范围": month["month"],
+                                  "隔夜超额（分）": v["overnight_minor"], "日内超额（分）": v["intraday_minor"],
+                                  "手续费差（分）": v["fee_impact_minor"], "滑点差（分）": v["slippage_impact_minor"],
+                                  "净超额（分）": v["net_pnl_minor"]})
+        if data.get("schema") in ("evoquant.winrate-distillation/1", "evoquant.multi-teacher-fusion/1"):
+            arm_names = {"student": "蒸馏学生", "equal_student": "等权学生", "hard_only": "硬标签同构基线",
+                         "teacher_ensemble": "双教师集成", "expected_net": "预期净收益基线", "heuristic": "固定因子"}
+            for block, study in data["summaries"].items():
+                for cost, variant in study["costs"].items():
+                    for arm, m in variant["arms"].items():
+                        table.append({"阶段": block, "成本倍数": cost, "模型": arm_names[arm],
+                                      "计划槽位": m["planned_slots"], "盈利成交": m["wins"],
+                                      "计划胜率下界": percent(m["planned_win_lower"]),
+                                      "计划胜率上界": percent(m["planned_win_upper"]),
+                                      "已平仓胜率": percent(m["closed_net_positive_rate"]),
+                                      "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
+                                      "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.strategy-sleeve-allocation/1":
+            for asset in data["assets"]:
+                table.append({"资产":asset["symbol"],"活跃策略":asset["active_slots"],
+                              "单槽投票权":percent(asset["slot_vote"]),"预留现金投票":percent(asset["cash_vote"]),
+                              "最大资产研究目标":percent(asset["maximum_asset_target_if_all_votes_on"]),
+                              "全局现金储备目标":percent(data["policy"]["global_cash_reserve"])})
+                for c in asset["checks"]:
+                    table.append({"资产":asset["symbol"],"训练候选":c["candidate"][:12],"状态":c["status"],
+                                  "原因":"；".join(c["reasons"]) or "—"})
+        if data.get("schema") == "evoquant.strategy-sleeve-evaluation/1":
+            for arm,x in data["portfolio"]["results"].items():
+                m=x["metrics"]
+                table.append({"研究策略":arm,"净收益":percent(m["net_return"]),
+                              "最大回撤":percent(m["max_drawdown"]),"模拟成交":m["fills"],
+                              "费用后超限成交":m["post_buy_cap_breach_fills"],"标记超限会话":m["marked_cap_breach_sessions"]})
+        if data.get("schema") == "evoquant.financial-cognition/1":
+            table.append({"证券":data["request"]["instrument"],"时点":data["request"]["as_of"],
+                          "研究状态":data["disposition"],"路径":data["route"],"研究分数":data["research_score"],
+                          "两倍成本假设后净边际bps":data["declared_double_cost_edge_bps"],
+                          "概率已校准":False,"模型调用":data["model_calls"]})
+            for family, proposal in data["experts"].items():
+                table.append({"专家类别":family,"版本":proposal["version"],"分数":proposal["score"],
+                              "依据":"、".join(proposal["evidence_ids"])})
+            for reason in data["reasons"]:
+                table.append({"待研究原因":reason})
+            for path in data["declared_world_paths"]:
+                table.append({"声明关联":" → ".join(path["nodes"]),"依据":"、".join(path["evidence_ids"])})
+        if data.get("schema") == "evoquant.financial-cognition-sensitivity/1":
+            for case in data["cases"]:
+                table.append({"固定情景":case["case"],"研究状态":case["disposition"],
+                              "原因":"、".join(case["reasons"]),"两倍成本假设后净边际bps":case["double_cost_edge_bps"]})
+        if data.get("schema") == "evoquant.company-analysis/1":
+            company=data["company"]
+            table.append({"公司":company["name"],"证券":company["symbol"],"行业":company.get("industry"),
+                          "业务":company.get("business_summary"),"财务口径":company.get("financial_scope"),"来源":company["source"],"截止":data["as_of"],
+                          "财务距期末天":data["financial_age_days"],"行情年龄天":data["market_age_days"],
+                          "来源认证":False})
+            for k,m in data["metrics"].items():
+                v=m["value"]
+                display=percent(v) if m["unit"]=="ratio" else (None if v is None else f"{v:,.4g} {m['unit']}")
+                table.append({"指标":m["label"],"数值":display,"状态":m["status"],"公式":m["formula"],"说明":m["detail"]})
+            for r in data["financial_flags"]:
+                table.append({"关注项":r["label"],"状态":r["status"],"值":r["value"]})
+            current=data.get("current_quote_context")
+            if current:
+                row=current["status"]
+                quote=row["quote"] or {}
+                table.append({"研究上下文":"当前独立缓存报价","行情流":row["stream"],
+                              "最新价":quote.get("last"),"源时点毫秒":quote.get("source_time_ms"),
+                              "年龄毫秒":row["quote_age_ms"],"状态":row["status"],
+                              "用途":"不回填历史估值，不自动调度"})
+            context=data.get("research_context")
+            if context:
+                if context["selection"]:
+                    item=context["selection"]
+                    table.append({"研究上下文":"选股报告","独立日期":item["session"],"原报告类别":item["dataset_kind"],
+                                  "匹配数":len(item["matches"]),"用途":"未复验，不混合评分"})
+                    for r in item["matches"]:
+                        table.append({"选股目标":r["target"],"策略":r["policy"],"排名":r["rank"],"原研究分数":r["research_score"]})
+                if context["allocation"]:
+                    item=context["allocation"]
+                    table.append({"研究上下文":"配权报告","独立训练截止":item["training_cutoff"],
+                                  "匹配数":len(item["matches"]),"用途":"未复验，不自动调度"})
+                    for r in item["matches"]:
+                        table.append({"资产":r["symbol"],"策略数":r["active_slots"],"现金投票":percent(r["cash_vote"]),
+                                      "最大资产研究目标":percent(r["maximum_asset_target_if_all_votes_on"])})
+        if data.get("schema") == "evoquant.local-quote-batch-result/1":
+            for k,n in data["result_counts"].items():
+                table.append({"接收状态":k,"条数":n,"批次总数":data["count"],
+                              "可新鲜展示":data["fresh_for_display"],"网络请求":data["network_calls"]})
+            for r in data.get("visible_statuses",[]):
+                table.append({"行情流":r["stream"],"结果":r["last_result"],"新鲜度":r["status"],
+                              "报价年龄毫秒":r["quote_age_ms"]})
+        if data.get("schema") == "evoquant.retrospective-regimes/1":
+            for stage,arms in data["outputs"].items():
+                for arm,costs in arms.items():
+                    for cost,r in costs.items():
+                        m=r["summary"]
+                        table.append({"阶段":stage,"策略":arm,"成本倍数":cost,"计划槽位":m["planned"],"闭合":m["closed"],
+                                      "已平仓盈利率":percent(m["closed_win_rate"]),"净收益":percent(m["mean_all_net_fraction"]),
+                                      "未知":m["unresolved"],"计划覆盖":percent(m["qualified_fraction"]),
+                                      "冻结候选":data["frozen_candidate"]==arm})
+        if data.get("schema") in ("evoquant.retrospective-mainboard-audit/1","evoquant.retrospective-mainboard-replay/1"):
+            audit = data["audit"] if data["schema"]=="evoquant.retrospective-mainboard-replay/1" else data
+            table.append({"声明样本数":len(audit["symbols"]),"应有记录":audit["expected_rows"],
+                          "观察记录":audit["observed_rows"],"缺失":len(audit["missing_rows"]),
+                          "普通价格带/连续性未证":len(audit["unverified_band_or_continuity"]),
+                          "历史可得性认证":"否","全市场认证":"否"})
+            for arm,costs in data.get("outputs",{}).items():
+                for cost,r in costs.items():
+                    m=r["summary"]
+                    table.append({"策略":arm,"倍数成本":cost,"计划周期":m["planned"],"已平仓":m["closed"],
+                                  "净盈利胜率":percent(m["closed_win_rate"]),"计划胜率下界":percent(m["planned_win_lower"]),
+                                  "平均全部周期净收益":percent(m["mean_all_net_fraction"]),"未结算":m["unresolved"],
+                                  "证据":"非PIT小样本"})
+        if data.get("schema") in ("evoquant.market-batch-audit/1","evoquant.market-batch-import/1"):
+            audit = data["audit"] if data["schema"]=="evoquant.market-batch-import/1" else data
+            for r in audit["daily_coverage"]:
+                table.append({"日期":r["session"],"缺整日数据":r.get("missing_capture",False),
+                              "声明应有":r.get("expected"),"实际观察":r.get("observed"),
+                              "缺失或迟到":r.get("missing_or_late")})
+            for r in audit["nonoverlapping_window_plan"]:
+                table.append({"窗口起点":r["start"],"窗口终点":r["end"],"交易日数":len(r["sessions"]),
+                              "档案完整":r["complete_capture"],"每日覆盖阈值":r["daily_coverage_threshold_met"],
+                              "可研究长度":r["scan_length_eligible"]})
+        if data.get("schema") == "evoquant.ashare-execution-model/1":
+            for key,rank in data["latest_shadow_rankings"].items():
+                for i,c in enumerate(rank["selected"],1):
+                    table.append({"模型":key,"排名":i,"代码":c["symbol"],"板块":c["sector"],"研究评分":c["score"],
+                                  "可闭合评分（非概率）":c["fill_score_uncalibrated"],
+                                  "盈利评分（非概率）":c["conditional_win_score_uncalibrated"],
+                                  "条件净收益估计":percent(c["conditional_net_estimate"])})
+            for stage,models in data["summary"].items():
+                for key,r in models.items():
+                    for cost,m in r["costs"].items():
+                        table.append({"阶段":stage,"模型":key,"成本倍数":cost,"计划数":r["planned"],
+                                      "已平仓胜率":percent(m["win_rate"]),"计划胜率下界":percent(m["planned_win_lower"]),
+                                      "净收益":percent(m["mean_all_cohort_net_return"]),"空仓":m["intentional_cash"],
+                                      "未成交":m["no_fill"],"未结算":m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.ashare-selection/1":
+            labels = {"limit_touch":"盘中触板","limit_close":"收盘封板","intraday_ge5":"盘中+5%","close_ge5":"收盘+5%"}
+            policies = {"baseline":"原排名","diversified":"板块分散","balanced":"风险均衡","regime":"广度联动"}
+            for t,group in data["latest_shadow_rankings"].items():
+                for p,rank in group.items():
+                    for i,c in enumerate(rank["selected"],1):
+                        table.append({"目标":labels[t],"策略":policies[p],"排名":i,"代码":c["symbol"],"板块":c["sector"],
+                                      "研究分数（非概率）":c["score"],"板块上涨占比":percent(c["sector_breadth"]),
+                                      "量比":c["volume_ratio"],"风险扣分":c["risk_penalty"],"入选校准策略":data["chosen"][t]==p,
+                                      "独立留出门禁":data["research_gates"][t]})
+            for stage,targets in data["summary"].items():
+                for t,group in targets.items():
+                    for p,r in group.items():
+                        for cost,m in r["costs"].items():
+                            table.append({"阶段":stage,"目标":labels[t],"策略":policies[p],"成本倍数":cost,
+                                          "计划数":r["planned"],"事件命中下界":percent(r["hit_lower"]),
+                                          "已平仓胜率":percent(m["win_rate"]),"净收益":percent(m["mean_all_cohort_net_return"]),
+                                          "空仓数":m["intentional_cash"],"未结算":m["unresolved_slots"]})
         if data.get("schema") == "evoquant.market-scan-report/1":
             labels = {
                 "limit_touch": "盘中触板",
@@ -1317,6 +2219,79 @@ def visible_result(value):
                         "通用组合兼容": "拒绝",
                         "数据问题": issue["message"],
                         "执行口径问题": "—",
+                    }
+                )
+        if data.get("schema") == "evoquant.evolution-journal/1":
+            archive_input = data.get("archive_input")
+            if archive_input:
+                table.append(
+                    {
+                        "归档范围": archive_input["dataset_kind"],
+                        "数据截至": archive_input["as_of"],
+                        "前收锚点": archive_input["anchor"],
+                        "有效日线": archive_input["learning_sessions"],
+                    }
+                )
+            table.append(
+                {
+                    "状态": "等待新增成熟日线"
+                    if data["status"] == "waiting_for_mature_sessions"
+                    else "本地轮次额度已到上限",
+                    "剩余日线": data["remaining_sessions"],
+                    "已完成轮次": data["completed_generations"],
+                    "冻结截止": data["pending_cutoff"],
+                    "下一候选": data["pending_challenger"]["expression"] if data["pending_challenger"] else "空仓",
+                }
+            )
+            for i, f in enumerate(data["folds"], 1):
+                table.append(
+                    {
+                        "轮次": i,
+                        "训练截至": f["train_through"],
+                        "验证截至": f["evaluate_through"],
+                        "研究决策": f["decision"],
+                        "冻结后实际时间段": "是" if f["sessions_after_freeze_clock"] else "否（历史回放）",
+                    }
+                )
+            feedback = data.get("cgk_feedback")
+            if feedback:
+                if feedback.get("status") == "unavailable":
+                    table.append({"CGK 训练反馈": "未完成", "原因": feedback["error"], "研究结果独立保留": True})
+                else:
+                    table.append(
+                        {
+                            "CGK 训练反馈": "回执完整" if feedback["complete"] else "可继续续接",
+                            "本次新增回执": feedback["new_gate_receipts"],
+                            "回执数量": sum(x["recorded_gate_receipts"] for x in feedback["records"]),
+                            "未传入验证数据": not feedback["heldout_results_ingested"],
+                            "额外模型调用": feedback["model_calls"],
+                        }
+                    )
+                    labels = {"no_fills": "无成交", "risk_stopped": "风控停止", "negative_net_return": "负收益"}
+                    for key, label in labels.items():
+                        table.append(
+                            {
+                                "训练门限": label,
+                                "观察数": feedback["known_training_failure_counts"][key],
+                                "已记录": feedback["recorded_training_failure_counts"][key],
+                            }
+                        )
+        if data.get("schema") == "evoquant.strategy-evolution/1":
+            labels = {
+                "adopt_research_challenger": "采纳研究挑战者",
+                "retain_research_incumbent": "保留旧研究策略",
+                "rollback_to_cash": "回退空仓",
+            }
+            for i, fold in enumerate(data["folds"], 1):
+                c = fold["challenger"]
+                table.append(
+                    {
+                        "轮次": i,
+                        "训练截至": fold["train_through"],
+                        "验证截至": fold["evaluate_through"],
+                        "候选": c["expression"] if c else "空仓",
+                        "双成本模拟收益": percent(fold["challenger_metrics"]["double_cost"]["net_return"]),
+                        "研究决策": labels[fold["decision"]],
                     }
                 )
         if data.get("schema") == "evoquant.decision-learning/1":
@@ -1455,6 +2430,12 @@ def visible_result(value):
             {"日期": row[0], "开盘": row[1], "收盘": row[2], "成交量": row[3], "可交易": row[4]}
             for row in value["rows"][:200]
         ]
+    elif isinstance(data, dict) and data.get("schema") == "evoquant.desktop-task-history/1":
+        table = [
+            {"任务": t["title"], "开始（UTC）": t["started_at"], "完成（UTC）": t["finished_at"],
+             "状态": t["status"], "说明": t["detail"], "报告标识": t["run"]}
+            for t in data["tasks"]
+        ]
     elif isinstance(data, dict) and isinstance(data.get("tasks"), list):
         table = data["tasks"]
     if isinstance(data, dict) and data.get("schema") == "evoquant.factor-learning/1" and "quality_blocked_folds" in data:
@@ -1479,6 +2460,7 @@ def visible_result(value):
             "最长日历间隔（天）": q["max_calendar_gap_days"],
             "最大声明延迟（秒）": q["max_declared_lag_seconds"],
         }]
+    columns = list(dict.fromkeys(k for row in table if isinstance(row, dict) for k in row))[:80]
     rows = project(table)
     if isinstance(value, dict):
         critical = {
@@ -1518,7 +2500,7 @@ def visible_result(value):
             summary["verified"] = critical["verified"]
     else:
         summary = project(value)
-    output = {"data": summary, "rows": rows, "truncated": truncated, "curves": verified_curve_series(value)}
+    output = {"data": summary, "rows": rows, "columns": columns, "truncated": truncated, "curves": verified_curve_series(value)}
     if isinstance(data, dict) and data.get("schema") in {"evoquant.vps-spot-reference/2","evoquant.vps-spot-reference/3"} and value.get("verified") is True:
         ref = data["reference"]
         assessment = ref["assessment"]

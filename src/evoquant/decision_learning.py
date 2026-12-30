@@ -14,6 +14,7 @@ from decimal import Decimal as D
 from pathlib import Path
 
 from . import ENGINE_CONTRACT_VERSION
+from .cgk_compat import require_supported
 from .data import Snapshot, synthetic
 from .engine import Config, Strategy, run
 from .market import MarketData
@@ -247,8 +248,7 @@ def learn_training(snapshot, report, db_path: Path, *, market=None, budget=MAX_B
         from agh_cgk.tasks import Fact, TaskLedger
     except ImportError as exc:
         raise ValueError("install optional CGK runtime for training receipts") from exc
-    if version != "1.2.0":
-        raise ValueError("tested CGK 1.2.0 required")
+    require_supported(version)
     if db_path.is_symlink() or (db_path.exists() and not db_path.is_file()) or (budget == 0 and not db_path.is_file()):
         raise ValueError("regular local SQLite journal required; audit needs existing file")
     db_path.parent.mkdir(parents=True, exist_ok=True)

@@ -222,14 +222,21 @@ def run_history(
     max_sessions: int = 128,
     create: bool = False,
     continuous: bool = False,
+    create_only: bool = False,
 ) -> dict:
     folder, db = Path(folder), Path(db)
     if db.resolve().is_relative_to(folder.resolve()) or (calendar and db.resolve() == Path(calendar).resolve()):
         raise ValueError("journal must not write inside the history snapshot or calendar input")
     if type(max_sessions) is not int or not 0 <= max_sessions <= 256:
         raise ValueError("max sessions must be 0..256")
-    if max_sessions == 0 and create:
+    if type(create) is not bool or type(create_only) is not bool or (create and create_only):
+        raise ValueError("choose a single explicit history creation mode")
+    if max_sessions == 0 and (create or create_only):
         raise ValueError("verification cannot create an account")
+    if db.is_symlink():
+        raise ValueError("history journal must not be a symlink")
+    if create_only and db.exists():
+        raise ValueError("history account already exists; choose resume or a new alias")
     plan = prepare_history(folder, calendar=calendar, config=config, strategy=strategy)
     binding = plan.binding
     series = None
@@ -249,10 +256,10 @@ def run_history(
             }
         )
         series = (binding, rows, manifest["as_of"])
-    if db.is_symlink():
-        raise ValueError("history journal must not be a symlink")
-    if not db.exists():
-        if not create:
+    # Strict creation uses PaperJournal's exclusive file creation even if another
+    # window created the account while this process was preparing its plan.
+    if create_only or not db.exists():
+        if not (create or create_only):
             raise ValueError("history account does not exist; use --create explicitly")
         journal = PaperJournal.create(
             db,

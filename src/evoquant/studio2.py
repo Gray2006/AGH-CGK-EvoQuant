@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ from . import __version__
 from . import desktop_service as svc
 from .dashboard import MARKETS, Snapshot, backtest_snapshot, portfolio_snapshot
 from .data import FIELDS
+from .desktop_task_log import DesktopTaskLog
 from .engine import Config
 from .market import mechanism_fixtures
 from .portfolio import DSL_SCHEMA, SCHEMA, load_portfolio
@@ -206,35 +208,75 @@ class Studio2:
         from .vps_trading import Connections
 
         self._tools = LocalTools(self._workspace)
+        self._task_log = DesktopTaskLog(self._workspace)
         self._connections = Connections()
 
     def trading(self, mode, action, origin="", token="", confirm=""):
+        if mode != "demo":
+            return {"ok":False,"error":"本版本实盘入口未开放"}
         return self._connections.request(mode, action, origin, token, confirm)
 
     def state(self) -> dict:
+        warning = ""
+        try:
+            tasks = self._task_log.recent()
+        except (OSError, ValueError, sqlite3.Error):
+            # Keep the application and existing result views available. Do not repair
+            # or silently replace a user's unreadable history database.
+            warning = "持久任务记录暂不可读取；未覆盖原记录"
+            with self._state_lock:
+                tasks = [dict(task) for task in self._tasks]
         with self._state_lock:
             return {
                 "version": __version__,
                 "snapshots": {scope: _view(snap) for scope, snap in self._snapshots.items()},
-                "tasks": [dict(task) for task in self._tasks],
+                "tasks": tasks,
+                "task_history_warning": warning,
             }
 
-    def _execute(self, title, action):
+    def _begin_task(self, operation, title, task):
+        ident = self._task_log.begin(operation, title)
+        with self._state_lock:
+            self._tasks.appendleft(task)
+        return ident
+
+    def _finish_task(self, ident, task, *, success, run_id=None):
+        try:
+            self._task_log.finish(ident, success=success, run_id=run_id)
+        except (OSError, ValueError, sqlite3.Error):
+            with self._state_lock:
+                task.update(status="待核对", detail="本地操作已返回，但任务完成回执写入失败；不会自动重跑")
+            return "任务完成回执未写入；已有报告保留，请另行复验"
+        with self._state_lock:
+            task.update(status="完成" if success else "失败",
+                        detail="本地操作已返回；报告与收益状态须另行复验" if success else "未接受此次新结果")
+        return ""
+
+    def _known_run(self, output):
+        path = output.get("path") if isinstance(output, dict) else None
+        if isinstance(path, Path):
+            try:
+                return self._tools._run_path(path.name).name if path.parent.resolve() == self._workspace else None
+            except (OSError, ValueError):
+                return None
+        return None
+
+    def _execute(self, title, action, operation):
         if not self._run_lock.acquire(blocking=False):
             return {"ok": False, "error": "已有研究执行中，请等待该项完成。"}
         task = {"title": title, "status": "运行中", "detail": "本地引擎 · 尚无结果"}
-        with self._state_lock:
-            self._tasks.appendleft(task)
+        ident = None
         try:
+            ident = self._begin_task(operation, title, task)
             record = action()
             scope = record.snapshot.market
             with self._state_lock:
                 self._snapshots[scope] = record
-                task.update(status="完成", detail="本地独立复验通过")
-            return {"ok": True, "scope": scope}
+            warning = self._finish_task(ident, task, success=True, run_id=record.snapshot.run)
+            return {"ok": True, "scope": scope, **({"message": warning} if warning else {})}
         except Exception as exc:  # noqa: BLE001
-            with self._state_lock:
-                task.update(status="失败", detail="未接受新结果")
+            if ident is not None:
+                self._finish_task(ident, task, success=False)
             return {"ok": False, "error": str(exc)[:400]}
         finally:
             self._run_lock.release()
@@ -261,7 +303,7 @@ class Studio2:
             )
             return _backtest_record(output)
 
-        return self._execute(MARKETS[scope] + " · 人工演示", run)
+        return self._execute(MARKETS[scope] + " · 人工演示", run, "demo")
 
     def reports(self) -> list:
         # Only known immediate run directories; no arbitrary paths exposed.
@@ -289,7 +331,7 @@ class Studio2:
                 return _backtest_record(svc.reopen(path))
             return _portfolio_with_prices(svc.reopen_portfolio(path))
 
-        return self._execute("历史报告复验", run)
+        return self._execute("历史报告复验", run, "replay")
 
     def tool_catalog(self) -> dict:
         return {"actions": self._tools.specs(), "runs": self._tools.runs(), "updates": self._tools.update_status()}
@@ -318,9 +360,10 @@ class Studio2:
         if not self._run_lock.acquire(blocking=False):
             return {"ok": False, "error": "已有研究执行中，请等待"}
         task = {"title": ACTIONS[action].title, "status": "运行中", "detail": "本地操作"}
+        ident = None
         try:
-            with self._state_lock:
-                self._tasks.appendleft(task)
+            if action not in {"task-history", "quote-poll"}:
+                ident = self._begin_task(action, ACTIONS[action].title, task)
             output = self._tools.execute(action, values)
             # Update the dashboard only from verified continuous reports.
             record = None
@@ -336,17 +379,19 @@ class Studio2:
             with self._state_lock:
                 if record:
                     self._snapshots[record.snapshot.market] = record
-                task.update(status="完成", detail="本地操作完成；结果状态以实际报告为准")
+            runs = self._tools.runs()
+            warning = self._finish_task(ident, task, success=True, run_id=self._known_run(output)) if ident else ""
             return {
                 "ok": True,
                 "tool": ACTIONS[action].tool,
                 "action": action,
                 "result": payload,
-                "runs": self._tools.runs(),
+                "runs": runs,
+                **({"journal_warning": warning} if warning else {}),
             }
         except Exception as exc:  # noqa: BLE001
-            with self._state_lock:
-                task.update(status="失败", detail="未接受新结果")
+            if ident is not None:
+                self._finish_task(ident, task, success=False)
             return {"ok": False, "error": str(exc)[:400]}
         finally:
             self._run_lock.release()
@@ -482,7 +527,11 @@ def _webview_smoke(
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
-        expect_js('document.querySelectorAll("nav [data-subtool]").length===14')
+        expect_js(
+            'document.querySelectorAll("nav [data-subtool]").length===15 && '
+            'new Set([...document.querySelectorAll("nav [data-subtool]")].map(x=>x.dataset.subtool)).size===15 && '
+            'document.querySelector("nav [data-subtool=company]")!==null'
+        )
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
         expect_js('document.querySelectorAll("nav [data-subtool]").length===0')
         window.evaluate_js('document.querySelector("[data-scope=CN_A]").click(); true')
@@ -500,6 +549,32 @@ def _webview_smoke(
         )
         window.evaluate_js('document.querySelector(".runbar button[data-action=preview]").click(); true')
         expect_js("!busy && toolResults.preview && toolResults.preview.ok && toolResults.preview.result.rows.length>0")
+        # Company analysis is a new real native action, not merely a navigation label.
+        company_input = bridge._workspace / f"native-company-{uuid4().hex}.json"
+        company_input.write_bytes(encoded({
+            "schema": "evoquant.company-input/1", "dataset_kind": "synthetic",
+            "as_of": "2025-05-01T12:00:00Z",
+            "company": {"symbol": "DEMO", "name": "人工验收公司", "exchange": "SYNTHETIC",
+                        "currency": "CNY", "available_at": "2020-01-01T00:00:00Z", "source": "人工验收"},
+            "annual": [
+                {"period_start": "2023-01-01", "period_end": "2023-12-31", "available_at": "2024-04-20T08:00:00Z",
+                 "source": "人工验收", "currency": "CNY", "revenue": 100, "net_income": 10},
+                {"period_start": "2024-01-01", "period_end": "2024-12-31", "available_at": "2025-04-20T08:00:00Z",
+                 "source": "人工验收", "currency": "CNY", "revenue": 120, "net_income": 12},
+            ], "market": [],
+        }))
+        company_token = bridge._tools._register_selection("company-analysis", "company_input", company_input)["token"]
+        window.evaluate_js('showTool("company"); true')
+        expect_js('selectedTool==="company" && document.querySelector(".runbar button[data-action=company-analysis]")!==null')
+        window.evaluate_js(f'writeDraft("company-analysis","company_input","{company_token}"); true')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=company-analysis]").click(); true')
+        expect_js(
+            '!busy && toolResults["company-analysis"]?.ok && '
+            'toolResults["company-analysis"].result.data.report.metrics.revenue_growth.value===0.2 && '
+            'toolResults["company-analysis"].result.data.report.source_verified===false && '
+            'document.querySelector(".result-table").textContent.includes("人工验收公司")'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         window.evaluate_js('document.querySelectorAll("nav .main-nav")[3].click(); true')
         expect_js(
             'selectedTool==="simulation" && document.querySelector("input[data-field=lookback]")!==null && document.querySelectorAll(".tool-tabs [data-key]").length===3 && !document.querySelector("#subnav-1")'
@@ -551,6 +626,28 @@ def _webview_smoke(
             '!busy && toolResults["vps-reconcile"]?.ok && toolResults["vps-reconcile"].result.data.status==="locally_reconciled" && '
             'toolResults["vps-reconcile"].result.data.report.equity_change==="111" && '
             'document.querySelector(".result-table").textContent.includes("外部净资金流")'
+        )
+        expect_js("document.documentElement.scrollWidth <= innerWidth+1")
+        # Standalone financial cognition does not depend on optional general CGK.
+        cognition = bridge._workspace / f"native-finance-{uuid4().hex}.json"
+        cognition.write_bytes(encoded({
+            "schema": "evoquant.financial-cognition-input/1", "dataset_kind": "synthetic",
+            "request": {"market":"CN_A","instrument":"DEMO","horizon_minutes":1440,
+                        "as_of":"2025-01-03T08:00:00Z","matures_at":"2025-01-06T08:00:00Z",
+                        "phase":"training","regime":"unknown"},
+            "risk": {"data_health":"missing","liquidity":"unknown","risk_budget_ok":False,"estimated_cost_bps":5},
+            "evidence": [], "experts": [],
+        }))
+        finance_token = bridge._tools._register_selection("financial-cognition", "cognition_input", cognition)["token"]
+        window.evaluate_js('showTool("cgk"); selectAction("financial-cognition"); true')
+        expect_js('document.querySelector(".runbar button[data-action=financial-cognition]")!==null')
+        window.evaluate_js(f'writeDraft("financial-cognition","cognition_input","{finance_token}"); true')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=financial-cognition]").click(); true')
+        expect_js(
+            '!busy && toolResults["financial-cognition"]?.ok && '
+            'toolResults["financial-cognition"].result.data.report.disposition==="abstain" && '
+            'toolResults["financial-cognition"].result.data.report.model_calls===0 && '
+            'document.querySelector(".result-table").textContent.includes("data_missing")'
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         if with_cgk:
@@ -608,11 +705,25 @@ def _webview_smoke(
         expect_js(
             '!busy && selectedTool==="history" && toolResults.replay && toolResults.replay.ok && toolResults.replay.result.data.verified===true'
         )
+        # Actual rendered task-history query is read-only and survives a new bridge instance.
+        run_id = bridge.state()["snapshots"]["GENERIC"]["run"]
+        reopened = Studio2(bridge._workspace)
+        assert not reopened.state()["snapshots"] and reopened.state()["tasks"][0]["run"] == run_id
+        window.evaluate_js('selectAction("task-history"); true')
+        expect_js('document.querySelector(".runbar button[data-action=task-history]")!==null')
+        window.evaluate_js('document.querySelector(".runbar button[data-action=task-history]").click(); true')
+        expect_js(
+            '!busy && toolResults["task-history"]?.ok && '
+            'document.querySelector(".result-table").textContent.includes("报告标识") && '
+            'document.querySelector(".result-table").textContent.includes("历史报告独立复验")'
+        )
+        assert reopened.state()["tasks"][0]["operation"] == "replay"
         receipt.write_text(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
+            "durable task history visible through native bridge, read-only after restart, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
-            + "6 main navigation buttons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            + "6 main navigation buttons and all 15 child tools, native company and financial cognition tests, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)
@@ -630,11 +741,29 @@ def main(argv=None):
     parser.add_argument("--native-self-test", action="store_true", help="离线检查此前原版回滚运行时（只用于验收）")
     parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
     parser.add_argument("--export-html", type=Path, help="只读视觉核验快照；计算禁用")
+    parser.add_argument("--startup-check", action="store_true", help="本地只读启动环境报告；不启动窗口或联网")
     parser.add_argument("--self-test", action="store_true", help="实际原生窗口与 JS bridge 自测")
     parser.add_argument("--with-cgk", action="store_true", help="实际 CGK 续接研究自测")
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args(argv)
+    if args.startup_check:
+        if (
+            not args.receipt
+            or args.self_test
+            or args.native_self_test
+            or args.demo
+            or args.export_html
+            or args.native_page
+        ):
+            parser.error("--startup-check 需要 --receipt 且不能结合其他启动模式")
+        from .startup_diagnostics import check, save_report
+
+        try:
+            save_report(args.receipt, check())
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return 0
     if args.self_test and (not args.receipt or args.demo or args.export_html or args.native_page):
         parser.error("--self-test 需要 --receipt 且不能结合其他启动模式")
     if args.native_self_test:
@@ -648,47 +777,64 @@ def main(argv=None):
             native_args.append("--with-cgk")
         return native_main(native_args)
     if args.native_page:
-        return _native_window(args.workspace, args.native_page)
-    bridge = Studio2(args.workspace)
-    if args.demo:
-        result = bridge.demo(args.demo)
-        if not result["ok"]:
-            parser.error(result["error"])
-    if args.export_html:
-        # Exclusive new output to protect the old prototype.
-        with args.export_html.open("x", encoding="utf-8") as file:
-            file.write(_html(bridge.state()))
-        return 0
+        try:
+            return _native_window(args.workspace, args.native_page)
+        except Exception as exc:  # noqa: BLE001 - explicit local startup recovery
+            from .startup_diagnostics import report_failure
+
+            return report_failure("native-window", exc)
+    stage = "workspace"
     try:
+        bridge = Studio2(args.workspace)
+        if args.demo:
+            result = bridge.demo(args.demo)
+            if not result["ok"]:
+                parser.error(result["error"])
+        if args.export_html:
+            # Exclusive new output to protect the old prototype.
+            with args.export_html.open("x", encoding="utf-8") as file:
+                file.write(_html(bridge.state()))
+            return 0
+        stage = "webview-import"
         import webview
-    except ImportError:
-        parser.error("Studio 2 需要 pywebview；原版 Tk 不需要此依赖")
-    window = webview.create_window(
-        f"EvoQuant Studio 2 · v{__version__}",
-        html=_html(webview_runtime=True),
-        js_api=bridge,
-        width=1000 if args.self_test else 1440,
-        height=650 if args.self_test else 960,
-        min_size=(950, 640),
-        background_color="#0b1019",
-        text_select=True,
-    )
-    # No external URL, network service, debug console, or automatic account connection.
-    bridge._window = window
-    window.events.closing += lambda: not bridge._run_lock.locked()
-    if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
-        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-    if "ALLOW_DOWNLOADS" in webview.settings:
-        webview.settings["ALLOW_DOWNLOADS"] = False
-    gui = "edgechromium" if sys.platform == "win32" else None
-    if args.self_test:
-        result = []
-        webview.start(
-            _webview_smoke, (window, args.receipt, args.screenshot, result, bridge, args.with_cgk), gui=gui, debug=False
+
+        stage = "window-create"
+        window = webview.create_window(
+            f"EvoQuant Studio 2 · v{__version__}",
+            html=_html(webview_runtime=True),
+            js_api=bridge,
+            width=1000 if args.self_test else 1440,
+            height=650 if args.self_test else 960,
+            min_size=(950, 640),
+            background_color="#0b1019",
+            text_select=True,
         )
-        return result[0] if result else 1
-    webview.start(gui=gui, debug=False)
-    return 0
+        # No external URL, network service, debug console, or automatic account connection.
+        bridge._window = window
+        window.events.closing += lambda: not bridge._run_lock.locked()
+        if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
+            webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+        if "ALLOW_DOWNLOADS" in webview.settings:
+            webview.settings["ALLOW_DOWNLOADS"] = False
+        gui = "edgechromium" if sys.platform == "win32" else None
+        stage = "webview-start"
+        if args.self_test:
+            result = []
+            webview.start(
+                _webview_smoke,
+                (window, args.receipt, args.screenshot, result, bridge, args.with_cgk),
+                gui=gui,
+                debug=False,
+            )
+            return result[0] if result else 1
+        webview.start(gui=gui, debug=False)
+        return 0
+    except Exception as exc:
+        if args.self_test or args.export_html or args.demo:
+            raise
+        from .startup_diagnostics import report_failure
+
+        return report_failure(stage, exc)
 
 
 if __name__ == "__main__":
