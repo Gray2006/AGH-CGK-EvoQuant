@@ -940,6 +940,10 @@ function actualResult(id){
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
   if(id==="seconds")return '<div class="brief-head"><div><h2>'+esc(d.symbol)+' · 秒级模拟</h2><small>标记权益 '+money(d.marked_equity)+' '+esc(d.currency)+' · 手续费 '+money(d.fees)+' · 未平数量 '+esc(d.position)+'</small></div><b>'+(d.risk_stop?"停机":d.fill_count+" 笔成交")+'</b></div><p class="note">报价断档 '+d.gaps+' 次 · 待执行 '+esc(d.pending||"无")+' · 模拟账单 '+esc(d.text_report)+'</p>'+secondsTable(rows);
+  if(id==="market-basket"){
+    const x=d.last;
+    return '<p class="note">'+esc(d.market)+' · '+esc(x.date)+(d.synthetic?' · 人工样本模拟 · ':' · 离线模拟 · ')+esc(d.currency)+'</p><p>权益 '+money(x.equity)+'　可用资金 '+money(x.available)+'　累计费用 '+money(d.fees)+'</p><p>实际持仓 '+x.count+' / 目标 '+x.slots+'　单标的预算 '+money(x.single)+'　累计成交 '+d.fill_count+'</p><p>'+Object.entries(d.positions).map(([k,q])=>esc(k)+' × '+esc(q)).join('　')+'</p>'+d.fills.slice().reverse().map(f=>'<p class="note">'+esc(f.date)+'　'+esc(f.symbol)+'　'+esc(f.side)+' '+esc(f.quantity)+' × '+money(f.price)+'　金额 '+money(f.value)+'　费用 '+money(f.fee)+'</p>').join('');
+  }
   if(id==="managed")return managedView(d);
   if(id==="vps-brief")return '<div id="briefPanel">'+briefView(d)+'</div>';
   let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
@@ -1106,10 +1110,14 @@ function tradePanel(){
   if(!d){
     body+='<div class="tool-form"><label>VPS 服务地址<input id="trade-origin" type="url" autocomplete="off" placeholder="https://trade.example.com" value="'+esc(s.origin||"")+'"></label><label>VPS 控制令牌（非交易所密钥）<input type="password" id="trade-token" autocomplete="off"></label></div><div class="runbar">'+btn("connect","连接并查询",live)+(live?"":btn("quick","一键连接并托管",true))+'</div>';
   }else{
-    const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 USDT",d.available],["当前数量",d.qty],["单笔上限 USDT",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+d.max_leverage+"×"],["待核对订单",d.pending?"有":"无"]];
+    const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 USDT",d.available],["当前数量",d.qty],["单笔上限 USDT",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+(d.max_leverage==="auto"?"动态":d.max_leverage+"×")],["待核对订单",d.pending?"有":"无"]];
     body+='<p>'+esc(s.origin)+' · 账户快照 '+esc(new Date(d.checked*1000).toLocaleString())+'</p><div class="tool-form">'+rows.map(([k,v])=>'<div><small>'+k+'</small><div>'+esc(v)+'</div></div>').join("")+'</div>';
     body+='<p class="note">小时线 5 / 20 均线 · '+(d.shorts?'双向永续':'只开多 / 平多')+' · 2% 软件止损 · '+(d.locked?'止损锁定':!d.enabled||!d.can_trade?'仅查询':d.fee_blocked?'手续费预算不足':d.signal==='long'||d.signal==='short'?(d.signal==='long'?'看多':'看空')+' · 目标 '+esc(d.target_leverage)+'×':d.signal==='cash'?'空仓信号':'等待评估')+'</p>';
     if(d.drawdown!=null)body+='<p class="note">账户回撤 '+(Number(d.drawdown)*100).toFixed(2)+'% · 开仓额度 '+esc(d.entry_limit??'—')+' USDT · 软件退出价 '+esc(d.exit_trigger??'—')+(d.native_stop?(d.native_verified?' · 交易所止损已核对':' · 交易所止损待核对'):'')+'</p>';
+    if(d.pool_profile){
+      const names={adaptive:'自适应',conservative:'保守',balanced:'均衡',growth:'进取'};
+      body+='<p class="note">资金池 · '+names[d.pool_profile]+(d.active_pool?' / '+names[d.active_pool]:'')+' · '+Object.entries(d.pool_weights||{}).map(([k,v])=>esc(k)+' '+(Number(v)*100).toFixed(1)+'%').join(' · ')+'</p>';
+    }
     if(d.capital){
       const c=d.capital;
       body+='<p class="note">资金调度 · 预留 '+esc(c.reserve_pct)+'% · 单笔上限 '+esc(c.allocation_pct)+'% · 单边滑点 '+esc(c.slippage_bps)+' bp · 净动量门槛 '+esc(c.min_net_bps)+' bp</p>';

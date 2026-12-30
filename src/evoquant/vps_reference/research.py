@@ -142,6 +142,7 @@ def replay(
     fee_rate=0.001,
     slippage_bps=2.0,
     max_positions=6,
+    pool_profile=None,
     top_pct=0.2,
     cooldown_bars=18,
     breadth_min=0.30,
@@ -226,6 +227,11 @@ def replay(
         return cash + sum(v["margin"] + v["dir"] * (prices[s] - v["fill"]) * v["qty"] for s, v in pos.items())
 
     blocked = {"entry": 0, "exit": 0}
+    from ..strategy_pool import PROFILES
+
+    if pool_profile is not None and pool_profile not in PROFILES:
+        raise ValueError("invalid pool profile")
+    capital_peak = initial
     peak_participation = 0.0
     for i in range(WARMUP, len(ts)):
         opening = {s: hist[s][i]["o"] for s in symbols}
@@ -352,6 +358,19 @@ def replay(
         # Open intents sized from known close equity/cash. No assumed proceeds from pending closes.
         available_slots = max_positions - len(pos)
         available_cash = max(cash, 0)
+        if pool_profile:
+            capital_peak = max(capital_peak, eq)
+            decline = 1 - eq / capital_peak
+            width_score = breadth(scores)
+            active = pool_profile
+            if active == "adaptive":
+                active = "conservative" if decline >= .03 or width_score < .4 else "growth" if width_score >= .7 else "balanced"
+            reserve = PROFILES[active][0] / 100
+            factor = 0 if decline >= .10 else .5 if decline >= .05 else .75 if decline >= .03 else 1
+            available_cash = max(0, cash - eq * reserve) * factor
+            slots = min(int(max_positions * factor + .5), len(pos) + int(available_cash / (10 * (1 + fee_rate))))
+            available_slots = max(0, slots - len(pos))
+            equity[-1].update(profile=active, slot_limit=slots, entry_cash=available_cash)
         for group, direction, eligible in (
             (sell, -1, allow_short and regime["mom60"] < -0.05),
             (buy, 1, regime["ok"] and breadth(scores) >= breadth_min),
@@ -366,6 +385,8 @@ def replay(
                     continue
                 risk_size = p["risk_per_trade"] / atr if atr > 0.001 else p["per_position_pct"]
                 budget = min(eq * min(p["per_position_pct"], risk_size), available_cash / (1 + fee_rate))
+                if pool_profile:
+                    budget = min(budget, available_cash / (available_slots * (1 + fee_rate)))
                 if budget >= 10:
                     pending.append(Order(s, direction, budget, close_time, "signal_entry"))
                     available_cash -= budget * (1 + fee_rate)
@@ -425,6 +446,7 @@ def replay(
         "ok": True,
         "schema": "vps.offline-replay/1",
         "pool": symbols,
+        **({"pool_profile": pool_profile} if pool_profile else {}),
         "bar": bar,
         "bars": len(ts),
         "start": ts[0],

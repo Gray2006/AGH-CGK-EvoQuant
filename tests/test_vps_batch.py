@@ -397,3 +397,16 @@ def test_exit_uses_previous_closed_volume_and_keeps_rejected_position(tmp_path):
     assert result["open_positions"] == 1
     assert result["liquidity"]["blocked"] == {"entry": 0, "exit": 1}
     assert 0 < result["liquidity"]["peak_prior_share"] <= 0.01
+
+
+def test_replay_pool_reserve(tmp_path):
+    from evoquant.vps_reference.research import replay
+
+    p, _, _ = fixture(tmp_path)
+    history = json.loads((p / "history.json").read_bytes())
+    result = replay(history, bar="1d", as_of_ms=1720000000000, initial=1000, allow_short=False,
+                    pool_profile="conservative", max_positions=2)
+    assert result["trades"]
+    for row in result["equity"][1:]:
+        assert row["slot_limit"] <= 2
+        assert row["entry_cash"] <= max(0, row["cash"] - row["equity"] * .4) + 1e-8

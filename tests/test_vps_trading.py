@@ -421,3 +421,51 @@ def test_tighter_entry_confirmation(tmp_path, cash):
     s.cycle()
     assert s.info["entry_block"].startswith("等待") and not api.orders
     s.db.close()
+
+
+class PoolExchange(Exchange):
+    maximum = "12"
+    shock = False
+
+    def call(self, path, params=None, *, body=None):
+        if path == "public/position-tiers":
+            return [{"maxSz": "100", "mmr": "0.005", "maxLever": self.maximum}]
+        if path == "market/candles":
+            return [
+                [
+                    self.bar - i * 3600000,
+                    0,
+                    str(1300 if self.shock and i == 1 else 1001 - i),
+                    str(999 - i),
+                    str(1000 - i),
+                    0,
+                    0,
+                    0,
+                    "1",
+                ]
+                for i in range(116)
+            ]
+        return super().call(path, params, body=body)
+
+
+@pytest.mark.parametrize(
+    ("profile", "maximum", "shock", "expected"),
+    [
+        ("adaptive", "12", False, 8),
+        ("balanced", "4", False, 4),
+        ("conservative", "12", False, 2),
+        ("growth", "12", True, 2),
+    ],
+)
+def test_auto_leverage_and_pool(tmp_path, profile, maximum, shock, expected):
+    api = PoolExchange()
+    api.maximum, api.shock = maximum, shock
+    s = Strategy(api, tmp_path / "db", "BTC-USDT-SWAP", "20", "100", "auto", pool_profile=profile)
+    s.cycle()
+    assert int(api.lever) == expected
+    assert D(api.orders[0]["sz"]) <= 20
+    weights = s.state["allocation"]["pool_weights"]
+    assert 0 < sum(map(D, weights.values())) <= 1
+    s.cycle()
+    assert len(api.orders) == 1
+    s.db.close()

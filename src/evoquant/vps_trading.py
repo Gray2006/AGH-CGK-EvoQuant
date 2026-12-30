@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .okx_execution import INSTRUMENTS, OKX, Strategy, check
+from .strategy_pool import PROFILES
 
 ROUTE = "/v1/evo/"
 TOKEN = re.compile(r"[A-Za-z0-9._~-]{32,256}")
@@ -190,7 +191,8 @@ def main():
     parser.add_argument("--fee-budget", help="累计手续费开仓阈值 (USDT)")
     parser.add_argument("--shorts", action="store_true")
     parser.add_argument("--native-stop", action="store_true")
-    parser.add_argument("--max-leverage", type=int, default=1)
+    parser.add_argument("--pool-profile", choices=PROFILES)
+    parser.add_argument("--max-leverage", type=lambda x: x if x == "auto" else int(x), default=1)
     parser.add_argument("--enable-orders", action="store_true")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8766)
@@ -202,6 +204,7 @@ def main():
         args.amount,
         args.budget,
         args.max_leverage,
+        pool_profile=args.pool_profile,
         shorts=args.shorts,
         native_stop=args.native_stop,
         fee_budget=args.fee_budget,

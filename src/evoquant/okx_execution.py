@@ -14,6 +14,8 @@ from http.client import HTTPSConnection
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from .strategy_pool import PROFILES, pool, stress_leverage
+
 INSTRUMENTS = ("BTC-USDT", "ETH-USDT", "BTC-USDT-SWAP", "ETH-USDT-SWAP")
 
 
@@ -95,11 +97,17 @@ class Strategy:
         allocation_pct="25",
         slippage_bps="2",
         min_net_bps="5",
+        pool_profile=None,
     ):
-        check(instrument in INSTRUMENTS and type(leverage) is int and 1 <= leverage <= 3, "品种或杠杆不支持")
+        check(
+            instrument in INSTRUMENTS and (leverage == "auto" or (type(leverage) is int and leverage >= 1)),
+            "品种或杠杆不支持",
+        )
         self.api, self.inst, self.amount, self.budget = api, instrument, D(amount), D(budget)
         check(0 < self.amount <= self.budget and self.budget.is_finite(), "需要正数开仓额度")
         self.swap = instrument.endswith("-SWAP")
+        check(pool_profile is None or pool_profile in PROFILES, "未知资金池档案")
+        self.pool_profile = pool_profile
         self.leverage = leverage if self.swap else 1
         check(not (shorts or native_stop) or (self.swap and api.mode == "demo"), "双向与附带止损仅开放模拟永续")
         self.shorts, self.native_stop = shorts, native_stop
@@ -135,6 +143,7 @@ class Strategy:
             "amount": str(self.amount),
             "budget": str(self.budget),
             "max_leverage": self.leverage,
+            **({"pool_profile": self.pool_profile} if self.pool_profile else {}),
             "capital": dict(
                 zip(
                     ("reserve_pct", "allocation_pct", "slippage_bps", "min_net_bps"),
@@ -232,7 +241,11 @@ class Strategy:
                     and pos["instId"] == self.inst
                     and pos["mgnMode"] == "isolated"
                     and pos["posSide"] == "net"
-                    and D(pos["lever"]) <= self.leverage,
+                    and 0
+                    < D(pos["lever"])
+                    <= (
+                        s.get("allocation", {}).get("target_leverage", 0) if self.leverage == "auto" else self.leverage
+                    ),
                     "存在非托管持仓",
                 )
                 actual_leverage = pos["lever"]
@@ -285,7 +298,7 @@ class Strategy:
         unit = D(spec["ctVal"]) if self.swap else D(1)
         lot = D(spec["lotSz"])
         check(unit > 0 and lot > 0 and D(spec["minSz"]) > 0, "交易单位无效")
-        bars = call("market/candles", {**params, "bar": "1H", "limit": "24"})
+        bars = call("market/candles", {**params, "bar": "1H", "limit": "120" if self.pool_profile else "24"})
         bar, long, short, band, prices = trend(bars, int(time.time() * 1000))
         direction = 1 if long else -1 if short and self.shorts else 0
         dd = D(info["drawdown"])
@@ -293,17 +306,29 @@ class Strategy:
         equity = D(info["usdt_equity"])
         available = D(info["available"])
         check(equity.is_finite() and available.is_finite(), "资金数据无效")
-        reserve = max(D(0), equity) * self.reserve / 100
+        reserve_pct = self.reserve
+        weight = D(1)
+        if self.pool_profile and not D(s["qty"]):
+            active, floor, weights = pool(
+                bars, bar, direction, self.shorts, self.pool_profile, dd, band, (10 + self.slip) / 10000
+            )
+            reserve_pct = max(floor, self.reserve)
+            weight = min(D(1), sum(weights.values()))
+            info.update(active_pool=active, pool_weights={k: str(v) for k, v in weights.items()})
+        reserve = max(D(0), equity) * reserve_pct / 100
         free = max(D(0), min(equity, available) - reserve)
         tier = 1 if free < 2 * self.amount else 2 if free < 4 * self.amount else 3
-        level = min(band, cap, tier, self.leverage) if direction else 1
+        dynamic = self.leverage == "auto" or self.leverage > 3
+        level = min(band, cap, tier, 3 if dynamic else self.leverage) if direction else 1
+        if info.get("active_pool") == "conservative":
+            level = min(level, 2)
         limit = min(
             self.amount * min(band, cap, tier) / 3,
             free / D("1.02"),
             max(D(0), equity) * self.allocation / 100,
             self.budget - D(s["used"]),
         )
-        amount = max(D(0), limit).quantize(D(".00000001"), rounding=ROUND_DOWN).normalize()
+        amount = max(D(0), limit * weight).quantize(D(".00000001"), rounding=ROUND_DOWN).normalize()
         info.update(
             reserved=format(reserve, "f"),
             deployable=format(free, "f"),
@@ -315,12 +340,16 @@ class Strategy:
             entry_limit=format(amount, "f") if direction and not s["locked"] else "0",
         )
         qty = D(s["qty"])
+        if qty:
+            info.update(target_leverage=info["actual_leverage"], entry_limit="0")
+        if qty and self.pool_profile:
+            info.update({k: v for k, v in s.get("allocation", {}).items() if k in ("active_pool", "pool_weights")})
         if not qty:
             check(not s["locked"], "已触发止损锁定")
             if not direction or bar <= s["bar"]:
                 return
             if not amount:
-                info["entry_block"] = "可调资金或预算不足"
+                info["entry_block"] = "无合格策略" if not weight else "可调资金或预算不足"
                 return
             if tier == 1 and (prices[-1] <= max(prices[-11:-1]) if long else prices[-1] >= min(prices[-11:-1])):
                 info["entry_block"] = "等待突破前十小时收盘区间"
@@ -418,6 +447,25 @@ class Strategy:
         check(size >= D(spec["minSz"]), "不足最小交易量")
         if not qty:
             if self.swap:
+                if dynamic:
+                    tiers = call(
+                        "public/position-tiers",
+                        {"instType": "SWAP", "tdMode": "isolated", "instFamily": self.inst.removesuffix("-SWAP")},
+                    )
+                    ceiling = stress_leverage(bars, bar, prices, tiers, size, free, self.amount, cost)
+                    if self.leverage != "auto":
+                        ceiling = min(ceiling, self.leverage)
+                    if level == 3 and dd < D(".01") and spread <= D(".0005") and funding <= D(".0003"):
+                        level = ceiling
+                    else:
+                        level = min(level, ceiling)
+                    if info.get("active_pool") == "conservative":
+                        level = min(level, 2)
+                    info["target_leverage"] = level
+                    if level < 1:
+                        info["entry_block"] = "压力测试未通过"
+                        return
+                    check(0 <= int(time.time() * 1000) - int(quote["ts"]) <= 5000, "风险校验后报价过期")
                 lev = {**params, "mgnMode": "isolated"}
                 call("account/set-leverage", body={**lev, "lever": str(level)})
                 actual = call("account/leverage-info", lev)[0]
@@ -440,6 +488,8 @@ class Strategy:
                     "funding_bps",
                 )
             }
+            if self.pool_profile:
+                s["allocation"].update(active_pool=info["active_pool"], pool_weights=info["pool_weights"])
         side = "buy" if buy else "sell"
         order = {
             **params,

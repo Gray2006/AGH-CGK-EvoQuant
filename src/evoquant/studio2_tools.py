@@ -286,6 +286,14 @@ add(
     ),
 )
 add(
+    "market-basket", "多标的交易与资金调度", "portfolio",
+    "A 股、美股、港股、加密现货 · 同币种模拟，使用逐日市场规则。每个交易日每只标的只允许一个方向，卖款按规则解冻。",
+    (file("basket","市场组合清单 JSON（留空＝人工 A 股样本）",".json"),
+     decimal("initial","初始资金","100000"),integer("max_names","持仓数量上限",6,1,64),
+     choice("profile","调度档案",("自适应","保守","均衡","进取"),"自适应"),
+     decimal("single_pct","单标的上限 %","20"),decimal("reserve_pct","预留资金 %","20")),
+)
+add(
     "managed",
     "组合模拟托管",
     "portfolio",
@@ -697,8 +705,8 @@ class LocalTools:
         csv, profile = a.get("csv"), a.get("profile")
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
         if action == "learn-seconds":
-            from .seconds_learning import learn
             from .report import encoded
+            from .seconds_learning import learn
 
             report = learn(a.pop("quotes").read_bytes(), self._owned_path("learning","seconds"), **a)
             target = self._owned_path("seconds-study", uuid4().hex, ".json")
@@ -706,8 +714,8 @@ class LocalTools:
                 stream.write(encoded(report))
             return {"path": target, "report": report}
         if action == "seconds":
-            from .seconds import replay
             from .report import encoded
+            from .seconds import replay
 
             report = replay(a["quotes"].read_bytes(), a["latency_ms"], a["taker_bps"])
             target = self._owned_path("seconds",uuid4().hex,".json")
@@ -838,6 +846,17 @@ class LocalTools:
             return svc.commit_external_experiment(w, a["manifest"], training=a["training"])
         if action == "external-evaluate":
             return svc.reopen_committed_external(a["run"], evaluate=True)
+        if action=="market-basket":
+            from .market_basket import demo_cn, load_basket, simulate
+
+            a["profile"]={"自适应":"adaptive","保守":"conservative","均衡":"balanced","进取":"growth"}[a["profile"]]
+            path=a.pop("basket")
+            r=simulate(load_basket(path) if path else demo_cn(),**a)
+            r["synthetic"]=not path
+            r["last"]=r.pop("curve")[-1]
+            r["fill_count"]=len(r["fills"])
+            r["fills"]=r["fills"][-25:]
+            return r
         if action=="managed":
             from tempfile import TemporaryDirectory
 
