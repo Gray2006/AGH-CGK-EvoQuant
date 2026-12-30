@@ -49,6 +49,9 @@ def main(argv: list[str] | None = None) -> int:
     from .retrospective_mainboard import configure_parser as configure_retrospective
 
     configure_retrospective(actions.add_parser("retrospective-mainboard", help="explicit non-PIT public sample audit and fixed-rule replay"))
+    from .retrospective_regimes import configure_parser as configure_regimes
+
+    configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
     from .net_return_policy import configure_parser as configure_net_return
 
     configure_net_return(
@@ -512,6 +515,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "retrospective-mainboard":
             from .retrospective_mainboard import run_cli
+            run_cli(args)
+            return 0
+        if args.action == "retrospective-regimes":
+            from .retrospective_regimes import run_cli
             run_cli(args)
             return 0
         if args.action == "net-return-policy":

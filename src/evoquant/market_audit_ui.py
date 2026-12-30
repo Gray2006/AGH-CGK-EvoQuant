@@ -17,7 +17,7 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
-    if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay"):
+    if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay","retrospective-regimes"):
         return {"retro_manifest":65536}.get(key,0)
     if action in ("market-batch-audit","market-batch-import"):
         return {"batch_manifest":1<<20}.get(key,0)

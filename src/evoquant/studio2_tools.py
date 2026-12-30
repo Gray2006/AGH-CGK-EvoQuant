@@ -222,6 +222,14 @@ add(
     advanced=True,
 )
 add(
+    "retrospective-regimes",
+    "公开历史样本多规则跨年对照",
+    "strategy",
+    "固定2024开发和2025新评价，反转、风险调整、样本广度与强基准；非PIT、不自动晋级。",
+    (file("retro_manifest","本地两期研究清单 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -1083,6 +1091,17 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action == "retrospective-regimes":
+            from .retrospective_regimes import evaluate, load
+            from .strategy_research import write_report
+
+            report = evaluate(*load(a["retro_manifest"]))
+            target = self._owned_path(action,uuid4().hex,".json")
+            write_report(target,report)
+            summary = {k:v for k,v in report.items() if k != "outputs"}
+            summary["outputs"] = {stage:{arm:{cost:{"summary":r["summary"]} for cost,r in costs.items()}
+                                  for arm,costs in arms.items()} for stage,arms in report["outputs"].items()}
+            return {"path":target,"verified":False,"report":summary}
         if action in ("retrospective-mainboard-audit","retrospective-mainboard-replay"):
             from .retrospective_mainboard import audit, load, replay
             from .strategy_research import write_report
@@ -1755,6 +1774,15 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.retrospective-regimes/1":
+            for stage,arms in data["outputs"].items():
+                for arm,costs in arms.items():
+                    for cost,r in costs.items():
+                        m=r["summary"]
+                        table.append({"阶段":stage,"策略":arm,"成本倍数":cost,"计划槽位":m["planned"],"闭合":m["closed"],
+                                      "已平仓盈利率":percent(m["closed_win_rate"]),"净收益":percent(m["mean_all_net_fraction"]),
+                                      "未知":m["unresolved"],"计划覆盖":percent(m["qualified_fraction"]),
+                                      "冻结候选":data["frozen_candidate"]==arm})
         if data.get("schema") in ("evoquant.retrospective-mainboard-audit/1","evoquant.retrospective-mainboard-replay/1"):
             audit = data["audit"] if data["schema"]=="evoquant.retrospective-mainboard-replay/1" else data
             table.append({"声明样本数":len(audit["symbols"]),"应有记录":audit["expected_rows"],
