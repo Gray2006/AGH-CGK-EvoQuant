@@ -406,6 +406,20 @@ add(
     ),
 )
 add(
+    "winrate-distillation",
+    "策略蒸馏与净盈利胜率对照",
+    "strategy",
+    "按时间隔离训练两种教师及轻量学生；可选授权外部教师训练预测；固定5槽、原/双成本样本外对照，不自动晋级。",
+    (
+        file("scan_manifest", "本地主板历史清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日证券名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("teacher_export", "授权外部教师训练预测（可选）", ".json"),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     "portfolio-shock",
     "组合极端行情冲击",
     "portfolio",
@@ -835,6 +849,30 @@ class LocalTools:
             from .market_audit_ui import execute_feed
 
             return execute_feed(a, self._owned_path(MINUTE_FEED, uuid4().hex, ".json"))
+        if action == "winrate-distillation":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .report import encoded
+            from .winrate_distillation import evaluate
+
+            cfg = json.loads(ms._read(a["scan_manifest"], file_limit(action, "scan_manifest")),
+                             object_pairs_hook=ra._unique)
+            report = evaluate(cfg, ms._read(a["scan_roster"], file_limit(action, "scan_roster")),
+                              ms._read(a["scan_bars"], file_limit(action, "scan_bars")),
+                              ms._read(a["teacher_export"], file_limit(action, "teacher_export"))
+                              if a["teacher_export"] else None)
+            raw = encoded(report)
+            if a["scan_report"] and ms._read(a["scan_report"], file_limit(action, "scan_report")) != raw:
+                raise ValueError("蒸馏研究报告复验不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            with target.open("xb") as f:
+                f.write(raw)
+            compact = {k: report[k] for k in ("schema", "target", "dataset_kind", "as_of", "summaries",
+                       "declared_history_gate", "automatic_promotion", "live_eligible", "warning")}
+            compact["training"] = {k: report["training"][k] for k in ("status", "sampled", "known",
+                                   "oof_samples", "teacher_training_keys_sha256", "external_teacher")
+                                   if k in report["training"]}
+            return {"path": target, "verified": a["scan_report"] is not None, "report": compact}
         if action == "promotion-review":
             from .market import load_market, load_profile
             from .promotion_review import review
@@ -1392,6 +1430,19 @@ def visible_result(value):
         from .market_audit_ui import rows as market_audit_rows
 
         table.extend(market_audit_rows(data))
+        if data.get("schema") == "evoquant.winrate-distillation/1":
+            arm_names = {"student": "蒸馏学生", "hard_only": "硬标签同构基线",
+                         "teacher_ensemble": "双教师集成", "expected_net": "预期净收益基线", "heuristic": "固定因子"}
+            for block, study in data["summaries"].items():
+                for cost, variant in study["costs"].items():
+                    for arm, m in variant["arms"].items():
+                        table.append({"阶段": block, "成本倍数": cost, "模型": arm_names[arm],
+                                      "计划槽位": m["planned_slots"], "盈利成交": m["wins"],
+                                      "计划胜率下界": percent(m["planned_win_lower"]),
+                                      "计划胜率上界": percent(m["planned_win_upper"]),
+                                      "已平仓胜率": percent(m["closed_net_positive_rate"]),
+                                      "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
+                                      "未结算槽位": m["unresolved_slots"]})
         if data.get("schema") == "evoquant.market-scan-report/1":
             labels = {
                 "limit_touch": "盘中触板",

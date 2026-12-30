@@ -1,0 +1,944 @@
+{
+  "arms": {
+    "external": {
+      "declared_history_gate": false,
+      "report_sha256": "50bceeaafd5a332b9e710af7496af1b66a00b7a462ff44eb91ae574308276318",
+      "summaries": {
+        "calibration": {
+          "costs": {
+            "1": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.52,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.00122388,
+                  "mean_complete_cohort_net_return": 0.00122388,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.52,
+                  "planned_win_upper": 0.52,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 52
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.03,
+                  "mean_net_difference": 0.01463963,
+                  "win_difference_lower": 0.38,
+                  "win_difference_upper": 0.38
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            },
+            "2": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.52,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": -0.00160656,
+                  "mean_complete_cohort_net_return": -0.00160656,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.52,
+                  "planned_win_upper": 0.52,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 52
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.03,
+                  "mean_net_difference": 0.01466197,
+                  "win_difference_lower": 0.38,
+                  "win_difference_upper": 0.38
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            }
+          },
+          "days": 20,
+          "decision_coverage": 1.0,
+          "expected_days": 20,
+          "gate": false
+        },
+        "holdout": {
+          "costs": {
+            "1": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0143239773,
+                  "mean_complete_cohort_net_return": 0.0143239773,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0143239773,
+                  "mean_complete_cohort_net_return": 0.0143239773,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.6,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0042742455,
+                  "mean_complete_cohort_net_return": 0.0042742455,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.6,
+                  "planned_win_upper": 0.6,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 66
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0144779273,
+                  "mean_complete_cohort_net_return": 0.0144779273,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0141773318,
+                  "mean_complete_cohort_net_return": 0.0141773318,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.00015395,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.00015395,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0102036818,
+                  "win_difference_lower": 0.2636363636,
+                  "win_difference_upper": 0.2636363636
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0003005955,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            },
+            "2": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.01134185,
+                  "mean_complete_cohort_net_return": 0.01134185,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.01134185,
+                  "mean_complete_cohort_net_return": 0.01134185,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.6,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0013193182,
+                  "mean_complete_cohort_net_return": 0.0013193182,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.6,
+                  "planned_win_upper": 0.6,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 66
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0115006545,
+                  "mean_complete_cohort_net_return": 0.0115006545,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0112072045,
+                  "mean_complete_cohort_net_return": 0.0112072045,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001588045,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001588045,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0101813364,
+                  "win_difference_lower": 0.2636363636,
+                  "win_difference_upper": 0.2636363636
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.00029345,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            }
+          },
+          "days": 22,
+          "decision_coverage": 1.0,
+          "expected_days": 22,
+          "gate": false
+        }
+      },
+      "training": {
+        "external_teacher": {
+          "asserted_authorization": "owner-authorized-output",
+          "export_sha256": "392633bc935f9d7a6cf5a7edef4d199b7a3e07ad8723d8efc1b1798b72afb8bc",
+          "provenance": "declared_not_independently_verified",
+          "rows": 1240,
+          "source": "local scikit-learn 1.8.0 HistGradientBoostingClassifier fixed-v1"
+        },
+        "known": 2080,
+        "oof_samples": 1240,
+        "oof_teacher_scores_sha256": "64e3fb2ba093f8e175d325a9010663dab2a9a5a6c17bb1ad97b0292ede25ff93",
+        "sampled": 2080,
+        "student_targets_sha256": "abc3e4db61594b290f562ba817e8eb4953aa664804e91d6e51e363a22398990e",
+        "teacher_training_keys_sha256": "73539d7186b990e563704a66762c18299607fc87dfd527e655a1b3997602fc85"
+      }
+    },
+    "internal": {
+      "declared_history_gate": false,
+      "report_sha256": "5bc5e8da98c2db1b00c7ed649dc2f554b1104d3ef928ed37b5f55e44c4cdfe94",
+      "summaries": {
+        "calibration": {
+          "costs": {
+            "1": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.52,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.00122388,
+                  "mean_complete_cohort_net_return": 0.00122388,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.52,
+                  "planned_win_upper": 0.52,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 52
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.015873715,
+                  "mean_complete_cohort_net_return": 0.015873715,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01586351,
+                  "mean_complete_cohort_net_return": 0.01586351,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.0205e-05,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.0205e-05,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.03,
+                  "mean_net_difference": 0.014649835,
+                  "win_difference_lower": 0.38,
+                  "win_difference_upper": 0.38
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.0205e-05,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            },
+            "2": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.52,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": -0.00160656,
+                  "mean_complete_cohort_net_return": -0.00160656,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.52,
+                  "planned_win_upper": 0.52,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 52
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305681,
+                  "mean_complete_cohort_net_return": 0.01305681,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 100,
+                  "closed_net_positive_rate": 0.9,
+                  "cohorts": 20,
+                  "complete_cohorts": 20,
+                  "mean_all_cohort_net_return": 0.01305541,
+                  "mean_complete_cohort_net_return": 0.01305541,
+                  "planned_slots": 100,
+                  "planned_win_lower": 0.9,
+                  "planned_win_upper": 0.9,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 90
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.4e-06,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.4e-06,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.03,
+                  "mean_net_difference": 0.01466337,
+                  "win_difference_lower": 0.38,
+                  "win_difference_upper": 0.38
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 1.4e-06,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            }
+          },
+          "days": 20,
+          "decision_coverage": 1.0,
+          "expected_days": 20,
+          "gate": false
+        },
+        "holdout": {
+          "costs": {
+            "1": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0143239773,
+                  "mean_complete_cohort_net_return": 0.0143239773,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0143239773,
+                  "mean_complete_cohort_net_return": 0.0143239773,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.6,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0042742455,
+                  "mean_complete_cohort_net_return": 0.0042742455,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.6,
+                  "planned_win_upper": 0.6,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 66
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0144914182,
+                  "mean_complete_cohort_net_return": 0.0144914182,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0141773318,
+                  "mean_complete_cohort_net_return": 0.0141773318,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001674409,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001674409,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0102171727,
+                  "win_difference_lower": 0.2636363636,
+                  "win_difference_upper": 0.2636363636
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0003140864,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            },
+            "2": {
+              "arms": {
+                "expected_net": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.01134185,
+                  "mean_complete_cohort_net_return": 0.01134185,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "hard_only": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.01134185,
+                  "mean_complete_cohort_net_return": 0.01134185,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "heuristic": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.6,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0013193182,
+                  "mean_complete_cohort_net_return": 0.0013193182,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.6,
+                  "planned_win_upper": 0.6,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 66
+                },
+                "student": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0115130955,
+                  "mean_complete_cohort_net_return": 0.0115130955,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                },
+                "teacher_ensemble": {
+                  "cash_slots": 0,
+                  "closed_fills": 110,
+                  "closed_net_positive_rate": 0.8636363636363636,
+                  "cohorts": 22,
+                  "complete_cohorts": 22,
+                  "mean_all_cohort_net_return": 0.0112072045,
+                  "mean_complete_cohort_net_return": 0.0112072045,
+                  "planned_slots": 110,
+                  "planned_win_lower": 0.8636363636363636,
+                  "planned_win_upper": 0.8636363636363636,
+                  "unfilled_slots": 0,
+                  "unresolved_slots": 0,
+                  "wins": 95
+                }
+              },
+              "block_diagnostic_gate": false,
+              "complete_evidence": true,
+              "descriptive_gate": false,
+              "paired_diagnostics": {
+                "expected_net": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001712455,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "hard_only": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0001712455,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                },
+                "heuristic": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0101937773,
+                  "win_difference_lower": 0.2636363636,
+                  "win_difference_upper": 0.2636363636
+                },
+                "teacher_ensemble": {
+                  "block_lower": 0.0,
+                  "mean_net_difference": 0.0003058909,
+                  "win_difference_lower": 0.0,
+                  "win_difference_upper": 0.0
+                }
+              }
+            }
+          },
+          "days": 22,
+          "decision_coverage": 1.0,
+          "expected_days": 22,
+          "gate": false
+        }
+      },
+      "training": {
+        "external_teacher": null,
+        "known": 2080,
+        "oof_samples": 1240,
+        "oof_teacher_scores_sha256": "64e3fb2ba093f8e175d325a9010663dab2a9a5a6c17bb1ad97b0292ede25ff93",
+        "sampled": 2080,
+        "student_targets_sha256": "a5bb08727e89f1961973c177561e49b0d7daa3e687ba8aad4cbeb75783e9882f",
+        "teacher_training_keys_sha256": "73539d7186b990e563704a66762c18299607fc87dfd527e655a1b3997602fc85"
+      }
+    }
+  },
+  "dataset": "synthetic_only",
+  "manifest_sha256": "f0fbcd14c2b8cef6efaa982f15bd9622827529421fa900c61f1dc82dbbd6e560",
+  "price_sha256": "61e877d5000d05fdcf7419bf14f1dede5077c4c13eb40165fa27c70fbcd6bbd4",
+  "recipe": "tests/test_winrate_distillation.py:panel(n=110,count=40); examples/sklearn_teacher_export.py fixed-v1",
+  "roster_sha256": "b7ee0872bcbb7be6c73d9309c34e965efd08e2529efcf40d4ee7e38ca8fdfc9c",
+  "schema": "evoquant.synthetic-distillation-pilot/1",
+  "teacher": "actual scikit-learn 1.8.0 HistGradientBoostingClassifier",
+  "teacher_export_sha256": "392633bc935f9d7a6cf5a7edef4d199b7a3e07ad8723d8efc1b1798b72afb8bc"
+}

@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_net_return(
         actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research")
     )
+    from .winrate_distillation import configure_parser as configure_distillation
+
+    configure_distillation(
+        actions.add_parser("winrate-distillation", help="purged teacher/student net-positive cohort research")
+    )
     from .persistent_portfolio import configure_parser as configure_persistent
 
     configure_persistent(
@@ -470,6 +475,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "net-return-policy":
             from .net_return_policy import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "winrate-distillation":
+            from .winrate_distillation import run_cli
 
             run_cli(args)
             return 0

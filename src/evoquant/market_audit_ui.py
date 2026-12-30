@@ -17,6 +17,9 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
+    if action == "winrate-distillation":
+        return {"scan_manifest": 65536, "scan_roster": 160 << 20, "scan_bars": 160 << 20,
+                "teacher_export": 8 << 20, "scan_report": 100 << 20}.get(key, 0)
     if action == MINUTE_FEED:
         return {
             "feed_manifest": 128 << 10,
