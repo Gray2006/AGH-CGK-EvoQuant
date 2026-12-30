@@ -40,6 +40,13 @@ jobs:
           if (Test-Path receipts/studio2-fallback.txt) { Get-Content receipts/studio2-fallback.txt }
           if ($p.ExitCode -ne 0 -or !(Test-Path receipts/studio2-fallback.txt)) { throw "Frozen original GUI fallback failed: $($p.ExitCode)" }
           if ((Get-Content receipts/studio2-fallback.txt -Raw) -notmatch "GUI PASS:") { throw "Missing original GUI PASS receipt" }
+      - name: Run frozen read-only startup diagnostics
+        run: |
+          $p = Start-Process -FilePath "dist/EvoQuant/EvoQuant.exe" -ArgumentList @("--startup-check","--receipt","receipts/startup-check.txt") -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path receipts/startup-check.txt)) { throw "Frozen diagnostic probe failed" }
+          $diagnostic = Get-Content receipts/startup-check.txt -Raw | ConvertFrom-Json
+          if (!$diagnostic.frozen -or $diagnostic.gui_launch_verified -or $diagnostic.network_calls -ne 0 -or $diagnostic.webview_module -ne "imported") { throw "Invalid diagnostic boundary" }
+          foreach ($asset in $diagnostic.assets.PSObject.Properties) { if (!$asset.Value) { throw "Missing diagnostic package asset" } }
       - name: Verify executable icon resources and Studio 2 header bytes
         run: python packaging/verify_windows_brand.py --dist dist/EvoQuant --studio2 --receipt receipts/brand-icon-verification.txt
       - name: Build portable archive and integrity receipt; no release
@@ -48,6 +55,7 @@ jobs:
           Copy-Item src/evoquant/vps_reference/LICENSE.txt dist/EvoQuant/VPS-REFERENCE-LICENSE.txt
           Copy-Item packaging/START-HERE.txt dist/EvoQuant/START-HERE.txt
           Copy-Item packaging/Start-Legacy.cmd dist/EvoQuant/Start-Legacy.cmd
+          Copy-Item packaging/Start-Diagnostics.cmd dist/EvoQuant/Start-Diagnostics.cmd
           Copy-Item docs/STUDIO2_PREVIEW.md dist/EvoQuant/Studio2-guide.md
           Copy-Item docs/ONLINE_GATEWAY.md dist/EvoQuant/Online-Gateway-guide.md
           python -c "from pathlib import Path; import subprocess; Path('dist/EvoQuant/Studio.html').write_bytes(subprocess.check_output(['git','show','HEAD:docs/studio.html']))"

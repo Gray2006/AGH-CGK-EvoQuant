@@ -624,11 +624,29 @@ def main(argv=None):
     parser.add_argument("--native-self-test", action="store_true", help="离线检查此前原版回滚运行时（只用于验收）")
     parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
     parser.add_argument("--export-html", type=Path, help="只读视觉核验快照；计算禁用")
+    parser.add_argument("--startup-check", action="store_true", help="本地只读启动环境报告；不启动窗口或联网")
     parser.add_argument("--self-test", action="store_true", help="实际原生窗口与 JS bridge 自测")
     parser.add_argument("--with-cgk", action="store_true", help="实际 CGK 续接研究自测")
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args(argv)
+    if args.startup_check:
+        if (
+            not args.receipt
+            or args.self_test
+            or args.native_self_test
+            or args.demo
+            or args.export_html
+            or args.native_page
+        ):
+            parser.error("--startup-check 需要 --receipt 且不能结合其他启动模式")
+        from .startup_diagnostics import check, save_report
+
+        try:
+            save_report(args.receipt, check())
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return 0
     if args.self_test and (not args.receipt or args.demo or args.export_html or args.native_page):
         parser.error("--self-test 需要 --receipt 且不能结合其他启动模式")
     if args.native_self_test:
@@ -642,47 +660,64 @@ def main(argv=None):
             native_args.append("--with-cgk")
         return native_main(native_args)
     if args.native_page:
-        return _native_window(args.workspace, args.native_page)
-    bridge = Studio2(args.workspace)
-    if args.demo:
-        result = bridge.demo(args.demo)
-        if not result["ok"]:
-            parser.error(result["error"])
-    if args.export_html:
-        # Exclusive new output to protect the old prototype.
-        with args.export_html.open("x", encoding="utf-8") as file:
-            file.write(_html(bridge.state()))
-        return 0
+        try:
+            return _native_window(args.workspace, args.native_page)
+        except Exception as exc:  # noqa: BLE001 - explicit local startup recovery
+            from .startup_diagnostics import report_failure
+
+            return report_failure("native-window", exc)
+    stage = "workspace"
     try:
+        bridge = Studio2(args.workspace)
+        if args.demo:
+            result = bridge.demo(args.demo)
+            if not result["ok"]:
+                parser.error(result["error"])
+        if args.export_html:
+            # Exclusive new output to protect the old prototype.
+            with args.export_html.open("x", encoding="utf-8") as file:
+                file.write(_html(bridge.state()))
+            return 0
+        stage = "webview-import"
         import webview
-    except ImportError:
-        parser.error("Studio 2 需要 pywebview；原版 Tk 不需要此依赖")
-    window = webview.create_window(
-        f"EvoQuant Studio 2 · v{__version__}",
-        html=_html(webview_runtime=True),
-        js_api=bridge,
-        width=1000 if args.self_test else 1440,
-        height=650 if args.self_test else 960,
-        min_size=(950, 640),
-        background_color="#0b1019",
-        text_select=True,
-    )
-    # No external URL, network service, debug console, or automatic account connection.
-    bridge._window = window
-    window.events.closing += lambda: not bridge._run_lock.locked()
-    if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
-        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-    if "ALLOW_DOWNLOADS" in webview.settings:
-        webview.settings["ALLOW_DOWNLOADS"] = False
-    gui = "edgechromium" if sys.platform == "win32" else None
-    if args.self_test:
-        result = []
-        webview.start(
-            _webview_smoke, (window, args.receipt, args.screenshot, result, bridge, args.with_cgk), gui=gui, debug=False
+
+        stage = "window-create"
+        window = webview.create_window(
+            f"EvoQuant Studio 2 · v{__version__}",
+            html=_html(webview_runtime=True),
+            js_api=bridge,
+            width=1000 if args.self_test else 1440,
+            height=650 if args.self_test else 960,
+            min_size=(950, 640),
+            background_color="#0b1019",
+            text_select=True,
         )
-        return result[0] if result else 1
-    webview.start(gui=gui, debug=False)
-    return 0
+        # No external URL, network service, debug console, or automatic account connection.
+        bridge._window = window
+        window.events.closing += lambda: not bridge._run_lock.locked()
+        if "OPEN_EXTERNAL_LINKS_IN_BROWSER" in webview.settings:
+            webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+        if "ALLOW_DOWNLOADS" in webview.settings:
+            webview.settings["ALLOW_DOWNLOADS"] = False
+        gui = "edgechromium" if sys.platform == "win32" else None
+        stage = "webview-start"
+        if args.self_test:
+            result = []
+            webview.start(
+                _webview_smoke,
+                (window, args.receipt, args.screenshot, result, bridge, args.with_cgk),
+                gui=gui,
+                debug=False,
+            )
+            return result[0] if result else 1
+        webview.start(gui=gui, debug=False)
+        return 0
+    except Exception as exc:
+        if args.self_test or args.export_html or args.demo:
+            raise
+        from .startup_diagnostics import report_failure
+
+        return report_failure(stage, exc)
 
 
 if __name__ == "__main__":

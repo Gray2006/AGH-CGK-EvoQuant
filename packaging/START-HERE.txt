@@ -9,7 +9,9 @@ EvoQuant Windows x64 portable / Windows x64 便携版
    Official Runtime: https://developer.microsoft.com/en-us/microsoft-edge/webview2/
 4. If the Studio 2 window cannot start, double-click Start-Legacy.cmd to use the original Tk workbench.
    新工作台打不开时，双击 Start-Legacy.cmd 启动原版工作台，无需 WebView2。
-5. Keep the original ZIP and compare its SHA-256 with the official SHA256SUMS.txt before use.
+5. To collect a local startup report, double-click Start-Diagnostics.cmd. It does not go online or change Windows.
+   双击 Start-Diagnostics.cmd 生成本地启动诊断报告，不联网、不修改系统。
+6. Keep the original ZIP and compare its SHA-256 with the official SHA256SUMS.txt before use.
    若遇到系统安全提示，先确认来源和校验值，不要关闭系统安全保护。
 
 The legacy workbook and existing data are not overwritten. Studio.html is a static preview, not the full application.

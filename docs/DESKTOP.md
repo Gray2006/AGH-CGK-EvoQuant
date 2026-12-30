@@ -22,6 +22,7 @@ Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/
 - 完整解压 ZIP 并保留同级 `_internal` 文件夹；不能只复制 EXE 或在压缩包里运行。下载中断或文件损坏时先从官方 Releases 重新下载并核对 SHA-256。
 - 正式包为 x64 Windows 便携版。Studio 2 使用微软 [Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，缺少此运行环境时可从微软官方安装对应架构。
 - 现有 v0.10.0 可在解压目录 PowerShell 运行 `.\EvoQuant.exe --native-page dashboard` 使用保留的 Tk 原版。包含 `Start-Legacy.cmd` 的后续包可直接双击该入口。不要擅自关闭防病毒或系统安全保护。
+- 含 `Start-Diagnostics.cmd` 的后续包可双击生成本地 JSON，记录包装文件、Windows Evergreen 运行时登记和启动阶段；登记存在不代表窗口已成功启动。默认启动异常也保存精简诊断并在 Windows 冻结版弹出说明；不上传、自动安装或改变系统设置。
 - `Studio.html` 是静态界面预览，不是完整客户端。若仍无法打开，请记录系统版本/架构和实际错误提示；不要将下载成功或 CI 成功当作所有电脑已验证。
 
 ## 软件更新
