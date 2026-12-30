@@ -716,7 +716,7 @@ function actualResult(id){
   if(d['训练诊断结论'])h+='<p class="note">'+esc(d['训练诊断结论'])+'；本次回执 '+esc(d.new_gate_receipts)+' · 剩余预算 '+esc(d.remaining_budget)+' · 模型调用 '+esc(d.model_calls)+'</p>';
   if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';
   if(rows.length){
-    const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+    const cols=Array.isArray(v.columns)&&v.columns.length?v.columns:[...new Set(rows.flatMap(r=>Object.keys(r)))];
     h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
   }
   if(Array.isArray(v.curves)&&v.curves.length) h+=curveDisplay(id,v.curves);

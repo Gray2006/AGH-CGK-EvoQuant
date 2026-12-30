@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from . import market_scan as ms
 from .report import encoded
@@ -112,7 +114,7 @@ def _summary(report):
     return result
 
 
-def execute(action, values, target: Path):
+def execute(action, values, target: Path, *, recoverable=False):
     from . import market_rank_audit as ra
 
     if action not in (HISTORICAL, SNAPSHOT):
@@ -139,13 +141,40 @@ def execute(action, values, target: Path):
     prior = values.get("scan_report")
     if prior is not None and ms._read(prior, file_limit(action, "scan_report")) != raw:
         raise ValueError("审计报告复验不一致")
-    with target.open("xb") as f:
-        f.write(raw)
+    reused = False
+    if recoverable:
+        if target.is_symlink():
+            raise ValueError("controlled audit artifact is redirected")
+        if target.exists():
+            if ms._read(target, 100 << 20) != raw:
+                raise ValueError("previous controlled audit artifact differs; inspect it locally")
+            reused = True
+        else:
+            # Atomic publication without replacing prior files. The worker holds its
+            # exclusive workspace lock and uses a unique job-derived target.
+            temp = None
+            try:
+                with NamedTemporaryFile(dir=target.parent, prefix=target.name + ".", suffix=".part", delete=False) as f:
+                    temp = Path(f.name)
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.link(temp, target)  # fails if target already exists; no clobber
+            finally:
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
+    else:
+        with target.open("xb") as f:
+            f.write(raw)
+    summary = _summary(report)
+    summary.setdefault("session", cfg.get("session") or cfg["sessions"][-1])
+    summary.setdefault("as_of", cfg["as_of"])
     return {
         "path": target,
-        "verified": prior is not None,
+        "verified": prior is not None or reused,
+        "recovered_existing_artifact": reused,
         "source": "local authorized input",
-        "report": _summary(report),
+        "report": summary,
     }
 
 
@@ -222,18 +251,19 @@ def rows(report):
             table.append(
                 {
                     "范围": k,
-                    "预期": v["expected"],
-                    "有效": v["fresh"],
-                    "陈旧": v["stale"],
-                    "缺失": v["missing"],
-                    "覆盖": pct(v["coverage"]),
-                    "可用上涨数": breadth.get("positive"),
-                    "可用下跌数": breadth.get("negative"),
                     "状态": {
                         "live_display_snapshot": "盘中快照（仅展示）",
                         "nonlive_session_snapshot": "非实时（午休/收盘）",
                         "stale_or_incomplete": "陈旧或不完整",
                     }[report["state"]],
+                    "覆盖": pct(v["coverage"]),
+                    "预期": v["expected"],
+                    "有效": v["fresh"],
+                    "陈旧": v["stale"],
+                    "缺失": v["missing"],
+                    "可用上涨数": breadth.get("positive"),
+                    "可用下跌数": breadth.get("negative"),
+                    "数据时点(UTC)": report["as_of"],
                 }
             )
     return table

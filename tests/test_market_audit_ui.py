@@ -52,7 +52,8 @@ def test_desktop_four_modes_and_no_generic_commands(tmp_path):
         assert x["ok"], x
         report = x["result"]["data"]
         assert report["report"]["schema"] == schema
-        assert x["result"]["rows"]
+        assert report["report"]["session"] and report["report"]["as_of"]
+        assert x["result"]["rows"] and x["result"]["columns"]
         artifact = tmp_path / "work" / "studio2-managed" / report["path"]
         before = artifact.read_bytes()
         assert json.loads(before)["schema"] == schema
@@ -72,6 +73,7 @@ def test_snapshot_stale_and_wrong_schema_desktop(tmp_path):
     report = x["result"]["data"]["report"]
     assert report["state"] == "stale_or_incomplete" and not report["finalized_daily_research_eligible"]
     assert x["result"]["rows"][0]["可用上涨数"] is None
+    assert x["result"]["columns"][:3] == ["范围", "状态", "覆盖"]
     assert not _desktop(b, HISTORICAL, files, {"stage": STAGES[0]})["ok"]
     assert file_limit(SNAPSHOT, "scan_bars") == 4 << 20 and file_limit(HISTORICAL, "scan_bars") == 160 << 20
 
@@ -108,6 +110,8 @@ def test_online_shared_contract_exact_hash_and_auth(tmp_path):
             job = wait_job(c, ident, auth)
             assert job["status"] == "succeeded", job
             assert job["result"]["rows"] and not job["result"]["receipt"]["live_market_prediction"]
+            assert job["result"]["receipt"]["data_as_of_timestamp"].endswith("Z")
+            assert job["result"]["columns"][0] == ("成本倍数" if action == HISTORICAL else "范围")
             assert c.get(f"/api/v1/jobs/{ident}/artifact").status_code == 401
             report = c.get(f"/api/v1/jobs/{ident}/artifact", headers=auth)
             assert report.status_code == 200 and report.content == artifact.read_bytes()

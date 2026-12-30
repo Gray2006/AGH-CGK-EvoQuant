@@ -538,10 +538,7 @@ class LocalTools:
         if p.is_symlink() or p.resolve() != p.absolute():
             raise ValueError("不接受符号链接或跨目录重定向")
         if f.kind == "file" and (
-            not p.is_file()
-            or p.suffix.lower() not in f.extensions
-            or p.stat().st_size
-            > file_limit(action, key)
+            not p.is_file() or p.suffix.lower() not in f.extensions or p.stat().st_size > file_limit(action, key)
         ):
             raise ValueError("文件类型或大小不符合约束")
         if f.kind == "folder" and not p.is_dir():
@@ -697,7 +694,7 @@ class LocalTools:
             "automatic_installation": False,
         }
 
-    def execute(self, action, values):
+    def execute(self, action, values, *, recoverable_id=None):
         a = self._parse(action, values)
         w = self.workspace
         csv, profile = a.get("csv"), a.get("profile")
@@ -707,7 +704,16 @@ class LocalTools:
         if action in (HISTORICAL, SNAPSHOT):
             from .market_audit_ui import execute
 
-            return execute(action, a, self._owned_path(action, uuid4().hex, ".json"))
+            if recoverable_id is not None and (
+                not isinstance(recoverable_id, str) or not re.fullmatch(r"[a-f0-9]{32}", recoverable_id)
+            ):
+                raise ValueError("invalid internal recoverable job identity")
+            return execute(
+                action,
+                a,
+                self._owned_path(action, recoverable_id or uuid4().hex, ".json"),
+                recoverable=recoverable_id is not None,
+            )
         if action == "market-scan":
             from .market_scan import TARGETS, scan_files
             from .report import encoded
@@ -1309,6 +1315,7 @@ def visible_result(value):
         ]
     elif isinstance(data, dict) and isinstance(data.get("tasks"), list):
         table = data["tasks"]
+    columns = list(dict.fromkeys(k for row in table if isinstance(row, dict) for k in row))[:80]
     rows = project(table)
     if isinstance(value, dict):
         critical = {
@@ -1348,4 +1355,4 @@ def visible_result(value):
             summary["verified"] = critical["verified"]
     else:
         summary = project(value)
-    return {"data": summary, "rows": rows, "truncated": truncated, "curves": verified_curve_series(value)}
+    return {"data": summary, "rows": rows, "columns": columns, "truncated": truncated, "curves": verified_curve_series(value)}

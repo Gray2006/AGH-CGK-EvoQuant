@@ -19,7 +19,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -e ".[dev,online,online-test,cgk]"
       - run: python -m pip check
-      - run: python -m pytest -q tests/test_online.py tests/test_decision_learning.py tests/test_studio2_tools.py tests/test_market_audit_ui.py
+      - run: python -m pytest -q tests/test_online.py tests/test_decision_learning.py tests/test_studio2_tools.py tests/test_market_audit_ui.py tests/test_online_recovery.py
       - run: python -m ruff check .
       - name: Install browser test library (Edge preinstalled)
         if: runner.os == 'Windows'

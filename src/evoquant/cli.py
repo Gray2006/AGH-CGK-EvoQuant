@@ -52,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_intraday(
         actions.add_parser("intraday-snapshot", help="validate intraday breadth without creating finalized daily bars")
     )
+    from .snapshot_import import configure_parser as configure_snapshot_import
+
+    configure_snapshot_import(
+        actions.add_parser("snapshot-import", help="normalize an authorized local rt_k snapshot export")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -469,6 +474,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "intraday-snapshot":
             from .intraday_snapshot import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "snapshot-import":
+            from .snapshot_import import run_cli
 
             run_cli(args)
             return 0

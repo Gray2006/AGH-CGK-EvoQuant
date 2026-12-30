@@ -39,6 +39,8 @@ MAX_JOBS = 8
 MAX_RESULT = 2 << 20
 MAX_REQUEST = 256 << 10
 MAX_TOTAL_JOBS = 512
+RECOVERABLE_ACTIONS = frozenset({HISTORICAL, SNAPSHOT})
+MAX_RESUMES = 3
 # Explicitly reviewed local research operations only. Desktop update, account,
 # and external-network actions are not implicitly available to the online host.
 ONLINE_ACTIONS = frozenset(
@@ -90,6 +92,7 @@ def initialize(path: Path):
             "status TEXT NOT NULL, created INTEGER, updated INTEGER, result TEXT, error TEXT, artifact TEXT);"
             "CREATE TABLE quotes (symbol TEXT PRIMARY KEY, payload TEXT, attempted INTEGER, error TEXT);"
             "CREATE TABLE gate (id INTEGER PRIMARY KEY CHECK(id=1), until_ms INTEGER NOT NULL);"
+            "CREATE TABLE recoverable_jobs (job_id TEXT PRIMARY KEY, payload_sha TEXT NOT NULL, attempts INTEGER NOT NULL);"
             "INSERT INTO gate VALUES (1,0);"
         )
         db.commit()
@@ -259,6 +262,11 @@ def _research_receipt(output, artifact):
         "engine_report_id": output.get("study_report_id")
         or (path.name if isinstance(path, Path) and artifact else None),
         "data_as_of_session": day,
+        "data_as_of_timestamp": report.get("as_of")
+        if isinstance(report, dict)
+        and isinstance(report.get("as_of"), str)
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", report["as_of"])
+        else None,
         "source": output.get("source") if isinstance(output, dict) else None,
         "verified_replay": isinstance(output, dict) and output.get("verified") is True,
         "artifact_sha256": artifact["sha256"] if artifact else None,
@@ -282,7 +290,12 @@ def _execute_worker(root, request):
                 if v and f.kind in {"file", "folder"}:
                     v = _resolve_upload(root, tools, action, f.key, v)
                 resolved[f.key] = v
-        output = tools.execute(action, resolved)
+        recoverable_id = request.get("recoverable_job_id")
+        if recoverable_id is not None and (
+            action not in RECOVERABLE_ACTIONS or not isinstance(recoverable_id, str) or not ID.fullmatch(recoverable_id)
+        ):
+            raise ValueError("invalid recoverable worker contract")
+        output = tools.execute(action, resolved, recoverable_id=recoverable_id)
         artifact = _artifact_info(root, output)
         data = visible_result(output)
         receipt = _research_receipt(output, artifact)
@@ -326,10 +339,13 @@ class Online:
         try:
             with self.db() as db:
                 db.execute(
+                    "CREATE TABLE IF NOT EXISTS recoverable_jobs (job_id TEXT PRIMARY KEY, payload_sha TEXT NOT NULL, attempts INTEGER NOT NULL)"
+                )
+                db.execute(
                     "UPDATE jobs SET status='interrupted',updated=?,error=? WHERE status IN ('queued','running')",
                     (
                         self.clock(),
-                        "Server restarted; inspect prior effects before explicitly submitting a new request.",
+                        "Server restarted; only registered read-only jobs may be explicitly resumed; inspect other prior effects.",
                     ),
                 )
             self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evoquant-owned-job")
@@ -463,6 +479,35 @@ class Online:
                 "INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",
                 (ident, request_id, payload, "queued", self.clock(), self.clock(), None, None, None),
             )
+            if action in RECOVERABLE_ACTIONS:
+                db.execute("INSERT INTO recoverable_jobs VALUES(?,?,0)", (ident, digest(payload.encode())))
+        self.executor.submit(self._run, ident)
+        return ident
+
+    def resume(self, ident):
+        if not isinstance(ident, str) or not ID.fullmatch(ident):
+            raise ValueError("invalid job identifier")
+        with self.guard, self.db() as db:
+            row = db.execute("SELECT payload,status FROM jobs WHERE id=?", (ident,)).fetchone()
+            rec = db.execute("SELECT payload_sha,attempts FROM recoverable_jobs WHERE job_id=?", (ident,)).fetchone()
+            if (
+                row is None
+                or rec is None
+                or json.loads(row["payload"])["action"] not in RECOVERABLE_ACTIONS
+                or rec["payload_sha"] != digest(row["payload"].encode())
+            ):
+                raise ValueError("job lacks an exact registered read-only recovery contract")
+            if row["status"] in ("queued", "running", "succeeded"):
+                return ident  # idempotent concurrent/repeated request, no new attempt
+            if row["status"] != "interrupted" or not 0 <= rec["attempts"] < MAX_RESUMES:
+                raise ValueError("job is not eligible for another interrupted retry")
+            if db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= MAX_JOBS:
+                raise ValueError("job queue full, wait for a result")
+            db.execute("UPDATE recoverable_jobs SET attempts=attempts+1 WHERE job_id=?", (ident,))
+            db.execute(
+                "UPDATE jobs SET status='queued',updated=?,result=NULL,error=NULL,artifact=NULL WHERE id=?",
+                (self.clock(), ident),
+            )
         self.executor.submit(self._run, ident)
         return ident
 
@@ -472,10 +517,18 @@ class Online:
             if row is None:
                 return
             db.execute("UPDATE jobs SET status='running',updated=? WHERE id=?", (self.clock(), ident))
+            rec = db.execute("SELECT payload_sha FROM recoverable_jobs WHERE job_id=?", (ident,)).fetchone()
         try:
+            payload = json.loads(row["payload"])
+            if rec is not None:
+                if payload["action"] not in RECOVERABLE_ACTIONS or rec["payload_sha"] != digest(
+                    row["payload"].encode()
+                ):
+                    raise ValueError("registered recovery payload changed")
+                payload["recoverable_job_id"] = ident
             completed = subprocess.run(
                 [sys.executable, "-m", "evoquant.online", "--worker", str(self.root)],
-                input=row["payload"].encode(),
+                input=encoded(payload),
                 capture_output=True,
                 timeout=3600,
                 check=False,
@@ -502,6 +555,7 @@ class Online:
             raise ValueError("invalid job identifier")
         with self.db() as db:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
+            rec = db.execute("SELECT payload_sha,attempts FROM recoverable_jobs WHERE job_id=?", (ident,)).fetchone()
         if not row:
             raise ValueError("job not found")
         return {
@@ -514,6 +568,14 @@ class Online:
             "error": row["error"],
             "result": json.loads(row["result"]) if row["result"] else None,
             "has_artifact": bool(row["artifact"]),
+            "resume_attempts": rec["attempts"] if rec is not None else None,
+            "resume_available": bool(
+                rec is not None
+                and row["status"] == "interrupted"
+                and 0 <= rec["attempts"] < MAX_RESUMES
+                and json.loads(row["payload"])["action"] in RECOVERABLE_ACTIONS
+                and rec["payload_sha"] == digest(row["payload"].encode())
+            ),
         }
 
     def jobs(self):
@@ -728,6 +790,15 @@ def create_app(path: Path, *, enable_sina=False, minute_fetch=fetch_minute, cloc
     def job(ident: str, request: Request):
         require(request)
         return call(service.job, ident)
+
+    @app.post("/api/v1/jobs/{ident}/resume")
+    async def resume(ident: str, request: Request):
+        require(request)
+        # The stored request is the only allowed input. Reject replacement bodies.
+        async for part in request.stream():
+            if part:
+                raise HTTPException(400, "resume does not accept replacement input")
+        return {"id": await asyncio.to_thread(call, service.resume, ident)}
 
     @app.get("/api/v1/jobs/{ident}/artifact")
     def artifact(ident: str, request: Request):

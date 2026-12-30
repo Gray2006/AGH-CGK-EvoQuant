@@ -147,6 +147,8 @@ with (out / "server.log").open("wb") as log:
                 p = connect(phone)
                 ident, job = submit(p, SNAPSHOT, snapshot_fixture())
                 expect(p.locator("#metrics")).to_contain_text("陈旧或不完整")
+                expect(p.locator("#metrics th").first).to_have_text("范围")
+                expect(p.locator("#metrics th").nth(1)).to_have_text("状态")
                 assert not job["result"]["receipt"]["live_market_prediction"]
                 assert p.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
                 p.screenshot(path=str(out / "audit-phone-snapshot-390.png"), full_page=False)
@@ -164,6 +166,8 @@ with (out / "server.log").open("wb") as log:
                 d.screenshot(path=str(out / "audit-desktop-snapshot-1440.png"), full_page=False)
                 ident2, job2 = submit(d, HISTORICAL, history_fixture(), STAGES[3])
                 expect(d.locator("#metrics")).to_contain_text("未通过 / 未晋级")
+                expect(d.locator("#metrics th").first).to_have_text("成本倍数")
+                expect(d.locator("#artifact-info")).to_contain_text("2024-")
                 assert d.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
                 d.screenshot(path=str(out / "audit-desktop-portfolio-1440.png"), full_page=False)
                 report2 = api.get("/api/v1/jobs/" + ident2 + "/artifact").content
