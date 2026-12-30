@@ -567,7 +567,7 @@ jobs:
               for name in ("src/evoquant/online_app/app.js", "src/evoquant/online_app/index.html", "src/evoquant/mobile_app/index.html", "tests/studio2_lifecycle.cjs", "docs/ONLINE_GATEWAY.md", "docs/FINANCIAL_COGNITION_PLAN.md", "examples/financial_cognition_synthetic.json"):
                   member = next(m for m in source.getmembers() if m.name.endswith("/" + name))
                   assert source.extractfile(member).read() == Path(name).read_bytes()
-          proof = json.loads(Path("release/online/receipt.json").read_text(encoding="utf-8"))
+          proof = json.loads(Path("release/online/online-browser/receipt.json").read_text(encoding="utf-8"))
           assert proof["job_count"] == 1 and proof["actual_server"] and proof["closed_then_reconnected"] and proof["desktop_replay_verified"]
           assert proof["network_outside_loopback"] == 0 and proof["synthetic_research_fixture"] and not proof["provider_enabled"]
           assert proof["phone_viewport"] == 390 and proof["desktop_viewport"] == 1440 and proof["engine_report_id"]
