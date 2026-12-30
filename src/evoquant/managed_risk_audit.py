@@ -247,8 +247,8 @@ def demo():
     return m
 
 
-def _read(path):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+def _read(path, *, max_bytes=8 * 1024 * 1024):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > max_bytes:
         raise ValueError("regular bounded JSON file required")
     def strict(pairs):
         out = {}
