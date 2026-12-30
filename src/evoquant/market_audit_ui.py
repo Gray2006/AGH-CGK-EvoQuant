@@ -17,7 +17,7 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
-    if action == "ashare-selection":
+    if action in ("ashare-selection","ashare-execution-model"):
         return {"scan_manifest":65536,"scan_roster":160<<20,"scan_bars":160<<20,"scan_report":100<<20}.get(key,0)
     if action in ("multi-asset-relative-audit", "multi-asset-relative-replay"):
         return {"relative_manifest": 65536, "relative_report": 64 << 20}.get(key, 0)

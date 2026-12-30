@@ -40,6 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     from .ashare_selection import configure_parser as configure_ashare
 
     configure_ashare(actions.add_parser("ashare-selection", help="sector concentration-aware and cost-gated mainboard selection"))
+    from .ashare_execution_model import configure_parser as configure_ashare_execution
+
+    configure_ashare_execution(actions.add_parser("ashare-execution-model", help="conditional fill and net return research"))
     from .net_return_policy import configure_parser as configure_net_return
 
     configure_net_return(
@@ -491,6 +494,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "ashare-selection":
             from .ashare_selection import run_cli
 
+            run_cli(args)
+            return 0
+        if args.action == "ashare-execution-model":
+            from .ashare_execution_model import run_cli
             run_cli(args)
             return 0
         if args.action == "net-return-policy":

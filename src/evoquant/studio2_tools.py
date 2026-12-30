@@ -178,6 +178,19 @@ add(
     advanced=True,
 )
 add(
+    "ashare-execution-model",
+    "A股成交条件与净收益模型研究",
+    "strategy",
+    "三个训练头分别考虑可闭合成交、条件净收益和盈利；未结算不作零标签，严格校准和样本外门禁。",
+    (
+        file("scan_manifest", "扫描清单 JSON", ".json", required=True),
+        file("scan_roster", "逐日市场与板块名单 CSV", ".csv", required=True),
+        file("scan_bars", "逐日行情 CSV", ".csv", required=True),
+        file("scan_report", "待精确复验报告（可选）", ".json"),
+    ),
+    advanced=True,
+)
+add(
     SNAPSHOT,
     "盘中快照与板块覆盖",
     "data",
@@ -1039,6 +1052,21 @@ class LocalTools:
                 "实盘资格": False,
                 "report": report,
             }
+        if action == "ashare-execution-model":
+            from . import market_rank_audit as ra
+            from . import market_scan as ms
+            from .ashare_execution_model import evaluate
+            from .report import encoded
+            from .strategy_research import write_report
+
+            cfg = json.loads(ms._read(a["scan_manifest"],65536),object_pairs_hook=ra._unique)
+            report = evaluate(cfg,ms._read(a["scan_roster"],160<<20),ms._read(a["scan_bars"],160<<20))
+            expected = a["scan_report"]
+            if expected and ms._read(expected,100<<20) != encoded(report):
+                raise ValueError("A股成交条件报告不一致")
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target,report)
+            return {"path":target,"verified":False,"report":{k:v for k,v in report.items() if k != "records"}}
         if action == "ashare-selection":
             from . import market_rank_audit as ra
             from . import market_scan as ms
@@ -1674,6 +1702,20 @@ def visible_result(value):
                                       "已平仓胜率": percent(m["closed_net_positive_rate"]),
                                       "平均队列净收益": percent(m["mean_all_cohort_net_return"]),
                                       "未结算槽位": m["unresolved_slots"]})
+        if data.get("schema") == "evoquant.ashare-execution-model/1":
+            for key,rank in data["latest_shadow_rankings"].items():
+                for i,c in enumerate(rank["selected"],1):
+                    table.append({"模型":key,"排名":i,"代码":c["symbol"],"板块":c["sector"],"研究评分":c["score"],
+                                  "可闭合评分（非概率）":c["fill_score_uncalibrated"],
+                                  "盈利评分（非概率）":c["conditional_win_score_uncalibrated"],
+                                  "条件净收益估计":percent(c["conditional_net_estimate"])})
+            for stage,models in data["summary"].items():
+                for key,r in models.items():
+                    for cost,m in r["costs"].items():
+                        table.append({"阶段":stage,"模型":key,"成本倍数":cost,"计划数":r["planned"],
+                                      "已平仓胜率":percent(m["win_rate"]),"计划胜率下界":percent(m["planned_win_lower"]),
+                                      "净收益":percent(m["mean_all_cohort_net_return"]),"空仓":m["intentional_cash"],
+                                      "未成交":m["no_fill"],"未结算":m["unresolved_slots"]})
         if data.get("schema") == "evoquant.ashare-selection/1":
             labels = {"limit_touch":"盘中触板","limit_close":"收盘封板","intraday_ge5":"盘中+5%","close_ge5":"收盘+5%"}
             policies = {"baseline":"原排名","diversified":"板块分散","balanced":"风险均衡","regime":"广度联动"}

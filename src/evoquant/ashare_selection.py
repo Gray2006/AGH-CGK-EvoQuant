@@ -17,7 +17,7 @@ POLICIES=("baseline","diversified","balanced","regime")
 F=ms.FEATURES.index
 
 
-def _pick(features,target,policy,day_bars,previous_bars):
+def _pick(features,target,policy,day_bars,previous_bars,*,include_eligible=False):
     """Only close-known values. Freeze exact sorted scores and rejection reasons."""
     if policy not in POLICIES or target not in ms.TARGETS:
         raise ValueError("unknown fixed selector")
@@ -77,7 +77,8 @@ def _pick(features,target,policy,day_bars,previous_bars):
             break
     return {"ranking_sha256":digest(encoded(ranked)), "candidate_count":len(ranked),"selected":selected,
             "rejected":dict(sorted(rejected.items())),"sector_counts":dict(sorted(sectors.items())),
-            "unfilled":ra.TOP-len(selected),"probability":None}
+            "unfilled":ra.TOP-len(selected),"probability":None,
+            **({"eligible_symbols":[r[0] for r in ranked]} if include_eligible else {})}
 
 
 def _freeze(features,day,previous,data):
