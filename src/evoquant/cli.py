@@ -27,6 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     scan_output = scanner.add_mutually_exclusive_group(required=True)
     scan_output.add_argument("--out", type=Path)
     scan_output.add_argument("--verify", type=Path)
+    from .market_rank_audit import configure_parser as configure_rank_audit
+
+    configure_rank_audit(
+        actions.add_parser("market-rank-audit", help="full cross-section heldout rankings before next-day labels")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -419,6 +424,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "market-archive":
             from .market_archive import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "market-rank-audit":
+            from .market_rank_audit import run_cli
 
             run_cli(args)
             return 0

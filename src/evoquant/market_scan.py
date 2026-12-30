@@ -199,7 +199,7 @@ def _percentiles(values):
     return ranks
 
 
-def _market_features(config, sessions, roster, data, late):
+def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=()):
     histories = {}
     daily, coverage, sector_reports = {}, {}, {}
     for ix, day in enumerate(sessions):
@@ -283,6 +283,11 @@ def _market_features(config, sessions, roster, data, late):
             daily[day] = []
         coverage[day]["feature_ready"] = len(rows)
         coverage[day]["feature_coverage"] = round(len(rows) / len(universe), 6) if universe else 0.
+        if observer is not None and day in observe_dates:
+            # For a separate full-cross-section rank audit only: transient full daily candidates,
+            # no persistent all-date feature table and no change to legacy report /1.
+            full = [Feature(r[0], r[1], r[2], tuple(z[i] for z in ranks)) for i, r in enumerate(rows)] if rows else []
+            observer(day, full)
         sector_reports[day] = {
             sec: {"expected": expected[sec], "return_members": n, "mean_return": round(total / n, 8),
                   "up_breadth": round(up / n, 8),
