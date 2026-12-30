@@ -64,3 +64,6 @@ Python 安装态与源目录开发态单独验证：独立构建 wheel/sdist 后
 
 策略研究另增加[多教师融合和真实单资产冻结执行复验](MULTI_TEACHER_FUSION.md)，组合研究增加
 [盈亏归因与同成本基准复盘](PORTFOLIO_ATTRIBUTION.md)。本地授权输入、冻结回放、独立报告，不改变原版。
+
+数据与策略高级新增[真实历史量价方向审计及模型执行复验](LIQUIDITY_TEACHER.md)，支持固定输入
+OHLCV和两侧成交量精确对账、五日目标研究冻结回放；外部教师训练仍在独立研究环境，桌面无需 sklearn。

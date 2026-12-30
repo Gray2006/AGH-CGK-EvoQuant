@@ -434,6 +434,25 @@ add(
     advanced=True,
 )
 add(
+    "liquidity-flow-audit",
+    "真实历史量价与流向质量审计",
+    "data",
+    "验证已授权固定期间单池OHLC、双向量/金额/笔数、时间连续、EVO成交量映射；非实时流动性储备证明。",
+    (file("flow_manifest", "本地同目录数据清单 JSON", ".json", required=True),),
+    advanced=True,
+)
+add(
+    "liquidity-teacher-replay",
+    "量价流向模型执行复验",
+    "strategy",
+    "复算冻结五日决策、成本、风险、完整平仓周期；训练和阈值选择未重新验收。",
+    (
+        file("flow_manifest", "本地同目录数据清单 JSON", ".json", required=True),
+        file("liquidity_report", "冻结模型研究报告 JSON", ".json", required=True),
+    ),
+    advanced=True,
+)
+add(
     "spot-teacher-replay",
     "真实历史单资产模型执行复验",
     "strategy",
@@ -885,6 +904,15 @@ class LocalTools:
             from .market_audit_ui import execute_feed
 
             return execute_feed(a, self._owned_path(MINUTE_FEED, uuid4().hex, ".json"))
+        if action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
+            from .liquidity_flow import _read_report, audit_manifest, replay_report
+            from .strategy_research import write_report
+
+            result = (audit_manifest(a["flow_manifest"]) if action == "liquidity-flow-audit"
+                      else replay_report(a["flow_manifest"], _read_report(a["liquidity_report"])))
+            target = self._owned_path(action, uuid4().hex, ".json")
+            write_report(target, result)
+            return {"path": target, "verified": False, "report": result}
         if action == "spot-teacher-replay":
             from . import market_rank_audit as ra
             from . import market_scan as ms
@@ -1519,6 +1547,23 @@ def visible_result(value):
         from .market_audit_ui import rows as market_audit_rows
 
         table.extend(market_audit_rows(data))
+        if data.get("schema") == "evoquant.liquidity-flow-audit/1":
+            for period in data["periods"]:
+                table.append({"阶段": period["role"], "开始": period["start"], "结束": period["end"],
+                              "完整日": period["days"], "成交笔数": period["swaps"],
+                              "交易者侧买UNI笔数": period["buy_uni_swaps"], "交易者侧卖UNI笔数": period["sell_uni_swaps"],
+                              "UNI量": period["base_volume"], "USDC量": period["quote_volume"],
+                              "数量方向净差占比": percent(period["quantity_imbalance"]), "逐日对账": "通过"})
+        if data.get("schema") == "evoquant.liquidity-teacher-execution-replay/1":
+            for stage, arms in data["outputs"].items():
+                for arm, a in arms.items():
+                    for cost, result in a["costs"].items():
+                        m,c=result["metrics"],result["cycles"]
+                        table.append({"阶段": stage, "成本": cost, "模型": arm,
+                                      "执行复验": "通过（非重新训练）", "模拟净收益": percent(m["net_return"]),
+                                      "回撤": percent(m["max_drawdown"]), "目标活跃天": a["active_decision_days"],
+                                      "完整平仓周期": c["closed_cycles"], "盈利周期": c["wins"],
+                                      "平仓胜率": percent(c["closed_cycle_win_rate"])})
         if data.get("schema") == "evoquant.spot-teacher-execution-replay/1":
             for stage, group in data["outputs"].items():
                 for cost, arms in group["costs"].items():

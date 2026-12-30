@@ -50,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     from .teacher_fusion import configure_parser as configure_fusion
 
     configure_fusion(actions.add_parser("multi-teacher-fusion", help="training-only teacher reliability fusion"))
+    from .liquidity_flow import configure_audit, configure_replay
+
+    configure_audit(actions.add_parser("liquidity-flow-audit", help="local fixed-period directional flow reconciliation"))
+    configure_replay(actions.add_parser("liquidity-teacher-replay", help="frozen liquidity model execution replay"))
     from .persistent_portfolio import configure_parser as configure_persistent
 
     configure_persistent(
@@ -488,6 +492,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "multi-teacher-fusion":
             from .teacher_fusion import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action in ("liquidity-flow-audit", "liquidity-teacher-replay"):
+            from .liquidity_flow import run_cli
 
             run_cli(args)
             return 0
