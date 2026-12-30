@@ -32,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_rank_audit(
         actions.add_parser("market-rank-audit", help="full cross-section heldout rankings before next-day labels")
     )
+    from .ranked_cohort_replay import configure_parser as configure_ranked_cohort
+
+    configure_ranked_cohort(
+        actions.add_parser("ranked-cohort-replay", help="fixed T+1 opening-price proxy on causal rankings")
+    )
     from .market_archive import configure_parser as configure_archive
 
     configure_archive(actions.add_parser("market-archive", help="immutable daily market and sector source archive"))
@@ -429,6 +434,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "market-rank-audit":
             from .market_rank_audit import run_cli
+
+            run_cli(args)
+            return 0
+        if args.action == "ranked-cohort-replay":
+            from .ranked_cohort_replay import run_cli
 
             run_cli(args)
             return 0
