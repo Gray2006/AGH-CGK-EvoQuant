@@ -107,6 +107,12 @@ def add(key, title, tool, detail, fields=(), *, advanced=False):
     ACTIONS[key] = Action(title, tool, detail, tuple(fields), advanced)
 
 
+add("seconds", "秒级盘口回放 · 现货", "strategy",
+    "只读 BTC-USDT、ETH-USDT 或 AAPL.XNAS 毫秒一档报价。初始 10000 计价币，单次最多 10%，回撤至初始资金的 99% 停机。",
+    (file("quotes","单品种一档报价 CSV",".csv",required=True),
+     integer("latency_ms","模拟延迟（毫秒）",1000,1,5000),
+     integer("taker_bps","单边手续费（基点）",10,0,100)))
+
 add("preview", "预览并校验行情", "data", "读取授权 CSV 与可选市场规则；留空使用真实引擎人工样本。", SOURCE)
 add(
     "data-audit",
@@ -273,7 +279,7 @@ add(
     "组合模拟托管",
     "portfolio",
     "每个账本绑定资金、策略和风险设置。切换档位请换账本标识。上限填小数，只能收紧。留空清单使用人工样本。",
-    (MANIFEST,alias(),choice("tier","风险档位",("防御","保守","均衡","积极","激进","动态"),"均衡"),
+    (MANIFEST,alias(),choice("tier","风险档位",("防御","保守","均衡","积极","激进","动态","动态择时"),"均衡"),
      integer("sessions","推进天数（0 复验）",60,0,256),
      decimal("gross_limit","总仓上限","",False),decimal("single_limit","单标的上限","",False),
      decimal("stop_limit","回撤停机线","",False),
@@ -679,6 +685,15 @@ class LocalTools:
         w = self.workspace
         csv, profile = a.get("csv"), a.get("profile")
         config = Config(**{k: a[k] for k in Config.__dataclass_fields__ if k in a})
+        if action == "seconds":
+            from .seconds import replay
+            from .report import encoded
+
+            report = replay(a["quotes"].read_bytes(), a["latency_ms"], a["taker_bps"])
+            target = self._owned_path("seconds",uuid4().hex,".json")
+            with target.open("xb") as stream:
+                stream.write(encoded(report))
+            return {"path":target,"report":report}
         if action == "preview":
             return svc.preview(csv, profile)
         if action == "market-scan":
@@ -1113,6 +1128,13 @@ def visible_result(value):
     data = value.get("report", value) if isinstance(value, dict) else value
     table = []
 
+    if isinstance(data, dict) and data.get("schema") == "evoquant.seconds/1":
+        rows = [{"信号时间 ms":f["signal_ms"],"成交时间 ms":f["fill_ms"],"方向":f["side"],
+                 "价格":f["price"],"数量":f["quantity"],"持有毫秒":f["held_ms"],"原因":f["reason"]}
+                for f in data["fills"][-30:]]
+        summary = {k:v for k,v in data.items() if k!="fills"}
+        summary.update(text_report=value["path"].name,fill_count=len(data["fills"]))
+        return {"data":summary,"rows":rows,"curves":[],"truncated":len(data["fills"])>30}
     if isinstance(data, dict) and data.get("schema") == "evoquant.managed/1":
         return {"data":data,"rows":[],"curves":[],"truncated":False}
 

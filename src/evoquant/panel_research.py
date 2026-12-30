@@ -46,3 +46,18 @@ def panel_study(panel, train_size, test_size, gap=1):
         complete = all(c["labels"] >= 3 and c["labels"] * 100 >= 95 * c["signals"] for c in coverage)
         folds.append({**result, "coverage": coverage, "label_coverage_passed": complete})
     return folds
+
+
+def exposure_path(panel):
+    """Breadth-only research ceilings. No portfolio drawdown or assumed execution."""
+    from .protection import Timing
+
+    timing = Timing()
+    days = sorted(panel)
+    for i, day in enumerate(days):
+        prior = [panel[d] for d in days[max(0, i - 21) : i]]
+        expected = max(map(len, prior), default=0)
+        ready = set(prior[0]).intersection(*prior[1:]) if len(prior) == 21 else set()
+        short = sum(prior[-1][s][1] > prior[-6][s][1] for s in ready)
+        long = sum(prior[-1][s][1] > prior[0][s][1] for s in ready)
+        yield {"session": str(day), **timing.signal(short, long, len(ready), expected)}

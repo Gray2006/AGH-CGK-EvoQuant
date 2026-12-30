@@ -6,14 +6,14 @@ from pathlib import Path
 
 import duckdb
 
-from evoquant.panel_research import panel_study
+from evoquant.panel_research import exposure_path, panel_study
 from evoquant.report import encoded
 
 CN = "f05683b79ad06fd54e6ffd645b29f70007c21f4edc27c104e9573f46e3c5e191"
 US = "6aea253cd19de60b568143991aaf1fa482456565c389205658d236e595e716cf"
 
 
-def run(path, market):
+def run(path, market, timing=False):
     import tempfile
     from shutil import copyfileobj
     from zipfile import ZipFile
@@ -47,6 +47,13 @@ def run(path, market):
         while batch := cur.fetchmany(20000):
             for d, s, op, cl in batch:
                 panel[d][s] = (op, cl)
+    if timing:
+        return {
+            "source_sha256": sha,
+            "market": market,
+            "simulated_fills": False,
+            "ceilings": list(exposure_path(panel)),
+        }
     return {
         "market": market,
         "source_sha256": sha,
@@ -64,7 +71,8 @@ if __name__ == "__main__":
     parser.add_argument("market", choices=["cn", "us"])
     parser.add_argument("path", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--timing", action="store_true")
     args = parser.parse_args()
-    report = run(args.path, args.market)
+    report = run(args.path, args.market, args.timing)
     with args.out.open("xb") as f:
         f.write(encoded(report))

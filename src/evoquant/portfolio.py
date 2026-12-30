@@ -15,7 +15,7 @@ from .engine import Config
 from .independent_validation import _contained
 from .ledger import Order, PaperLedger
 from .portfolio_integrity import CONTRACT, LEGACY_CONTRACT, EconomicPaths, report_contract
-from .protection import TIERS, Protection, Regime
+from .protection import TIERS, Protection, Regime, TimedProtection, Timing
 from .report import digest, encoded
 from .strategy_dsl import SCHEMA as DSL_SCHEMA
 from .strategy_dsl import ExpressionStrategy
@@ -301,7 +301,9 @@ def _simulate(
         book = PaperLedger(manifest["currency"], initial)
         cash = initial
         holdings = dict.fromkeys(names, 0)
-        guards = {n: Protection() for n in names} if managed else {}
+        timed = managed == "动态择时"
+        guard_type = TimedProtection if timed else Protection
+        guards = {n: guard_type() for n in names} if managed else {}
         histories = {n: [] for n in names}
         targets = {n: ZERO for n in names}
         high = initial
@@ -311,7 +313,7 @@ def _simulate(
         curve = []
         gross_cap = c["max_allocation"]
         asset_ceiling = cap
-        regime = Regime()
+        regime = Timing() if timed else Regime()
         mode = manifest["allocation_mode"]
         costs = 2 if stress else 1
 
@@ -326,10 +328,10 @@ def _simulate(
             if managed:
                 status = (
                     regime.before_open(histories, D(curve[-1]["drawdown"]) if curve else ZERO)
-                    if managed == "动态"
+                    if timed or managed == "动态"
                     else {"tier": managed, "reason": "固定档"}
                 )
-                limits = TIERS[status["tier"]]
+                limits = ("0", "0", "0") if status["tier"] == "空仓" else TIERS[status["tier"]]
                 gross_cap = min(c["max_allocation"], D(limits[0]))
                 cap = min(asset_ceiling, D(limits[1]), gross_cap)
                 status.update({"gross": str(gross_cap), "single": str(cap)})
@@ -361,6 +363,15 @@ def _simulate(
             if stopped:
                 targets = dict.fromkeys(names, ZERO)
                 reason = "drawdown_stop"
+            if timed:
+                if stopped:
+                    status.update(reason="回撤停机", gross="0", single="0", tier="空仓", hold_limit=0)
+                if not gross_cap and not stopped:
+                    reason = "timing_cash"
+                for guard in guards.values():
+                    if guard.basis and not guard.trigger and (not gross_cap or guard.sessions >= status["hold_limit"]):
+                        guard.trigger = "time_exit" if gross_cap else "timing_cash"
+                        guard.trigger_day = curve[-1]["date"]
             desired = {}
             for n in names:
                 current = holdings[n]
@@ -564,6 +575,9 @@ def _simulate(
                 if managed:
                     guards[a.symbol].close(histories[a.symbol], day)
             if managed:
+                if timed:
+                    status["actual_cash"] = not any(holdings.values())
+                    status["exit_pending"] = any(holdings[n] and (stopped or guards[n].trigger) for n in names)
                 curve[-1]["regime"] = status
                 curve[-1]["protection"] = {n: g.snapshot() for n, g in guards.items()}
             book.advance()

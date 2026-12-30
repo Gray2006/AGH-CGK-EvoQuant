@@ -53,6 +53,7 @@ TIERS = {
     "积极": ("0.80", "0.30", "0.13"),
     "激进": ("0.90", "0.35", "0.16"),
     "动态": ("0.90", "0.35", "0.10"),
+    "动态择时": ("0.90", "0.35", "0.10"),
 }
 
 
@@ -99,3 +100,70 @@ class Regime:
             "volatility": str(vol) if vol is not None else None,
             "breadth": str(breadth) if breadth is not None else None,
         }
+
+
+class Timing:
+    """Prior-close breadth controls an exposure ceiling, never an order."""
+
+    def __init__(self):
+        self.level = self.confirm = 0
+
+    def signal(self, short, long, count, expected, drawdown=D(0)):
+        levels = ("空仓", "防御", "保守", "均衡", "积极", "激进")
+        fast = D(short) / count if count else D(0)
+        slow = D(long) / count if count else D(0)
+        if not count or count * 5 < expected * 4:
+            desired, reason = 0, "预热或行情覆盖不足"
+        elif fast < D("0.15") or slow < D("0.25"):
+            desired, reason = 0, "短线普跌或中期趋势失效"
+        elif drawdown >= D("0.06") or slow < D("0.4"):
+            desired, reason = 1, "回撤或弱势防御"
+        elif drawdown >= D("0.03") or fast < D("0.4"):
+            desired, reason = 2, "短线转弱或回撤升高"
+        elif slow >= D("0.8") and fast >= D("0.7"):
+            desired, reason = 5, "长短趋势共振"
+        elif slow >= D("0.6") and fast >= D("0.5"):
+            desired, reason = 4, "趋势扩散"
+        else:
+            desired, reason = 3, "趋势中性"
+        if desired > self.level:
+            self.confirm += 1
+            if self.confirm == 5:
+                self.level += 1
+                self.confirm = 0
+            elif not self.level:
+                reason = "等待恢复确认"
+        else:
+            self.level, self.confirm = desired, 0
+        tier = levels[self.level]
+        return {
+            "tier": tier,
+            "reason": reason,
+            "confirmation": self.confirm,
+            "breadth": str(slow) if count else None,
+            "fast_breadth": str(fast) if count else None,
+            "covered": count,
+            "expected": expected,
+            "gross": TIERS[tier][0] if self.level else "0",
+            "hold_limit": (0, 3, 5, 10, 15, 20)[self.level],
+        }
+
+    def before_open(self, histories, drawdown):
+        ready = [h for h in histories.values() if len(h) >= 21]
+        return self.signal(
+            sum(h[-1] > h[-6] for h in ready), sum(h[-1] > h[-21] for h in ready), len(ready), len(histories), drawdown
+        )
+
+
+class TimedProtection(Protection):
+    def __init__(self):
+        super().__init__()
+        self.sessions = 0
+
+    def close(self, prices, day):
+        super().close(prices, day)
+        if self.basis:
+            self.sessions += 1
+
+    def snapshot(self):
+        return {**super().snapshot(), "held_sessions": self.sessions}
