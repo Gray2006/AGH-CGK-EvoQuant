@@ -554,7 +554,7 @@ def _webview_smoke(
         )
         expect_js("document.documentElement.scrollWidth <= innerWidth+1")
         if with_cgk:
-            window.evaluate_js('showTool("cgk"); true')
+            window.evaluate_js('showTool("cgk"); selectAction("learn"); true')
             expect_js('selectedTool==="cgk" && document.querySelector("input[data-field=budget]")!==null')
             window.evaluate_js(
                 'let x=document.querySelector("input[data-field=budget]"); x.value="2"; x.dispatchEvent(new Event("input")); true'
@@ -599,7 +599,7 @@ def _webview_smoke(
                 '!busy && toolResults["learn-family"]?.ok && toolResults["learn-family"].result.data.new_gate_receipts===0',
                 120,
             )
-        window.evaluate_js('document.querySelectorAll("nav .main-nav")[6].click(); true')
+        window.evaluate_js('document.querySelectorAll("nav .main-nav")[5].click(); selectAction("replay"); true')
         expect_js('selectedTool==="history" && document.querySelector("select[data-field=run]")!==null')
         window.evaluate_js(
             'let selector=document.querySelector("select[data-field=run]"); selector.value=state.snapshots.GENERIC.run; selector.dispatchEvent(new Event("input")); true'
@@ -612,7 +612,7 @@ def _webview_smoke(
             "Studio2 native bridge PASS: empty, real demo, four holdings, scope isolation, "
             "unified data preview/backtest/rolling/portfolio/VPS/swap/paper/history replay, persistent input drafts, verified curve point inspection, local VPS synthetic account reconciliation, "
             + ("actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls, " if with_cgk else "")
-            + "7 icons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
+            + "6 main navigation buttons and all 14 child tools, responsive DOM. Actual WebView2 content capture, visually nonblank, if requested.\n",
             encoding="utf-8",
         )
         result.append(0)

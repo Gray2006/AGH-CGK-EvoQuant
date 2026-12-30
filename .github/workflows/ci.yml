@@ -434,7 +434,7 @@ jobs:
               assert b"Copyright (c) 2026 Gray2006" in archive.read("EvoQuant/VPS-REFERENCE-LICENSE.txt")
               native = archive.read("EvoQuant/studio2-frozen.txt")
               assert b"Studio2 native bridge PASS:" in native and b"actual CGK train/resume/dedup and synthetic gate diagnostics zero model calls" in native
-              assert b"7 icons and all 14 child tools" in native
+              assert b"6 main navigation buttons and all 14 child tools" in native
               old = archive.read("EvoQuant/studio2-fallback.txt")
               assert b"GUI PASS:" in old and b"/dashboard-native-scroll-market/vps-batch-resume-export" in old
               assert not any('/PIL/' in n or '/numpy/' in n for n in archive.namelist())
