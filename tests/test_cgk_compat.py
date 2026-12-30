@@ -16,3 +16,11 @@ def test_frozen_version_can_change_runtime_not_identity():
         bind_frozen_version(active, encoded({**frozen, "cgk_version": "9.9.9"}).decode(), error="bound")
     with pytest.raises(ValueError):
         require_supported("1.3.0-dev")
+
+
+def test_formal_140_compatible_not_future_or_prerelease():
+    assert require_supported("1.4.0") == "1.4.0"
+    with pytest.raises(ValueError):
+        require_supported("1.4.1")
+    with pytest.raises(ValueError):
+        require_supported("1.4.0-rc.1")

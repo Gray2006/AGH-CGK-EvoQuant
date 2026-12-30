@@ -58,17 +58,22 @@ jobs:
       - run: python -m pip install -e ".[dev,cgk]"
       - run: python -m pip check
       - run: python -m pytest -q
-      - name: Actual bidirectional CGK 1.2 / 1.3 journal migration
+      - name: Actual bidirectional CGK 1.2 / 1.4 and 1.3 / 1.4 journal migration
         shell: bash
         run: |
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/cgk-legacy"
           "$RUNNER_TEMP/cgk-legacy/bin/python" -m pip install 'agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@b77ac1e1d84e22c56a1156c43726e3ba3fc00157'
-          python packaging/cgk_migration_check.py --old-python "$RUNNER_TEMP/cgk-legacy/bin/python" --new-python "$(command -v python)" --out runs/cgk-migration
+          python packaging/cgk_migration_check.py --old-python "$RUNNER_TEMP/cgk-legacy/bin/python" --new-python "$(command -v python)" --old-version 1.2.0 --new-version 1.4.0 --out runs/cgk-migration-120
+          python -m venv "$RUNNER_TEMP/cgk-130"
+          "$RUNNER_TEMP/cgk-130/bin/python" -m pip install 'agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@68eae43f368b72221882077bbd429f80556b667c'
+          python packaging/cgk_migration_check.py --old-python "$RUNNER_TEMP/cgk-130/bin/python" --new-python "$(command -v python)" --old-version 1.3.0 --new-version 1.4.0 --out runs/cgk-migration-130
       - uses: actions/upload-artifact@v4
         with:
           name: cgk-bidirectional-migration-proof
-          path: runs/cgk-migration/receipt.json
+          path: |
+            runs/cgk-migration-120/receipt.json
+            runs/cgk-migration-130/receipt.json
           if-no-files-found: error
       - run: python -m evoquant research --db runs/research.sqlite --budget 2
       - run: python -m evoquant research --db runs/research.sqlite --budget 2

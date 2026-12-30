@@ -6,12 +6,12 @@ import json
 
 from .report import encoded
 
-SUPPORTED_VERSIONS = ("1.2.0", "1.3.0")
+SUPPORTED_VERSIONS = ("1.2.0", "1.3.0", "1.4.0")
 
 
 def require_supported(version: str) -> str:
     if version not in SUPPORTED_VERSIONS:
-        raise ValueError("requires a tested CGK 1.2.0 or 1.3.0 runtime")
+        raise ValueError("requires a tested CGK 1.2.0, 1.3.0 or 1.4.0 runtime")
     return version
 
 

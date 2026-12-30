@@ -1,4 +1,4 @@
-"""Exercise actual 1.2.0 and 1.3.0 independently loaded runtimes, not mocked versions."""
+"""Exercise exact independently loaded CGK runtimes, not mocked versions."""
 
 from __future__ import annotations
 
@@ -35,6 +35,8 @@ def main():
     p.add_argument("--old-python", required=True)
     p.add_argument("--new-python", required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--old-version", choices=("1.2.0", "1.3.0"), default="1.2.0")
+    p.add_argument("--new-version", choices=("1.3.0", "1.4.0"), default="1.4.0")
     p.add_argument("--old-path", default="")
     p.add_argument("--new-path", default="")
     a = p.parse_args()
@@ -51,8 +53,8 @@ def main():
 
     outcomes = []
     for first, second, path1, path2, expected1, expected2 in (
-        (a.old_python, a.new_python, a.old_path, a.new_path, "1.2.0", "1.3.0"),
-        (a.new_python, a.old_python, a.new_path, a.old_path, "1.3.0", "1.2.0"),
+        (a.old_python, a.new_python, a.old_path, a.new_path, a.old_version, a.new_version),
+        (a.new_python, a.old_python, a.new_path, a.old_path, a.new_version, a.old_version),
     ):
         scope = root / f"{expected1}-to-{expected2}"
         scope.mkdir()
