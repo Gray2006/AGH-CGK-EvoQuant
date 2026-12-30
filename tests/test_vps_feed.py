@@ -346,3 +346,16 @@ def test_studio_online_report_and_target_lock(tmp_path, monkeypatch):
         finally:
             http.shutdown()
             thread.join()
+
+
+def test_mining_to_active_exploration_resume(tmp_path):
+    pytest.importorskip("agh_cgk")
+    raw=encoded(fixture())
+    first=process(raw,tmp_path,probes=3,evolve=True,sessions=240,paper_strategy="buffered")
+    assert first["paper"]["strategy"]=="buffered" and "protection" in first["paper"]
+    x=first["exploration"]
+    assert x["mining"]["candidates"]==48 and x["measured"]==3 and not x["holdout_accessed"]
+    assert (tmp_path/x["mining"]["report"]).is_file()
+    y=process(raw,tmp_path,probes=2,evolve=True)["exploration"]
+    assert y["measured"]==5 and y["new_probes"]==2
+    assert x["mining"]==y["mining"]

@@ -128,7 +128,7 @@ def pack(raw, folder, calendar):
     return packed
 
 
-def _probe(folder, profile, config, root, count, observed):
+def _probe(folder, profile, config, root, count, observed, evolve):
     from .daily_quality import daily_quality
     from .factor_exploration import exploration_catalog, explore, prepare
     from .market import parse_market
@@ -142,13 +142,40 @@ def _probe(folder, profile, config, root, count, observed):
     quality = daily_quality(train.snapshot.bars, profile.market)
     if quality["issues"]:
         return {"quality": quality, "new_probes": 0, "blocked": True}
-    catalog = exploration_catalog()
+    mining = None
+    if evolve:
+        from .evolution import discover
+
+        study, catalog, lineage = discover(train, config)
+        payload = encoded(study)
+        name = "mining-" + digest(payload) + ".json"
+        _save(root / name, payload)
+        mining = {
+            "report": name,
+            "candidates": study["candidate_count"],
+            "parents": lineage,
+            "training_backtests": study["training_backtests"] + study["comparator_backtests"],
+        }
+        if not catalog:
+            return {
+                "quality": quality,
+                "new_probes": 0,
+                "blocked": True,
+                "mining": mining,
+                "reason": "合格父代不足两组",
+            }
+    else:
+        catalog = exploration_catalog()
     manifest, _, _ = prepare(train.snapshot, catalog, config, "market_profile", train)
     db = root / ("explore-" + manifest["scope_sha256"] + ".sqlite")
     result = explore(train.snapshot, catalog, db, config, source="market_profile", market=train, budget=count)
     return {
         "quality": quality,
         "blocked": False,
+        "mining": mining,
+        "provisional": result["provisional_selection"],
+        "measured": len(result["probes"]),
+        "rejected": sum(not r["eligible"] for r in result["probes"]),
         **{
             k: result[k]
             for k in (
@@ -188,7 +215,19 @@ def event_windows(raw, data, completed=None):
     return sorted(rows, key=lambda x: x["available"], reverse=True)
 
 
-def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False, online=False, target=None):
+def process(
+    raw,
+    root,
+    *,
+    sessions=0,
+    budget=0,
+    probes=0,
+    continuous=False,
+    online=False,
+    target=None,
+    evolve=False,
+    paper_strategy="trend",
+):
     from datetime import UTC, datetime
 
     from .market import _utc
@@ -208,7 +247,16 @@ def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False, onli
         age = (datetime.now(UTC) - _utc(source["as_of"])).total_seconds()
         if age > 3600:
             raise ValueError("在线快照已超过 60 分钟，请更新数据或使用本地复验")
-    result = _process(raw, root, sessions=sessions, budget=budget, probes=probes, continuous=continuous)
+    result = _process(
+        raw,
+        root,
+        sessions=sessions,
+        budget=budget,
+        probes=probes,
+        continuous=continuous,
+        evolve=evolve,
+        paper_strategy=paper_strategy,
+    )
     result["online"] = online
     if online:
         result["feed_age_seconds"] = int(age)
@@ -224,7 +272,7 @@ def process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False, onli
     return result
 
 
-def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
+def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False, evolve=False, paper_strategy="trend"):
     """Neither contextual scores nor news may select a strategy or change an order."""
     result, bundle = assess(raw)
     if type(probes) is not int or not 0 <= probes <= 16:
@@ -241,7 +289,7 @@ def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
         raise ValueError("推进模拟或学习需要完整 history 数据包")
     if not all(isinstance(bundle[k], str) for k in ("csv", "calendar", "revision")):
         raise ValueError("行情、日历和修订号必须为文本")
-    from .engine import Config
+    from .engine import Config, Strategy
     from .history import CSVSource, import_history, verify_calendar
     from .history_paper import prepare_history, run_history
     from .market import _utc, load_market, load_profile
@@ -263,7 +311,7 @@ def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
             raise ValueError("禁止重定向历史目录")
         folder = import_history(CSVSource(bundle["revision"], base / "csv"), profile, history_time, cache)
         config = Config(fee_bps="0", fee_fixed=profile.fixed_fee)
-        args = {"calendar": base / "calendar", "config": config}
+        args = {"calendar": base / "calendar", "config": config, "strategy": Strategy(paper_strategy)}
         verify_calendar(folder, base / "calendar")
         data = load_market(folder / "market.csv", profile)
         if sessions:
@@ -277,6 +325,16 @@ def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
                 for k in ("binding", "completed_sessions", "new_sessions", "fills", "last_session", "observed_quality")
             }
             result["paper"]["continuous"] = continuous
+            result["paper"]["strategy"] = paper_strategy
+            if paper_strategy == "buffered":
+                sim = plan.market_run["result"]
+                result["paper"]["protection"] = sim["curve"][paper["completed_sessions"] - 1]["protection"]
+                result["paper"]["recent_orders"] = [
+                    r for r in sim["orders"] if r["date"] <= paper["last_session"]["date"]
+                ][-12:]
+                result["paper"]["recent_fills"] = [
+                    r for r in sim["fills"] if r["date"] <= paper["last_session"]["date"]
+                ][-12:]
             result["paper"]["total_sessions"] = len(plan.days)
             completed = paper["completed_sessions"]
             past, _ = assess(raw, through=paper["last_session"]["history_available_at"])
@@ -336,7 +394,7 @@ def _process(raw, root, *, sessions=0, budget=0, probes=0, continuous=False):
             }
             result["learning"]["report_sha256"] = digest(study)
         if probes:
-            result["exploration"] = _probe(folder, profile, config, root, probes, observed)
+            result["exploration"] = _probe(folder, profile, config, root, probes, observed, evolve)
         result["event_windows"] = event_windows(raw, data, result.get("paper", {}).get("completed_sessions"))
     return result
 
@@ -353,6 +411,8 @@ def main():
     parser.add_argument("--continuous", action="store_true")
     parser.add_argument("--sessions", type=int, default=0)
     parser.add_argument("--budget", type=int, default=0)
+    parser.add_argument("--evolve", action="store_true")
+    parser.add_argument("--paper-strategy", choices=("trend", "buffered"), default="trend")
     parser.add_argument("--probes", type=int, default=0)
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--interval", type=int, default=60)
@@ -394,6 +454,8 @@ def main():
                     continuous=a.continuous,
                     online=not a.file,
                     target=target,
+                    evolve=a.evolve,
+                    paper_strategy=a.paper_strategy,
                 ),
                 ensure_ascii=False,
             ),

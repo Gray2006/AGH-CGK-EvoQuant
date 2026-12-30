@@ -257,6 +257,17 @@ add(
     ),
 )
 add(
+    "managed",
+    "组合模拟托管",
+    "portfolio",
+    "每个账本绑定资金、策略和风险设置。切换档位请换账本标识。上限填小数，只能收紧。留空清单使用人工样本。",
+    (MANIFEST,alias(),choice("tier","风险档位",("防御","保守","均衡","积极","激进","动态"),"均衡"),
+     integer("sessions","推进天数（0 复验）",60,0,256),
+     decimal("gross_limit","总仓上限","",False),decimal("single_limit","单标的上限","",False),
+     decimal("stop_limit","回撤停机线","",False),
+     Field("interval","调仓间隔（天）","int",minimum=1,maximum=60)),
+)
+add(
     "portfolio-study",
     "组合训练优化与样本外",
     "portfolio",
@@ -317,6 +328,8 @@ add(
         choice("paper_mode","模拟账本",("冻结快照","连续追加"),"冻结快照"),
         integer("sessions", "模拟推进天数", 0, 0, 256),
         integer("budget", "CGK 新回执上限", 0, 0, 32),
+        choice("paper_strategy","模拟策略",("原趋势","低换手趋势"),"原趋势"),
+        choice("generation","探索模式",("预设策略族","挖掘因子并迭代"),"预设策略族"),
         integer("probes", "主动探索次数", 0, 0, 16),
     ),
 )
@@ -402,7 +415,7 @@ HP = (
     alias(),
     Field("folder", "历史行情快照目录", "folder", required=True),
     file("calendar", "交易日历 CSV（可选）", ".csv"),
-    choice("strategy", "策略", ("trend", "hold", "cash"), "trend"),
+    choice("strategy", "策略", ("trend", "buffered", "hold", "cash"), "trend"),
     integer("lookback", "周期", 20, 2, 120),
     decimal("cash", "初始模拟资金", "10000"),
 )
@@ -754,6 +767,16 @@ class LocalTools:
             return svc.commit_external_experiment(w, a["manifest"], training=a["training"])
         if action == "external-evaluate":
             return svc.reopen_committed_external(a["run"], evaluate=True)
+        if action=="managed":
+            from tempfile import TemporaryDirectory
+
+            from .managed import advance
+            from .portfolio import write_demo
+
+            with TemporaryDirectory() as tmp:
+                manifest=a.pop("manifest") or write_demo(Path(tmp)/"demo")
+                db=self._owned_path("managed",a.pop("alias"))
+                return advance(manifest,db,**a)
         if action in {"portfolio", "portfolio-study"}:
             overrides = {} if a["allocation_mode"] == "原清单" else {"allocation_mode": a["allocation_mode"]}
             for name in ("rebalance_every", "max_asset_weight"):
@@ -784,6 +807,8 @@ class LocalTools:
             raw = read_file(a["brief"]) if a["brief"] else fetch() if mode == "VPS 在线拉取" else demo()
             result = process(
                 raw, self._owned_path("feed", "cache", ""), sessions=a["sessions"], budget=a["budget"], probes=a["probes"],
+                evolve=a["generation"]=="挖掘因子并迭代",
+                paper_strategy="buffered" if a["paper_strategy"]=="低换手趋势" else "trend",
                 continuous=a["paper_mode"] == "连续追加", online=mode == "VPS 在线拉取",target=a["target"],
             )
             return {"report": result, "feed_mode": mode}
@@ -1051,6 +1076,9 @@ def visible_result(value):
     # Surface actual metrics in a concise table; no synthetic outcomes.
     data = value.get("report", value) if isinstance(value, dict) else value
     table = []
+
+    if isinstance(data, dict) and data.get("schema") == "evoquant.managed/1":
+        return {"data":data,"rows":[],"curves":[],"truncated":False}
 
     if isinstance(data, dict) and data.get("schema") == "evoquant.assessment/1":
         brief = {**data, "mode": value.get("feed_mode"),

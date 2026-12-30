@@ -15,6 +15,7 @@ from .engine import Config
 from .independent_validation import _contained
 from .ledger import Order, PaperLedger
 from .portfolio_integrity import CONTRACT, LEGACY_CONTRACT, EconomicPaths, report_contract
+from .protection import TIERS, Protection, Regime
 from .report import digest, encoded
 from .strategy_dsl import SCHEMA as DSL_SCHEMA
 from .strategy_dsl import ExpressionStrategy
@@ -256,7 +257,7 @@ def _votes(assets, histories):
     return out
 
 
-def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy=False):
+def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy=False, managed=False):
     with localcontext() as ctx:
         ctx.prec = 40
         names = [a.symbol for a in assets]
@@ -264,6 +265,7 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
         book = PaperLedger(manifest["currency"], initial)
         cash = initial
         holdings = dict.fromkeys(names, 0)
+        guards = {n: Protection() for n in names} if managed else {}
         histories = {n: [] for n in names}
         targets = {n: ZERO for n in names}
         high = initial
@@ -272,6 +274,8 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
         orders = []
         curve = []
         gross_cap = c["max_allocation"]
+        asset_ceiling = cap
+        regime = Regime()
         mode = manifest["allocation_mode"]
         costs = 2 if stress else 1
 
@@ -283,6 +287,16 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
             )
 
         for i, bars in enumerate(zip(*(a.snapshot.bars for a in assets), strict=True)):
+            if managed:
+                status = (
+                    regime.before_open(histories, D(curve[-1]["drawdown"]) if curve else ZERO)
+                    if managed == "动态"
+                    else {"tier": managed, "reason": "固定档"}
+                )
+                limits = TIERS[status["tier"]]
+                gross_cap = min(c["max_allocation"], D(limits[0]))
+                cap = min(asset_ceiling, D(limits[1]), gross_cap)
+                status.update({"gross": str(gross_cap), "single": str(cap)})
             day = str(bars[0].day)
             open_marks = {a.symbol: _minor(b.open) for a, b in zip(assets, bars, strict=True)}
             close_marks = {a.symbol: _minor(b.close) for a, b in zip(assets, bars, strict=True)}
@@ -301,6 +315,11 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                     targets, reason = allocate(
                         assets, votes, histories, mode, gross_cap, cap, manifest["risk_lookback"]
                     )
+            if managed:
+                targets = {n: min(cap, t) for n, t in targets.items()}
+                total = sum(targets.values(), ZERO)
+                if total > gross_cap:
+                    targets = _round_weights({n: t * gross_cap / total for n, t in targets.items()})
             if stopped:
                 targets = dict.fromkeys(names, ZERO)
                 reason = "drawdown_stop"
@@ -314,6 +333,11 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                 else:
                     # No new buy outside rebalance. Daily cap correction on adverse mark drift.
                     target = min(current, _floor(D(opening) * cap / open_marks[n]))
+                if managed:
+                    if guards[n].trigger or guards[n].cooldown:
+                        target = 0
+                    elif regular and current and target and abs(target - current) * 20 < target:
+                        target = min(current, _floor(D(opening) * cap / open_marks[n]))
                 desired[n] = target
             total_desired = sum(desired[n] * open_marks[n] for n in names)
             if total_desired > D(opening) * gross_cap:
@@ -328,6 +352,9 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                         delta = desired[n] - holdings[n]
                         if (side == "buy" and delta <= 0) or (side == "sell" and delta >= 0):
                             continue
+                        if managed:
+                            guard_state = guards[n].snapshot()
+                            decision = "drawdown_stop" if stopped else guards[n].trigger or reason
                         request = abs(delta)
                         previous = asset.snapshot.bars[i - 1]
                         ceiling = (
@@ -345,7 +372,9 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                         qty = ceiling
                         if side == "buy" and qty:
 
-                            def affordable(q, price=price, n=n, open_marks=open_marks, cash=cash):
+                            def affordable(
+                                q, price=price, n=n, open_marks=open_marks, cash=cash, cap=cap, gross_cap=gross_cap
+                            ):
                                 f = fee(q, price)
                                 after_cash = cash - q * price - f
                                 after_equity = after_cash + sum(
@@ -410,6 +439,15 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                                     },
                                     "open_caps_satisfied_after_fill": cap_ok,
                                 }
+                            if managed:
+                                guards[n].fill(
+                                    holdings[n] - qty if side == "buy" else holdings[n] + qty,
+                                    holdings[n],
+                                    D(price) / 100,
+                                )
+                                opening_evidence.update(
+                                    {"decision": decision, "protection": guard_state, "order_id": order_id}
+                                )
                             fills.append(
                                 {
                                     **opening_evidence,
@@ -432,6 +470,11 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
                                 "symbol": n,
                                 "side": side,
                                 "requested": request,
+                                **(
+                                    {"decision": decision, "protection": guard_state, "order_id": f"{i}:{n}:{side}"}
+                                    if managed
+                                    else {}
+                                ),
                                 "filled": qty,
                                 "reason": "filled"
                                 if qty == request
@@ -470,6 +513,11 @@ def _simulate(manifest, assets, c, cap, *, stress=False, benchmark=False, legacy
             )
             for a, b in zip(assets, bars, strict=True):
                 histories[a.symbol].append(b.close)
+                if managed:
+                    guards[a.symbol].close(histories[a.symbol], day)
+            if managed:
+                curve[-1]["regime"] = status
+                curve[-1]["protection"] = {n: g.snapshot() for n, g in guards.items()}
             book.advance()
         equity_series = [initial] + [x["equity_minor"] for x in curve]
         changes = [D(b) / a - 1 for a, b in pairwise(equity_series) if a > 0]

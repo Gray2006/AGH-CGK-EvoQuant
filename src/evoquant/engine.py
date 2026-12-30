@@ -8,6 +8,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from .data import Snapshot, number
+from .protection import Protection
 
 if TYPE_CHECKING:
     from .strategy_dsl import ExpressionStrategy
@@ -54,17 +55,24 @@ class Strategy:
     lookback: int = 20
 
     def validate(self) -> None:
-        if self.kind not in {"cash", "hold", "trend"} or type(self.lookback) is not int:
+        if self.kind not in {"cash", "hold", "trend", "buffered"} or type(self.lookback) is not int:
             raise ValueError("unsupported strategy")
         if not 2 <= self.lookback <= 120:
             raise ValueError("lookback must be 2..120")
 
-    def invested(self, history: list[Decimal]) -> bool:
+    def invested(self, history: list[Decimal], *, friction=0) -> bool:
         if self.kind == "cash":
             return False
         if self.kind == "hold":
             return bool(history)
-        return len(history) >= self.lookback and history[-1] > sum(history[-self.lookback :]) / self.lookback
+        if len(history) < self.lookback:
+            return False
+        window = history[-self.lookback :]
+        mean = sum(window) / self.lookback
+        if self.kind == "buffered":
+            movement = sum(abs(b - a) for a, b in pairwise(window)) / (len(window) - 1)
+            return window[-1] > mean + max(movement / 3, window[-1] * friction)
+        return history[-1] > mean
 
 
 @dataclass(frozen=True)
@@ -157,6 +165,11 @@ def run(
         high = initial
         stopped = False
         pending = False
+        guard = Protection() if isinstance(strategy, Strategy) and strategy.kind == "buffered" else None
+        if guard:
+            rates = execution.buy_fee_bps + execution.sell_fee_bps if execution else 2 * c["fee_bps"]
+            friction = (rates + 2 * c["slippage_bps"]) / 10000 + 2 * c["fee_fixed"] / (initial * c["max_allocation"])
+            strong = False
         observed: list[Decimal] = []
         curve, orders, fills = [], [], []
         previous_volume = 0
@@ -185,6 +198,18 @@ def run(
                 want = pending and not stopped
                 # Buy only within position cap; reduce holdings if the opening mark exceeds it.
                 target = _floor(opening_equity * c["max_allocation"] / (bar.open * unit)) if want else 0
+                if guard:
+                    guard_state = guard.snapshot()
+                    exit_reason = "drawdown_stop" if stopped else guard.trigger
+                    if exit_reason or guard.cooldown:
+                        target = 0
+                    elif want:
+                        # Keep a buffer below the hard cap. Never delay a mandatory reduction.
+                        if shares <= target and (not strong or shares * 10 >= target * 9):
+                            target = shares
+                        elif target:
+                            target = max(1, target * 95 // 100)
+                    decision = exit_reason or ("trend_exit" if not want else "entry" if not shares else "rebalance")
                 delta = target - shares
                 if delta:
                     side = "buy" if delta > 0 else "sell"
@@ -260,11 +285,14 @@ def run(
                                 locked += proceeds
                         assert cash >= locked and shares >= 0
                         reason = "filled" if qty == qty_requested else "partial"
+                        if guard:
+                            guard.fill(shares - qty if side == "buy" else shares + qty, shares, price)
                         fills.append(
                             {
                                 "date": bar.day.isoformat(),
                                 "signal_date": previous_day,
                                 "side": side,
+                                **({"decision": decision, "protection": guard_state} if guard else {}),
                                 "shares": qty,
                                 "open": str(bar.open),
                                 "price": str(price),
@@ -286,6 +314,7 @@ def run(
                             "signal_date": previous_day,
                             "side": side,
                             "requested": qty_requested,
+                            **({"decision": decision, "protection": guard_state} if guard else {}),
                             "filled": qty,
                             "reason": reason,
                             "risk_stopped": stopped,
@@ -312,7 +341,15 @@ def run(
                 curve[-1]["available_cash"] = str(cash - locked)
                 curve[-1]["unsettled_cash"] = str(locked)
             observed.append(bar.close)
-            pending = strategy.invested(observed)
+            if guard:
+                guard.close(observed, bar.day.isoformat())
+                strong = strategy.invested(observed, friction=friction)
+                pending = strong or (
+                    shares > 0 and observed[-1] > sum(observed[-strategy.lookback :]) / strategy.lookback
+                )
+                curve[-1]["protection"] = guard.snapshot()
+            else:
+                pending = strategy.invested(observed)
             previous_day = bar.day.isoformat()
             previous_volume = bar.volume
 
