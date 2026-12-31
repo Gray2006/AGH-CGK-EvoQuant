@@ -388,7 +388,9 @@ class Studio2:
     def market_quote(self, symbol):
         if self._market_feed is None:
             return {"error": "离线模式"}
-        result = self._market_feed.poll(symbol)
+        from .market_sources import display_quote
+
+        result = display_quote(self._market_feed, symbol)
         return {k: v for k, v in result.items() if k != "token"}
 
     def tool_catalog(self) -> dict:

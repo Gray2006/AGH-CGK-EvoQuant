@@ -115,6 +115,7 @@ jobs:
           from pathlib import Path
           from evoquant.studio2 import Studio2
           from evoquant.automatic_market import DesktopMarket
+          from evoquant.market_sources import select
           from evoquant.fund_daily import CN, datetime, page, scan, fixed_snapshot
           try:
               with TemporaryDirectory() as tmp:
@@ -128,8 +129,8 @@ jobs:
                   now = datetime.now(CN)
                   if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
                       try:
-                          snapshot=fixed_snapshot(now,app._market_feed)
-                          print("::notice::Confirmed same-day closing bars",len(snapshot["rows"]))
+                          snapshot,checks=select(now,lambda:fixed_snapshot(now,app._market_feed),fixed=True)
+                          print("::notice::Six-stock checks",checks,"coverage",len(snapshot["rows"]) if snapshot else 0)
                       except ValueError:
                           print("::warning::Six-stock closes not confirmed; no daily entry")
           except Exception as exc:
@@ -137,8 +138,8 @@ jobs:
           try:
               now = datetime.now(CN)
               if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
-                  data=scan(now)
-                  print("::notice::Mainland market closing coverage",len(data["rows"]),data["total"])
+                  data,checks=select(now,lambda:scan(now))
+                  print("::notice::Mainland market checks",checks,"coverage",len(data["rows"]) if data else 0)
               else:
                   data=page(1)
                   print("::notice::Mainland market first page, records and reported total",len(data["diff"]),data["total"])

@@ -650,7 +650,7 @@ button.primary:hover:not(:disabled){filter:brightness(1.1)}
 <datalist id="marketCodes"><option value="600519.SS">贵州茅台</option><option value="000001.SZ">平安银行</option><option value="0700.HK">腾讯控股</option><option value="AAPL">苹果公司</option><option value="BTC-USD">比特币</option><option value="EURUSD=X">欧元兑美元</option></datalist>
 <strong id="marketPrice"></strong><small id="marketNote" role="status"></small>
 <button onclick="pauseMarket(this)">暂停刷新</button></div>
-<small>雅虎财经公开报价 · 每分钟查询，可能延迟 · 仅发送标的代码 · 历史报告保持原样</small></div>
+<small>公开行情自动切换 · 每分钟查询，可能延迟 · 历史日线来自雅虎财经 · 历史报告保持原样</small></div>
 <div id="view"></div></main>
 <div class="status" id="toast" role="status" hidden></div>
 <script>
@@ -1047,7 +1047,7 @@ async function refreshMarket(){
     const units={CNY:"元",USD:"美元",HKD:"港元",JPY:"日元",EUR:"欧元"};
     price.textContent=marketSymbol+"　"+q.price+" "+(units[q.currency]||q.currency);
     const time=new Date(q.stamp*1000);
-    note.textContent=(Date.now()-time>120000?"休市或延迟 · ":"报价时间 · ")+time.toLocaleString("zh-CN")+
+    note.textContent=(q.provider||"公开报价")+" · "+(Date.now()-time>120000?"休市或延迟 · ":"报价时间 · ")+time.toLocaleString("zh-CN")+
       (q.through?"　日线截至 "+q.through:"　日线不足，仅供查看");
   }catch(e){if(generation===marketGeneration)note.textContent="网络异常，稍后重试"}
   finally{if(generation===marketGeneration)marketTimer=setTimeout(refreshMarket,60000)}
@@ -1542,14 +1542,16 @@ async function updateDaily(seq){
   if(d.choice!==riskChoice){if(seq===fundSeq)setTimeout(()=>{if(seq===fundSeq)updateDaily(seq)},250);return}
   if(!d.accounts){el.textContent=d.status;return}
   el.innerHTML=dailyCard(d.accounts.mainland)+'<hr>'+dailyCard(d.accounts["fixed-six"])+
-   '<p class="note">两个账本各自模拟十万元，不合并收益。六股账本用收盘价乘成交量估算成交额。</p>';
+   '<p class="note">两个账本各自模拟十万元，不合并收益。六股账本使用雅虎财经时按收盘价乘成交量估算成交额。</p>';
  }catch(e){if(seq===fundSeq)el.textContent="每日账本暂不可用，请检查服务和数据完整性"}
 }
 function dailyCard(d){
   const label=d.scope==="fixed-six"?"六股观察账本":"沪深每日账本";
-  const title='<div class="brief-head"><h2>'+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>';
+  const health=(d.health||[]).map(([source,state])=>esc(source)+" · "+esc(state)).join("　");
+  const checks=health?'<p class="note">最近检查　'+esc(d.checked_at?.slice(0,16).replace("T"," ")||"")+'　'+health+'</p>':"";
+  const title='<div class="brief-head"><h2>'+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>'+checks;
   if(!d.sessions){return title+'<p class="note">北京时间工作日 15 时 15 分后查询收盘行情。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>'}
-  return title+'<p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
+  return title+'<p>入账来源　'+esc(d.provider||"未记录")+'　'+(d.cross_checked?'交叉核对 '+d.cross_checked+' 只开收盘价':'单一来源，未交叉验证')+'</p><p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
    '<div class="review-strip"><article><small>收盘总资产（元）</small><strong>'+money(d.equity/100)+'</strong></article><article><small>成立以来盈亏（元）</small><strong>'+money(d.pnl/100)+'</strong>'+percent(d.pnl/10000000)+'</article>'+
    Object.entries(d.periods).map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+(v===null?'观察期不足':percent(v))+'</strong></article>').join("")+'</div>'+
    '<div class="table-scroll"><table class="result-table"><thead><tr><th>产品</th><th>累计盈亏</th><th>本期盈亏</th><th>本期费用</th><th>可用现金</th><th>持仓（股）</th><th>下期目标（股）</th></tr></thead><tbody>'+

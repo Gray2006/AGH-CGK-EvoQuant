@@ -7,6 +7,16 @@ import pytest
 from evoquant import fund_daily as d
 
 
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise OSError
+
+    monkeypatch.setattr(d.market_sources, "request", unavailable)
+    monkeypatch.delenv("EVO_AKSHARE_ROSTER", raising=False)
+    monkeypatch.delenv("EVO_TUSHARE_TOKEN", raising=False)
+
+
 def sample(day):
     rows = {str(i): [1000 + day * 10, 1010 + day * 10, 1000 + day * 10, 200000000, "普通"] for i in range(8)}
     rows["8"] = [1000, 1010, 1000, 1000000000, "ST异常"]

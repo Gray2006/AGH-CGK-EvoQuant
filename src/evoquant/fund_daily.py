@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
+from . import market_sources
 from .automatic_market import CANDIDATES, PREFERENCES
 from .live_data import _NoRedirect, _unique_pairs
 from .protection import TIERS
@@ -207,6 +208,9 @@ def advance(db, day, snapshot, preference):
         "day": day,
         "products": products,
         "source": source,
+        "provider": snapshot.get("provider", "未记录"),
+        "cross_checked": snapshot.get("cross_checked", 0),
+        "health": snapshot.get("health", []),
         "count": len(snapshot["rows"]),
         "total": snapshot["total"],
         "equity": sum(p["equity"] for p in products.values()),
@@ -337,6 +341,7 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
         db.executescript("""
             CREATE TABLE IF NOT EXISTS market(day TEXT PRIMARY KEY,payload BLOB,checksum TEXT);
             CREATE TABLE IF NOT EXISTS nav(preference TEXT,day TEXT,payload BLOB,checksum TEXT,PRIMARY KEY(preference,day));
+            CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY,checked TEXT,details TEXT);
             CREATE TABLE IF NOT EXISTS retry(id INTEGER PRIMARY KEY,until INTEGER);
         """)
         records = history(db, preference)
@@ -358,15 +363,24 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
                 else:
                     db.execute("INSERT OR REPLACE INTO retry VALUES(1,?)", (int(time.time()) + 3600,))
                     db.commit()
-                    try:
-                        snapshot = scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed)
-                    except (OSError, ValueError, KeyError, TypeError, OverflowError, ArithmeticError):
-                        status = "行情未通过校验或连接失败，保留原账本，一小时后重试"
+                    snapshot, checks = market_sources.select(
+                        now,
+                        lambda: scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed),
+                        fixed=fixed_feed is not None,
+                    )
+                    with db:
+                        db.execute("INSERT OR REPLACE INTO checks VALUES(1,?,?)", (now.isoformat(), json.dumps(checks)))
+                    if not snapshot:
+                        status = "行情校验暂停，保留原账本，一小时后重试"
             if snapshot:
                 db.execute("BEGIN IMMEDIATE")
                 records = advance(db, day, snapshot, preference)
                 status = "今日已对账"
         result = summary(records, status)
+        last_check = db.execute("SELECT checked,details FROM checks WHERE id=1").fetchone()
+        if last_check:
+            result["checked_at"] = last_check[0]
+            result["health"] = json.loads(last_check[1])
         result["learning"] = learn(records)
         result["scope"] = "fixed-six" if fixed_feed is not None else "mainland"
     if records and advisor:
@@ -376,7 +390,7 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
 
 def daily_accounts(root, preference, feed, *, refresh=True, advisor=False):
     accounts = {}
-    for key, source in (("mainland", None), ("fixed-six", feed)):
+    for key, source in (("fixed-six", feed), ("mainland", None)):
         try:
             accounts[key] = run(
                 root, preference, refresh=refresh, advisor=advisor and source is None, fixed_feed=source
