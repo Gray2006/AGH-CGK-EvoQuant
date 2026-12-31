@@ -6,9 +6,17 @@ if (!(Test-Path $compiler)) {
 }
 $version = python -c "from evoquant import __version__; print(__version__)"
 if ($LASTEXITCODE -ne 0 -or !$version) { throw "Missing version" }
+$sign = $env:EVO_SIGN_THUMBPRINT -or $env:EVO_SIGN_TIMESTAMP
+if ($sign) {
+    if (!$env:EVO_SIGN_THUMBPRINT -or !$env:EVO_SIGN_TIMESTAMP) { throw 'Incomplete signing configuration' }
+    & "$PSScriptRoot/sign_windows.ps1" -File 'dist/EvoQuant/EvoQuant.exe' -Thumbprint $env:EVO_SIGN_THUMBPRINT -TimestampUrl $env:EVO_SIGN_TIMESTAMP
+}
 & $compiler "/DBuildVersion=$version" packaging/preview.iss
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
 $setup = "dist/EvoQuant-$version-setup-x64.exe"
+if ($sign) {
+    & "$PSScriptRoot/sign_windows.ps1" -File $setup -Thumbprint $env:EVO_SIGN_THUMBPRINT -TimestampUrl $env:EVO_SIGN_TIMESTAMP
+}
 $app = "$env:LOCALAPPDATA\Programs\EvoQuant"
 $data = "$env:LOCALAPPDATA\EvoQuant\runs"
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'EvoQuant.lnk'

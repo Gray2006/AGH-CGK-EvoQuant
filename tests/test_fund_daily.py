@@ -223,3 +223,48 @@ def test_roster_expiry_integrity_and_fresh_prices(tmp_path, monkeypatch):
         db.execute("UPDATE market SET checksum='invalid'")
         with pytest.raises(ValueError):
             d.recent_roster(db, now)
+
+
+def test_strict_independent_retry_and_observation(tmp_path, monkeypatch):
+    class Clock(datetime):
+        day_number = 2
+
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2025, 1, cls.day_number, 16, tzinfo=d.CN)
+
+    monkeypatch.setattr(d, "datetime", Clock)
+    market = sample(0)
+    monkeypatch.setattr(d.market_sources, "select", lambda *a, **kw: (market, []))
+    assert d.run(tmp_path, "均衡")["sessions"] == 1
+    monkeypatch.setenv("EVO_REQUIRE_DUAL", "1")
+    market.update(cross_checked=10, verified_codes=["wrong"] * 10)
+    failed = d.run(tmp_path, "均衡")
+    assert failed["strict"] and not failed["sessions"] and failed["operations"]["observed"] == 1
+    assert d.run(tmp_path, "均衡")["operations"]["settled"] == 0
+    market["verified_codes"] = list(market["rows"])
+    monkeypatch.setattr(d.time, "time", lambda: 9999999999)
+    result = d.run(tmp_path, "均衡")
+    assert result["sessions"] == result["operations"]["verified"] == result["operations"]["observed"] == 1
+    Clock.day_number = 6
+    assert d.run(tmp_path, "均衡", refresh=False)["operations"]["missing_weekdays"] == 2
+    monkeypatch.delenv("EVO_REQUIRE_DUAL")
+    assert not d.run(tmp_path, "均衡", refresh=False)["operations"]["verified"]
+
+
+def test_challenger_frozen_and_paired():
+    nav = list(range(100, 280))
+    report = d.frozen_holdout([{"nav_minor": nav}])
+    assert report["challenger_brier"] == pytest.approx((10 / 138) ** 2)
+    assert not report["deployment_allowed"]
+    forecast = {"model": "nav-direction-v1", "up": 0.3, "through": "2026-01-02"}
+    trial = {"model": "direction-transition-v1", "up": 0.6, "through": "2026-01-02"}
+    records = [
+        {"day": "2026-01-02", "equity": 10, "forecast": forecast, "challenger": trial},
+        {"day": "2026-01-05", "equity": 11},
+    ]
+    result = d.forward_scores(records)
+    assert result["paired"] == 1 and result["paired_challenger"] == pytest.approx(0.16)
+    assert result["paired_reference"] == pytest.approx(0.49)
+    trial["through"] = "2026-01-01"
+    assert d.forward_scores(records)["paired"] == 0

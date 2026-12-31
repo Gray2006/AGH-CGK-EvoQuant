@@ -39,3 +39,7 @@ python -m evoquant local-review --input financial_review_synthetic.json --approv
 安装当前源码包并在本机启动 Ollama，准备好 qwen2.5:7b 后，在仓库根目录运行
 `python examples/model_acceptance.py > model-receipt.json`。保留模型摘要及回答，逐条人工核对问题和引用证据是否相符。
 脚本仅用合成输入检查中文输出、引用范围和数值决策隔离。运行成功也不能代替真实行情验证或人工质量评审。
+
+## Windows 签名构建
+
+在干净的 Windows 构建机上使用 PowerShell 7、Windows SDK 和受信任的代码签名证书。证书及私钥须由当前用户的个人证书库或关联硬件提供。不要把私钥提交到仓库。构建程序目录后，设置 EVO_SIGN_THUMBPRINT 为证书指纹，EVO_SIGN_TIMESTAMP 为证书服务商的 HTTPS 时间戳地址，运行 packaging/check_setup.ps1。脚本会先签主程序再构建并签安装器，检查发布者、时间戳和受信任签名，再运行安装、重装和卸载测试。签名参数不完整或签名失败时构建终止。两项都未设置时产物无签名。托管测试只检查缺少证书时拒绝签名并保留原文件。便携版打包在此之前，不包含签名。

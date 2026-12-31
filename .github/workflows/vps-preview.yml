@@ -50,6 +50,23 @@ jobs:
           python3 -c 'import json; r=json.load(open("after.json")); assert not r["execution_enabled"] and not r["automatic_deployment"]'
           shadow disable
           sudo systemctl disable --now evo-shadow.service
+      - name: Verify daily timer and isolated strict ledger on disposable runner
+        run: |
+          sudo install -m 0644 packaging/vps/evo-fund.{service,timer} /etc/systemd/system/
+          printf 'PREFERENCE=均衡\nEVO_REQUIRE_DUAL=1\n' | sudo tee /etc/evo-fund.conf >/dev/null
+          sudo systemd-analyze verify /etc/systemd/system/evo-fund.{service,timer}
+          sudo mkdir -p /etc/systemd/system/evo-fund.service.d
+          # Status mode exercises the real service identity without fetching market data.
+          sudo sh -c 'echo "[Service]" > /etc/systemd/system/evo-fund.service.d/test.conf'
+          echo 'ExecStart=' | sudo tee -a /etc/systemd/system/evo-fund.service.d/test.conf
+          sed -n '/^ExecStart=/s/$/ --status/p' packaging/vps/evo-fund.service | sudo tee -a /etc/systemd/system/evo-fund.service.d/test.conf
+          sudo systemctl daemon-reload
+          sudo systemctl start evo-fund.timer
+          systemctl is-active evo-fund.timer
+          sudo systemctl start evo-fund.service
+          sudo test -s /var/lib/evo-fund/dual-only/daily-simulation.sqlite
+          sudo test -s /var/lib/evo-fund/dual-only/daily-six.sqlite
+          sudo systemctl stop evo-fund.timer
       - uses: actions/upload-artifact@v4
         with:
           name: evoquant-vps-simulation

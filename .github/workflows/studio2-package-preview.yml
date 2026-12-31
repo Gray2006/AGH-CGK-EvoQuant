@@ -80,6 +80,18 @@ jobs:
           name: studio2-frozen-receipt
           path: receipts/*.txt
           if-no-files-found: ignore
+      - name: Reject unavailable signing identities without modifying the executable
+        shell: pwsh
+        run: |
+          $file = 'dist/EvoQuant/EvoQuant.exe'
+          $before = (Get-FileHash $file).Hash
+          try {
+            ./packaging/sign_windows.ps1 -File $file -Thumbprint ('0' * 40) -TimestampUrl 'https://example.invalid'
+            throw 'Missing certificate accepted'
+          } catch {
+            if ($_.Exception.Message -ne 'Trusted code signing certificate required') { throw }
+          }
+          if ((Get-FileHash $file).Hash -ne $before) { throw 'Unexpected file mutation' }
       - name: Build and test per-user installer
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/verify/desktop-acceptance-v1' || (github.event_name == 'workflow_dispatch' && contains(github.workflow_ref, '/studio2-package-preview.yml@'))
         run: ./packaging/check_setup.ps1

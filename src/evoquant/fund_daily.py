@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import time
 from contextlib import closing
@@ -271,6 +272,11 @@ def advance(db, day, snapshot, preference):
     prediction = learn([*prior, state]).get("next_up")
     if prediction is not None:
         state["forecast"] = {"model": "nav-direction-v1", "up": prediction, "through": day}
+        state["challenger"] = {
+            "model": "direction-transition-v1",
+            "up": transition_model([r["equity"] for r in [*prior, state]])[state["equity"] > prior[-1]["equity"]],
+            "through": day,
+        }
     data = encoded(state)
     db.execute("INSERT INTO nav VALUES(?,?,?,?)", (preference, day, data, digest(data)))
     return [*prior, state]
@@ -295,10 +301,22 @@ def history(db, preference):
     return result
 
 
+def transition_model(prices):
+    """Two conditional probabilities, each with a symmetric Beta(10,10) prior."""
+    moves = [right > left for left, right in pairwise(prices)]
+    up = [10, 10]
+    total = [20, 20]
+    for previous, current in pairwise(moves):
+        total[previous] += 1
+        up[previous] += current
+    return [up[i] / total[i] for i in (0, 1)]
+
+
 def forward_scores(records):
     """Score only previously recorded estimates, including across application restarts."""
     losses = []
     checked = []
+    paired = []
     for before, after in pairwise(records):
         forecast = before.get("forecast")
         if not forecast or forecast["model"] != "nav-direction-v1" or forecast["through"] != before["day"]:
@@ -306,12 +324,18 @@ def forward_scores(records):
         target = int(after["equity"] > before["equity"])
         loss = (target - forecast["up"]) ** 2
         losses.append(loss)
+        trial = before.get("challenger", {})
+        if trial.get("model") == "direction-transition-v1" and trial.get("through") == before["day"]:
+            paired.append((loss, (target - trial["up"]) ** 2))
         if before.get("unverified_positions") == after.get("unverified_positions") == [] and any(
             p["positions"] for r in (before, after) for p in r["products"].values()
         ):
             checked.append(loss)
     return {
         "scored": len(losses),
+        "paired": len(paired),
+        "paired_reference": sum(x for x, _ in paired) / len(paired) if paired else None,
+        "paired_challenger": sum(y for _, y in paired) / len(paired) if paired else None,
         "brier": sum(losses) / len(losses) if losses else None,
         "checked_scored": len(checked),
         "checked_brier": sum(checked) / len(checked) if checked else None,
@@ -342,10 +366,16 @@ def frozen_holdout(products):
     if split < 61 or min(prices) <= 0:
         raise ValueError("历史净值不足或无效")
     weights, _ = fit_direction(prices[:split])
+    transition = transition_model(prices[:split])
+    trial_loss = sum(
+        (int(prices[i] > prices[i - 1]) - transition[prices[i - 1] > prices[i - 2]]) ** 2
+        for i in range(split, len(prices))
+    )
     predictions = [_predict(weights, _features(prices, i)) for i in range(split - 1, len(prices) - 1)]
     loss = sum((int(prices[i] > prices[i - 1]) - p) ** 2 for i, p in enumerate(predictions, split))
     return {
         "training_points": split,
+        "challenger_brier": trial_loss / 60,
         "scored": 60,
         "brier": loss / 60,
         "baseline_brier": 0.25,
@@ -432,10 +462,34 @@ def review(records, approved=False):
     return check(data, approved=approved)
 
 
+def operation_summary(db, preference, now):
+    first, days, settled, complete = db.execute(
+        "SELECT min(day),count(*),sum(settled),sum(verified) FROM observation WHERE preference=?",
+        (preference,),
+    ).fetchone()
+    missing = 0
+    if first:
+        cursor = datetime.fromisoformat(first).date()
+        end = now.date() - timedelta(days=int((now.hour, now.minute) < (15, 15)))
+        while cursor <= end:
+            missing += cursor.weekday() < 5
+            cursor += timedelta(days=1)
+    return {
+        "first": first,
+        "observed": days,
+        "settled": settled or 0,
+        "verified": complete or 0,
+        "missing_weekdays": max(0, missing - days),
+    }
+
+
 def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, reference_feed=None):
     if preference not in PREFERENCES:
         raise ValueError("请选择风险偏好")
-    root = Path(root)
+    strict = os.getenv("EVO_REQUIRE_DUAL", "0")
+    if strict not in ("0", "1"):
+        raise ValueError("双源核验设置无效")
+    root = Path(root) / "dual-only" if strict == "1" else Path(root)
     root.mkdir(parents=True, exist_ok=True)
     path = root / ("daily-six.sqlite" if fixed_feed is not None else "daily-simulation.sqlite")
     if path.is_symlink():
@@ -446,6 +500,9 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
         db.executescript("""
             CREATE TABLE IF NOT EXISTS market(day TEXT PRIMARY KEY,payload BLOB,checksum TEXT);
             CREATE TABLE IF NOT EXISTS nav(preference TEXT,day TEXT,payload BLOB,checksum TEXT,PRIMARY KEY(preference,day));
+            CREATE TABLE IF NOT EXISTS observation(
+                preference TEXT,day TEXT,settled INTEGER,verified INTEGER,status TEXT,
+                PRIMARY KEY(preference,day));
             CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY,checked TEXT,details TEXT);
             CREATE TABLE IF NOT EXISTS retry(id INTEGER PRIMARY KEY,until INTEGER);
         """)
@@ -488,6 +545,13 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
                         db.execute("INSERT OR REPLACE INTO checks VALUES(1,?,?)", (now.isoformat(), json.dumps(checks)))
                     if not snapshot:
                         status = "行情校验暂停，保留原账本，一小时后重试"
+            if (
+                snapshot
+                and strict == "1"
+                and (not snapshot["rows"] or set(snapshot["rows"]) != set(snapshot.get("verified_codes", [])))
+            ):
+                status = "行情未全部双源核验，严格账本暂停入账"
+                snapshot = None
             if snapshot:
                 db.execute("BEGIN IMMEDIATE")
                 try:
@@ -496,7 +560,17 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
                 except HoldingUnavailable:
                     db.rollback()
                     status = "行情缺失或前收盘不一致，保留上次净值并暂停持仓对账"
+            settled = bool(records and records[-1]["day"] == day)
+            verified = settled and records[-1]["count"] == records[-1]["cross_checked"]
+            db.execute(
+                "INSERT INTO observation VALUES(?,?,?,?,?) ON CONFLICT(preference,day) DO UPDATE SET "
+                "settled=excluded.settled,verified=excluded.verified,status=excluded.status "
+                "WHERE observation.settled=0 AND excluded.settled=1",
+                (preference, day, settled, verified, status),
+            )
         result = summary(records, status)
+        result["strict"] = strict == "1"
+        result["operations"] = operation_summary(db, preference, now)
         last_check = db.execute("SELECT checked,details FROM checks WHERE id=1").fetchone()
         if last_check:
             result["checked_at"] = last_check[0]

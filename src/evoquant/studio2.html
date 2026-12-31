@@ -1549,12 +1549,15 @@ function dailyCard(d){
   const label=d.scope==="fixed-six"?"六股观察账本":"沪深每日账本";
   const health=(d.health||[]).map(([source,state])=>esc(source)+" · "+esc(state)).join("　");
   const checks=health?'<p class="note">最近检查　'+esc(d.checked_at?.slice(0,16).replace("T"," ")||"")+'　'+health+'</p>':"";
-  const title='<div class="brief-head"><h2>'+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>'+checks;
+  const ops=d.operations;
+  const activity=ops?.observed?'<p class="note">自 '+esc(ops.first)+' 起检查 '+ops.observed+' 天，入账 '+ops.settled+' 天，全部有效报价核验一致 '+ops.verified+' 天，未记录检查的工作日 '+ops.missing_weekdays+' 天（可能含节假日）。</p>':'';
+  const title='<div class="brief-head"><h2>'+(d.strict?'严格双源 · ':'')+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>'+checks+activity;
   if(!d.sessions){return title+'<p class="note">北京时间工作日 15 时 15 分后查询收盘行情。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>'}
   const f=d.forward;
   const score=f?'<p class="note">事前预测已到期 '+f.scored+' 次，平均概率误差 '+(f.scored?f.brier.toFixed(5):'待观察')+'，中性基准 0.25。两期持仓价格均核验的样本 '+f.checked_scored+' 次，误差 '+(f.checked_scored?f.checked_brier.toFixed(5):'待观察')+'。误差越低越好。</p>':'';
   const pending=d.unverified_positions?.length?'<p class="note">本期涉及的持仓中，以下股票缺少独立报价核验　'+esc(d.unverified_positions.join('、'))+'</p>':'';
-  return title+pending+score+'<p>入账来源　'+esc(d.provider||"未记录")+'　'+(d.cross_checked?'开收盘价核对一致 '+d.cross_checked+' / '+d.count+' 只，未核验 '+(d.count-d.cross_checked)+' 只':'单一来源，未交叉验证')+'</p><p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
+  const paired=f?.paired?'<p class="note">同一批 '+f.paired+' 次事前预测的平均误差　原模型 '+f.paired_reference.toFixed(5)+'　方向转换模型 '+f.paired_challenger.toFixed(5)+'。两者均不参与调仓。</p>':'';
+  return title+pending+score+paired+'<p>入账来源　'+esc(d.provider||"未记录")+'　'+(d.cross_checked?'开收盘价核对一致 '+d.cross_checked+' / '+d.count+' 只，未核验 '+(d.count-d.cross_checked)+' 只':'单一来源，未交叉验证')+'</p><p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
    '<div class="review-strip"><article><small>收盘总资产（元）</small><strong>'+money(d.equity/100)+'</strong></article><article><small>成立以来盈亏（元）</small><strong>'+money(d.pnl/100)+'</strong>'+percent(d.pnl/10000000)+'</article>'+
    Object.entries(d.periods).map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+(v===null?'观察期不足':percent(v))+'</strong></article>').join("")+'</div>'+
    '<div class="table-scroll"><table class="result-table"><thead><tr><th>产品</th><th>累计盈亏</th><th>本期盈亏</th><th>本期费用</th><th>可用现金</th><th>持仓（股）</th><th>下期目标（股）</th></tr></thead><tbody>'+
