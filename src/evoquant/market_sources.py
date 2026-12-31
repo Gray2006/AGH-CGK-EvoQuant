@@ -225,15 +225,16 @@ def tushare(now, token):
     return complete(rows, len(names))
 
 
-def select(now, primary, *, fixed=False, reference=None):
+def select(now, primary, *, fixed=False, reference=None, priority=()):
     health = []
 
-    def probe(name, loader):
+    def probe(name, loader, *, partial=False):
         try:
             data = loader()
-            if not data:
-                raise ValueError
-            health.append([name, "可用"])
+            if not partial:
+                if not data:
+                    raise ValueError
+                health.append([name, "可用"])
             return data
         except ERRORS as exc:
             reason = "请求失败" if isinstance(exc, (OSError, HTTPException)) else "数据未通过校验"
@@ -268,13 +269,36 @@ def select(now, primary, *, fixed=False, reference=None):
         providers = ["腾讯财经", "新浪财经"]
         if not fixed and reference is not None:
             providers.insert(0, "雅虎财经")
+        if not fixed and token and source == "东方财富":
+            providers.insert(1 if reference is not None else 0, "授权日线")
         for provider in providers:
             if provider == source or any(h[0] == provider for h in health):
                 continue
             if provider == "雅虎财经":
                 check = probe(provider, lambda: reference()["rows"])
-            else:
+            elif provider == "授权日线":
+                check = probe(provider, lambda: tushare(now, token)["rows"])
+            elif fixed:
                 check = probe(provider, lambda p=provider: quotes(now, SIX, p))
+            else:
+                # Keep evidence from completed batches even if a later request fails.
+                pending = data["rows"].keys() - verified
+                first = set(priority) | set(SIX)
+                codes = sorted(pending & first) + sorted(pending - first)
+                check = {}
+                deadline = time.monotonic() + 90
+                for i in range(0, len(codes), 80):
+                    if time.monotonic() >= deadline:
+                        health.append([provider, "核对超时，保留已核对结果"])
+                        break
+                    group = codes[i : i + 80]
+                    chunk = probe(provider, lambda p=provider, g=group: quotes(now, g, p), partial=True)
+                    if chunk is None:
+                        break
+                    check.update({c: chunk[c] for c in group if c in chunk})
+                    if i + 80 < len(codes):
+                        time.sleep(0.35)
+                health.append([provider, f"取得可比报价 {len(check)} 只"])
             if not check:
                 continue
             if not data:
@@ -297,10 +321,12 @@ def select(now, primary, *, fixed=False, reference=None):
             verified.update(matches)
             if matches:
                 health.append([provider, f"核对一致 {len(matches)} 只"])
-            if not conflicts and set(SIX) <= verified:
+            if not conflicts and data["rows"].keys() <= verified:
                 break
     if conflicts:
-        details = "；".join(text for items in conflicts.values() for text in items)
+        details = "；".join(text for items in list(conflicts.values())[:6] for text in items)
+        if len(conflicts) > 6:
+            details += f"等共 {len(conflicts)} 只"
         health.append(["价格冲突", details + "，冲突未入账"])
         if fixed:
             return None, health
@@ -311,5 +337,7 @@ def select(now, primary, *, fixed=False, reference=None):
         data = {**data, "rows": remaining, "quarantined": sorted(conflicts)}
         health.append(["已隔离", f"{len(conflicts)} 只，本期不参与筛选和成交"])
     if data:
-        data.update(provider=source, cross_checked=len(verified - conflicts.keys()), health=health)
+        checked = sorted(verified - conflicts.keys())
+        health.append(["交叉核验", f"一致 {len(checked)} 只，未核验 {len(data['rows']) - len(checked)} 只"])
+        data.update(provider=source, cross_checked=len(checked), verified_codes=checked, health=health)
     return data, health

@@ -81,7 +81,7 @@ def test_full_switch(monkeypatch):
     monkeypatch.setattr(m, "quotes", provider)
     result, _ = m.select(NOW, missing)
     assert result["provider"] == "腾讯财经" and len(result["rows"]) == 3000
-    assert result["cross_checked"] == 3
+    assert result["cross_checked"] == 3000
 
 
 def test_credentials_and_opt_in(monkeypatch):
@@ -211,3 +211,46 @@ def test_unpriced_holding_keeps_prior_account(tmp_path, monkeypatch):
     result = daily.run(tmp_path, "均衡")
     assert result["equity"] == records[-1]["equity"] and result["sessions"] == 2
     assert "暂停持仓对账" in result["status"]
+
+
+def test_full_reference_sample_does_not_end_verification(monkeypatch):
+    rows = {str(n): [1000, 1100, 950, 100000000, "示例"] for n in range(600000, 603000)}
+    rows.update(six())
+    calls = []
+
+    def fetch(now, codes, provider):
+        assert 0 < len(codes) <= 80
+        calls.append((provider, codes))
+        if provider == "新浪财经":
+            raise TimeoutError
+        if len(calls) == 2:
+            return {}
+        return {code: rows[code] for code in codes}
+
+    monkeypatch.setattr(m, "quotes", fetch)
+    data, _ = m.select(NOW, lambda: {"total": len(rows), "rows": rows}, reference=lambda: {"rows": six()})
+    assert data["cross_checked"] == len(rows) - 80
+    assert set(data["verified_codes"]) == rows.keys() - set(calls[1][1])
+    assert calls[-1] == ("新浪财经", calls[1][1])
+
+
+def test_batch_outage_preserves_early_conflict_and_rechecks_remainder(monkeypatch):
+    rows = {str(n): [1000, 1100, 950, 100000000, "示例"] for n in range(600000, 603000)}
+    held = "602999"
+    calls = []
+
+    def fetch(now, codes, provider):
+        calls.append((provider, codes))
+        result = {c: rows[c].copy() for c in codes}
+        if provider == "腾讯财经":
+            if len(calls) > 1:
+                raise ConnectionError
+            result[held][1] += 1
+        return result
+
+    monkeypatch.setattr(m, "quotes", fetch)
+    data, health = m.select(NOW, lambda: {"total": len(rows), "rows": rows}, priority={held})
+    assert held in calls[0][1] and "连接异常" in str(health)
+    assert data["quarantined"] == [held] and held not in data["rows"]
+    assert data["cross_checked"] == 2999
+    assert held not in data["verified_codes"]

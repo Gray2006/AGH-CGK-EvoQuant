@@ -371,6 +371,12 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
                         now,
                         lambda: scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed),
                         fixed=fixed_feed is not None,
+                        priority={
+                            code
+                            for product in (records[-1]["products"].values() if records else ())
+                            for key in ("positions", "plan")
+                            for code in product[key]
+                        },
                         reference=(lambda: fixed_snapshot(now, reference_feed)) if reference_feed is not None else None,
                     )
                     with db:

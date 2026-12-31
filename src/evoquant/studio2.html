@@ -1551,7 +1551,7 @@ function dailyCard(d){
   const checks=health?'<p class="note">最近检查　'+esc(d.checked_at?.slice(0,16).replace("T"," ")||"")+'　'+health+'</p>':"";
   const title='<div class="brief-head"><h2>'+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>'+checks;
   if(!d.sessions){return title+'<p class="note">北京时间工作日 15 时 15 分后查询收盘行情。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>'}
-  return title+'<p>入账来源　'+esc(d.provider||"未记录")+'　'+(d.cross_checked?'交叉核对 '+d.cross_checked+' 只开收盘价':'单一来源，未交叉验证')+'</p><p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
+  return title+'<p>入账来源　'+esc(d.provider||"未记录")+'　'+(d.cross_checked?'开收盘价核对一致 '+d.cross_checked+' / '+d.count+' 只，未核验 '+(d.count-d.cross_checked)+' 只':'单一来源，未交叉验证')+'</p><p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
    '<div class="review-strip"><article><small>收盘总资产（元）</small><strong>'+money(d.equity/100)+'</strong></article><article><small>成立以来盈亏（元）</small><strong>'+money(d.pnl/100)+'</strong>'+percent(d.pnl/10000000)+'</article>'+
    Object.entries(d.periods).map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+(v===null?'观察期不足':percent(v))+'</strong></article>').join("")+'</div>'+
    '<div class="table-scroll"><table class="result-table"><thead><tr><th>产品</th><th>累计盈亏</th><th>本期盈亏</th><th>本期费用</th><th>可用现金</th><th>持仓（股）</th><th>下期目标（股）</th></tr></thead><tbody>'+
