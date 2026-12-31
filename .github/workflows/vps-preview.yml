@@ -87,6 +87,8 @@ jobs:
           curl -fsS --retry 12 --retry-connrefused http://127.0.0.1:11434/api/tags
           ollama pull qwen2.5:7b
           python examples/model_acceptance.py > model-receipt.json
+      - name: Report synthetic model evidence for review
+        run: |
           python - <<'PYMODEL'
           import json
           result = json.load(open("model-receipt.json"))
@@ -109,12 +111,20 @@ jobs:
       - name: Observe public feed availability without creating portfolio history
         run: |
           PYTHONPATH=src python - <<'PY'
-          from evoquant.automatic_market import fetch,decode
+          from tempfile import TemporaryDirectory
+          from pathlib import Path
+          from evoquant.studio2 import Studio2
+          from evoquant.automatic_market import DesktopMarket
           from evoquant.fund_daily import page
-          import time
           try:
-              q, bars = decode(fetch("600519.SS"),"600519.SS",time.time())
-              print("::notice::Public quote valid. Completed bars:",len(bars.bars) if bars else 0)
+              with TemporaryDirectory() as tmp:
+                  app = Studio2(Path(tmp))
+                  app._market_feed = DesktopMarket(app._tools)
+                  result = app.automatic_fund("均衡")
+                  if result["ok"]:
+                      print("::notice::Six-stock rolling simulation passed. End date",result["report"]["last"]["date"])
+                  else:
+                      print("::warning::Rolling simulation unavailable",result["error"])
           except Exception as exc:
               print("::warning::Quote unavailable",type(exc).__name__,getattr(exc,"code",""))
           try:

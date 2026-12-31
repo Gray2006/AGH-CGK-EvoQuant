@@ -26,7 +26,18 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
-      - run: python -m pytest -q
+      - run: python -m pytest -q --junitxml=offline-tests.xml
+      - name: Annotate failing offline checks
+        if: failure() && hashFiles('offline-tests.xml') != ''
+        shell: python
+        run: |
+          import xml.etree.ElementTree as ET
+          for case in ET.parse("offline-tests.xml").iter("testcase"):
+              for problem in list(case):
+                  if problem.tag in ("failure","error"):
+                      message = problem.get("message","").splitlines() or ["failed"]
+                      text = (case.get("classname","")+"."+case.get("name","")+" "+message[0][:260]).replace("%","%25")
+                      print("::error::"+text)
       - run: python -m evoquant demo --offline --out runs/demo
       - run: python -m evoquant replay runs/demo/manifest.json
       - run: python -m evoquant walkforward --out runs/rolling.json
