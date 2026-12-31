@@ -237,6 +237,10 @@ def select(now, primary, *, fixed=False):
             return data
         except ERRORS as exc:
             reason = "请求失败" if isinstance(exc, (OSError, HTTPException)) else "数据未通过校验"
+            if isinstance(exc, TimeoutError):
+                reason = "请求超时"
+            elif isinstance(exc, ConnectionError):
+                reason = "连接异常"
             if isinstance(exc, HTTPError):
                 reason = "服务返回 " + str(exc.code)
             health.append([name, reason])
@@ -259,6 +263,7 @@ def select(now, primary, *, fixed=False):
                 if data:
                     break
     verified = 0
+    conflicts = []
     if data or fixed:
         for provider in ("腾讯财经", "新浪财经"):
             if provider == source or any(h[0] == provider for h in health):
@@ -272,12 +277,25 @@ def select(now, primary, *, fixed=False):
                     data = {"total": len(SIX), "rows": check}
                 continue
             common = check.keys() & data["rows"].keys()
-            if any(check[k][:2] != data["rows"][k][:2] for k in common):
-                health.append([provider, "开盘价或收盘价冲突"])
-                return None, health
+            differences = []
+            for code in sorted(common):
+                for index, label in enumerate(("开盘", "收盘")):
+                    original, other = data["rows"][code][index], check[code][index]
+                    if original != other:
+                        differences.append(
+                            f"{code} {label} {source} {original / 100:.2f}、{provider} {other / 100:.2f}"
+                        )
+            if differences:
+                conflicts.extend(differences)
+                # Consult any remaining independent source for diagnostics only.
+                continue
             verified = len(common)
             if verified:
+                health.append([provider, f"核对一致 {verified} 只"])
                 break
+    if conflicts:
+        health.append(["价格冲突", "；".join(conflicts) + "，冲突未入账"])
+        return None, health
     if data:
         data.update(provider=source, cross_checked=verified, health=health)
     return data, health

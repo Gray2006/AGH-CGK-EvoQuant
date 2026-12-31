@@ -57,6 +57,9 @@ def test_fallback_and_conflict(monkeypatch):
     rows["600519"][1] += 1
     result, history = m.select(NOW, lambda: {"rows": rows}, fixed=True)
     assert not result and "冲突" in history[-1][1]
+    assert "600519 收盘" in history[-1][1]
+    assert "腾讯财经" in history[-1][1] and "新浪财经" in history[-1][1]
+    assert "11.01" in history[-1][1] and "11.00" in history[-1][1]
 
 
 def test_no_partial_replacement(monkeypatch):
@@ -102,3 +105,62 @@ def test_spot_has_no_history_token(monkeypatch):
     q = m.display_quote(feed, "600519.SS")
     assert q["provider"] == "腾讯财经" and "token" not in q and q["through"] is None
     assert "error" in m.display_quote(feed, "AAPL")
+
+
+def test_retry_does_not_erase_last_good_source(tmp_path, monkeypatch):
+    from evoquant import fund_daily as daily
+
+    class Clock(datetime):
+        day_number = 8
+
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.replace(day=cls.day_number)
+
+    monkeypatch.setattr(daily, "datetime", Clock)
+    monkeypatch.setattr(daily.time, "time", lambda: Clock.now().timestamp())
+    monkeypatch.setattr(daily, "scan", lambda now: {"total": 6, "rows": six()})
+    monkeypatch.setattr(m, "quotes", lambda *a: six())
+    original = daily.run(tmp_path, "均衡")
+    assert original["sessions"] == 1 and original["cross_checked"] == 6
+    assert original["provider"] == "东方财富"
+    Clock.day_number = 9
+    calls = []
+
+    def conflict(*args):
+        calls.append(args[-1])
+        rows = six()
+        rows["600519"][0] += 1
+        return rows
+
+    monkeypatch.setattr(m, "quotes", conflict)
+    for _ in range(2):
+        failed = daily.run(tmp_path, "均衡")
+        assert failed["sessions"] == 1 and failed["source"] == original["source"]
+        assert failed["day"] == original["day"] and "600519 开盘" in failed["health"][-1][1]
+    assert calls == ["腾讯财经", "新浪财经"]
+    monkeypatch.setattr(daily.time, "time", lambda: Clock.now().timestamp() + 3601)
+    monkeypatch.setattr(
+        daily, "scan", lambda now: {"total": 6, "rows": {k: [1100, 1110, 1100, *v[3:]] for k, v in six().items()}}
+    )
+    monkeypatch.setattr(m, "quotes", lambda *a: daily.scan(NOW)["rows"])
+    assert daily.run(tmp_path, "均衡")["sessions"] == 2
+
+
+def test_tushare_units_and_day(monkeypatch):
+    import json
+
+    day = "20260108"
+
+    def request(url, body):
+        assert url == "https://api.tushare.pro"
+        q = json.loads(body)
+        assert q["token"] == "fake"
+        names = [[f"{600000 + i}.SH", "证券"] for i in range(3000)]
+        rows = names if q["api_name"] == "stock_basic" else [[n, day, 10, 11, 9.5, 100000.001] for n, _ in names]
+        return json.dumps({"code": 0, "data": {"fields": q["fields"].split(","), "items": rows}}).encode()
+
+    monkeypatch.setattr(m, "request", request)
+    assert m.tushare(NOW, "fake")["rows"]["600519"][:4] == [1000, 1100, 950, 100000001]
+    with pytest.raises(ValueError):
+        m.tushare(NOW.replace(day=9), "fake")
