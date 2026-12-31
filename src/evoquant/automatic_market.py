@@ -55,12 +55,35 @@ def decode(raw, symbol, now):
     zone = timezone(timedelta(seconds=meta["gmtoffset"]))
     cutoff = datetime.fromtimestamp(now, zone).date()
     lines = ["date,open,close,volume,tradable"]
+    observed = datetime.fromtimestamp(stamp, zone)
     (bars,) = item["indicators"]["quote"]
     for ts, opening, close, volume in zip(item["timestamp"], bars["open"], bars["close"], bars["volume"], strict=True):
         if type(ts) is not int or ts > now:
             raise ValueError
         day = datetime.fromtimestamp(ts, zone).date()
         if day >= cutoff:
+            # Only expose a same-day close to the separate prospective CN
+            # account when the daily bar and the session quote agree.
+            if (
+                symbol in CANDIDATES
+                and meta["gmtoffset"] == 28800
+                and quote["currency"] == "CNY"
+                and observed.date() == day == cutoff
+                and observed.hour >= 15
+                and type(volume) is int
+                and 0 < volume <= 10**12
+                and opening
+                and close
+                and round(Decimal(price(close)), 2) == round(Decimal(quote["price"]), 2)
+            ):
+                if "session" in quote:
+                    raise ValueError("duplicate closing bar")
+                quote["session"] = {
+                    "day": day.isoformat(),
+                    "open": price(opening),
+                    "close": price(close),
+                    "volume": volume,
+                }
             continue
         if type(volume) is not int or not 0 < volume <= 10**12 or opening is None or close is None:
             return quote, None
@@ -70,6 +93,8 @@ def decode(raw, symbol, now):
     snapshot = parse(("\n".join(lines) + "\n").encode())
     if (cutoff - snapshot.bars[-1].day).days > 10:
         return quote, None
+    if "session" in quote:
+        quote["session"]["previous"] = str(snapshot.bars[-1].close)
     return quote, snapshot
 
 

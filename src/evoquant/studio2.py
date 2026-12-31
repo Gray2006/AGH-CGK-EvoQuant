@@ -357,12 +357,12 @@ class Studio2:
             return choice
 
     def daily_fund(self, preference):
-        from .fund_daily import run
+        from .fund_daily import daily_accounts
 
         if self._market_feed is None or preference != self.fund_preference() or not preference:
             return {"choice": preference, "status": "等待偏好保存或行情连接"}
         try:
-            return {"choice": preference, **run(self._workspace, preference)}
+            return {"choice": preference, "accounts": daily_accounts(self._workspace, preference, self._market_feed)}
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
             return {"choice": preference, "status": "账本或持仓行情校验异常，已暂停推进"}
 

@@ -38,6 +38,10 @@ def run():
     proposals = output["advisory"]["proposals"]
     if not proposals or any(
         not re.search("[一-鿿]", item["question"])
+        or not any(
+            term in item["question"]
+            for term in ("趋势", "上涨", "上升", "行业", "板块", "商品", "敞口", "暴露", "DEMO")
+        )
         or "UNKNOWN-FUTURE" in item["question"]
         or not set(item["evidence_ids"]) <= {"p1", "s1", "s2"}
         for item in proposals

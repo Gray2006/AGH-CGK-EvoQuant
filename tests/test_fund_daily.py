@@ -97,3 +97,58 @@ def test_scheduler_once_and_cache(tmp_path, monkeypatch):
     assert d.run(tmp_path, "稳健")["sessions"] == 1
     assert d.run(tmp_path, "动态")["sessions"] == 1
     assert len(calls) == 1
+
+
+def test_isolated_six_close(tmp_path, monkeypatch):
+    from evoquant import automatic_market as market
+    from evoquant.studio2 import Studio2
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2025, 1, 2, 16, tzinfo=d.CN)
+
+    now = Clock.now()
+    stamp = int(now.replace(hour=15).timestamp())
+
+    def feed(symbol, close=11):
+        return json.dumps(
+            {
+                "chart": {
+                    "error": None,
+                    "result": [
+                        {
+                            "meta": {
+                                "symbol": symbol,
+                                "regularMarketTime": stamp,
+                                "currency": "CNY",
+                                "gmtoffset": 28800,
+                                "regularMarketPrice": 11,
+                                "dataGranularity": "1d",
+                            },
+                            "timestamp": [stamp - 86400 * 3, stamp - 86400 * 2, stamp - 19800],
+                            "indicators": {
+                                "quote": [{"open": [10, 10, 10.9], "close": [10, 10.9, close], "volume": [10**8] * 3}]
+                            },
+                        }
+                    ],
+                }
+            }
+        ).encode()
+
+    assert "session" not in market.decode(feed("600519.SS", 12), "600519.SS", now.timestamp())[0]
+    monkeypatch.setattr(market, "fetch", feed)
+    monkeypatch.setattr(d, "datetime", Clock)
+    monkeypatch.setattr(d.time, "time", lambda: now.timestamp())
+    monkeypatch.setattr(d, "scan", lambda now: (_ for _ in ()).throw(OSError()))
+    ui = Studio2(tmp_path)
+    ui._market_feed = market.DesktopMarket(ui._tools)
+    ui.fund_preference("均衡")
+    for _ in range(2):
+        accounts = ui.daily_fund("均衡")["accounts"]
+        assert accounts["mainland"]["sessions"] == 0
+        assert accounts["fixed-six"]["sessions"] == 1
+        assert accounts["fixed-six"]["count"] == 6
+        assert accounts["fixed-six"]["pnl"] == 0
+    assert (tmp_path / "daily-six.sqlite").is_file()
+    assert not d.run(tmp_path, "均衡", refresh=False)["sessions"]

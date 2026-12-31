@@ -1539,17 +1539,23 @@ async function updateDaily(seq){
   if(!dailyPending)dailyPending=window.pywebview.api.daily_fund(riskChoice).finally(()=>{dailyPending=null});
   const d=await dailyPending;
   if(seq!==fundSeq)return;
-  if(d.choice!==riskChoice){updateDaily(seq);return}
-  const title='<div class="brief-head"><h2>每日模拟账本 · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>';
-  if(!d.sessions){el.innerHTML=title+'<p class="note">北京时间工作日 15 时 15 分后查询沪深市场。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>';return}
-  el.innerHTML=title+'<p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
+  if(d.choice!==riskChoice){if(seq===fundSeq)setTimeout(()=>{if(seq===fundSeq)updateDaily(seq)},250);return}
+  if(!d.accounts){el.textContent=d.status;return}
+  el.innerHTML=dailyCard(d.accounts.mainland)+'<hr>'+dailyCard(d.accounts["fixed-six"])+
+   '<p class="note">两个账本各自模拟十万元，不合并收益。六股账本用收盘价乘成交量估算成交额。</p>';
+ }catch(e){if(seq===fundSeq)el.textContent="每日账本暂不可用，请检查服务和数据完整性"}
+}
+function dailyCard(d){
+  const label=d.scope==="fixed-six"?"六股观察账本":"沪深每日账本";
+  const title='<div class="brief-head"><h2>'+label+' · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>';
+  if(!d.sessions){return title+'<p class="note">北京时间工作日 15 时 15 分后查询收盘行情。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>'}
+  return title+'<p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
    '<div class="review-strip"><article><small>收盘总资产（元）</small><strong>'+money(d.equity/100)+'</strong></article><article><small>成立以来盈亏（元）</small><strong>'+money(d.pnl/100)+'</strong>'+percent(d.pnl/10000000)+'</article>'+
    Object.entries(d.periods).map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+(v===null?'观察期不足':percent(v))+'</strong></article>').join("")+'</div>'+
    '<div class="table-scroll"><table class="result-table"><thead><tr><th>产品</th><th>累计盈亏</th><th>本期盈亏</th><th>本期费用</th><th>可用现金</th><th>持仓（股）</th><th>下期目标（股）</th></tr></thead><tbody>'+
    Object.values(d.products).map(p=>'<tr><td>'+esc(p.product)+(p.stopped?' · 已停机':'')+'</td><td>'+money((p.equity-p.initial)/100)+'</td><td>'+money(p.pnl/100)+'</td><td>'+money(p.fees/100)+'</td><td>'+money(p.cash/100)+'</td>'+
    [p.positions,p.plan].map(m=>'<td>'+esc(Object.entries(m).map(([k,v])=>k+' × '+v).join('、')||'空仓')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
    '<p class="note">按上一期涨幅和成交额筛选，每个产品最多五只。不同偏好独立记账。研究模型已逐期评估 '+d.learning.scored+' 次，不参与调仓。</p>';
- }catch(e){if(seq===fundSeq)el.textContent="每日账本暂不可用，请检查服务和数据完整性"}
 }
 let fundInFlight=null;
 async function pollFund(){

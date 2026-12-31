@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from .automatic_market import PREFERENCES
+from .automatic_market import CANDIDATES, PREFERENCES
 from .live_data import _NoRedirect, _unique_pairs
 from .protection import TIERS
 from .report import digest, encoded
@@ -96,6 +96,19 @@ def scan(now):
     if len(valid) < total * 0.90:
         raise ValueError("当日收盘覆盖率不足九成")
     return {"total": total, "rows": valid}
+
+
+def fixed_snapshot(now, feed):
+    rows = {}
+    for symbol, name in CANDIDATES.items():
+        quote = feed.poll(symbol)
+        bar = quote.get("session", {})
+        if bar.get("day") != now.date().isoformat() or not bar.get("previous"):
+            raise ValueError("六股收盘数据不足")
+        opening, close, previous = [cents(round(Decimal(bar[key]), 2)) for key in ("open", "close", "previous")]
+        turnover = close * bar["volume"] // 100
+        rows[symbol[:6]] = [opening, close, previous, turnover, name]
+    return {"total": len(CANDIDATES), "rows": rows, "source": "fixed-six", "turnover": "close_times_volume"}
 
 
 def rank(rows, tier):
@@ -310,12 +323,12 @@ def review(records, approved=False):
     return check(data, approved=approved)
 
 
-def run(root, preference, *, refresh=True, advisor=False):
+def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
     if preference not in PREFERENCES:
         raise ValueError("请选择风险偏好")
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
-    path = root / "daily-simulation.sqlite"
+    path = root / ("daily-six.sqlite" if fixed_feed is not None else "daily-simulation.sqlite")
     if path.is_symlink():
         raise ValueError("无效账本路径")
     now = datetime.now(CN)
@@ -346,7 +359,7 @@ def run(root, preference, *, refresh=True, advisor=False):
                     db.execute("INSERT OR REPLACE INTO retry VALUES(1,?)", (int(time.time()) + 3600,))
                     db.commit()
                     try:
-                        snapshot = scan(now)
+                        snapshot = scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed)
                     except (OSError, ValueError, KeyError, TypeError, OverflowError, ArithmeticError):
                         status = "行情未通过校验或连接失败，保留原账本，一小时后重试"
             if snapshot:
@@ -355,9 +368,27 @@ def run(root, preference, *, refresh=True, advisor=False):
                 status = "今日已对账"
         result = summary(records, status)
         result["learning"] = learn(records)
+        result["scope"] = "fixed-six" if fixed_feed is not None else "mainland"
     if records and advisor:
         result["review"] = review(records, True)
     return result
+
+
+def daily_accounts(root, preference, feed, *, refresh=True, advisor=False):
+    accounts = {}
+    for key, source in (("mainland", None), ("fixed-six", feed)):
+        try:
+            accounts[key] = run(
+                root, preference, refresh=refresh, advisor=advisor and source is None, fixed_feed=source
+            )
+        except (ValueError, sqlite3.Error, OSError, KeyError, TypeError, ArithmeticError):
+            accounts[key] = {
+                "status": "账本或持仓行情校验异常，已暂停推进",
+                "sessions": 0,
+                "scope": key,
+                "execution_enabled": False,
+            }
+    return accounts
 
 
 def main():
@@ -368,9 +399,13 @@ def main():
     parser.add_argument("--review", action="store_true")
     args = parser.parse_args()
     preference = args.preference or (args.workspace / "simulation-risk.txt").read_text(encoding="utf-8")
-    result = run(args.workspace, preference, refresh=not args.status, advisor=args.review)
+    from .automatic_market import DesktopMarket
+    from .studio2_tools import LocalTools
+
+    feed = DesktopMarket(LocalTools(args.workspace))
+    result = daily_accounts(args.workspace, preference, feed, refresh=not args.status, advisor=args.review)
     print(json.dumps(result, ensure_ascii=False))
-    if not args.status and result["status"].startswith("行情"):
+    if not args.status and any(r["status"].startswith(("行情", "账本")) for r in result.values()):
         raise SystemExit(2)
 
 
