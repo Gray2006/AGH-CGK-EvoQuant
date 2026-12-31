@@ -1,6 +1,6 @@
 # EVO Desktop 与 EVO Server · 长期模拟研究
 
-本功能属于 v0.13.0 之后的开发构建。请使用本次构建的代码或离线包。已发布的 v0.13.0 不含此服务。一个本地工作区保存一个计划，默认停用。桌面和 VPS 各自使用本机工作区，不自动同步。需要不间断运行时只让 VPS 负责该计划。不要经网络文件系统共享 SQLite。
+本功能从 v0.14.0 起提供。请使用本次构建的代码或离线包。已发布的 v0.13.0 不含此服务。一个本地工作区保存一个计划，默认停用。桌面和 VPS 各自使用本机工作区，不自动同步。需要不间断运行时只让 VPS 负责该计划。不要经网络文件系统共享 SQLite。
 
 ## 桌面
 
@@ -65,9 +65,9 @@ journalctl -u evo-shadow.service -n 30 --no-pager
 
 首次部署可用 `sudo bash install-shadow.sh install` 替代上文首次部署代码块。脚本要求全新的 systemd 主机环境，拒绝已有同名账户、服务和目录。服务开机自启，研究计划仍默认关闭，按上文配置授权的本地输入。脚本不会启用联网下载或摘要定时器。安装中途失败时可能留有目录或账户，先查看日志并核查现场，避免删除历史工作区。
 
-## Windows 安装预览构建
+## Windows 安装版
 
-在包含本次源码的分支手动运行 GitHub Actions 的 Studio 2 Windows package validation。仅该工作流直接手动运行时会生成 evoquant-setup-preview 附件，不发布到 Release。要求 Windows x64 和 WebView2。安装器使用当前用户权限，开始菜单入口为 EvoQuant Desktop Preview。安装到 %LOCALAPPDATA%\Programs\EvoQuantPreview，工作区在 %LOCALAPPDATA%\EvoQuantPreview\runs，卸载保留工作区。正式便携版继续使用原工作区。预览安装器未签名。
+从发行页下载当前用户安装包，需要 Windows x64 和 WebView2。开始菜单入口为 EvoQuant。安装到 %LOCALAPPDATA%\Programs\EvoQuant，工作区在 %LOCALAPPDATA%\EvoQuant\runs，卸载保留工作区。便携版和预览版继续使用原工作区。安装器未签名。
 
 ## 中断恢复及去重验收
 

@@ -1,6 +1,6 @@
 # EvoQuant 集中研发预览
 
-这是基于 v0.13.0 的开发构建，未发布到 GitHub。请在新的 Python 3.11+ 虚拟环境中安装随包 Wheel，不覆盖原版。源码包包含测试、样例和桌面源码。桌面还需要 pywebview 6.x 和系统图形组件，见 [桌面与服务](SHADOW_SERVICE.md)。
+本指南适用于 v0.14.0。请在新的 Python 3.11+ 虚拟环境中安装随包 Wheel，不覆盖原版。源码包包含测试、样例和桌面源码。桌面还需要 pywebview 6.x 和系统图形组件，见 [桌面与服务](SHADOW_SERVICE.md)。
 
 ## 公开历史研究
 

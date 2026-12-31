@@ -88,7 +88,7 @@ def test_credentials_and_opt_in(monkeypatch):
     monkeypatch.setenv("EVO_TUSHARE_TOKEN", "example-only")
     monkeypatch.setenv("EVO_AKSHARE_ROSTER", "1")
 
-    def denied(now, token):
+    def denied(now, token, **kwargs):
         raise ValueError(token)
 
     monkeypatch.setattr(m, "tushare", denied)
@@ -254,3 +254,22 @@ def test_batch_outage_preserves_early_conflict_and_rechecks_remainder(monkeypatc
     assert data["quarantined"] == [held] and held not in data["rows"]
     assert data["cross_checked"] == 2999
     assert held not in data["verified_codes"]
+
+
+def test_authorized_roster_survives_daily_denial(monkeypatch):
+    import json
+
+    def only_names(url, body):
+        assert url == "https://api.tushare.pro"
+        if json.loads(body)["api_name"] == "daily":
+            raise HTTPError(url, 403, "denied", {}, None)
+        names = [[f"{600000 + i}.SH", "证券"] for i in range(3000)]
+        return json.dumps({"code": 0, "data": {"fields": ["ts_code", "name"], "items": names}}).encode()
+
+    monkeypatch.setenv("EVO_TUSHARE_TOKEN", "example-token")
+    monkeypatch.setattr(m, "request", only_names)
+    monkeypatch.setattr(m, "quotes", lambda t, group, p: {c: [1100, 1200, 1000, 9000000, "示例"] for c in group})
+    data, checks = m.select(NOW, missing)
+    assert data["provider"] == "腾讯财经" and data["cross_checked"] == 3000
+    assert len(data["roster"]) == 3000 and "example-token" not in str(data)
+    assert ["授权名单", "可用，仅使用证券代码"] in checks

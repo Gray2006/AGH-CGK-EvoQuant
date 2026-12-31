@@ -819,9 +819,10 @@ def _default_workspace():
     if (
         getattr(sys, "frozen", False)
         and local
-        and Path(sys.executable).parent == Path(local) / "Programs" / "EvoQuantPreview"
+        and Path(sys.executable).parent.parent == Path(local) / "Programs"
+        and Path(sys.executable).parent.name in {"EvoQuantPreview", "EvoQuant"}
     ):
-        return Path(local) / "EvoQuantPreview" / "runs"
+        return Path(local) / Path(sys.executable).parent.name / "runs"
     return Path.home() / ".evoquant" / "runs"
 
 

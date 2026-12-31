@@ -198,7 +198,7 @@ def batch(now, universe, provider):
     return complete(rows, len(universe))
 
 
-def tushare(now, token):
+def tushare(now, token, *, roster_out=None):
     def table(api, params, fields):
         body = json.dumps({"api_name": api, "token": token, "params": params, "fields": ",".join(fields)}).encode()
         result = parse(request("https://api.tushare.pro", body))
@@ -209,9 +209,16 @@ def tushare(now, token):
     names = {}
     for symbol, name in table("stock_basic", {"list_status": "L"}, ["ts_code", "name"]):
         if CODE.fullmatch(symbol[:6]) and symbol[6:] in (".SH", ".SZ"):
+            if symbol[6:] != (".SH" if symbol.startswith("6") else ".SZ"):
+                raise ValueError("证券市场不匹配")
             if symbol in names:
                 raise ValueError("名单重复")
             names[symbol] = name
+    codes = sorted(symbol[:6] for symbol in names)
+    if not 3000 <= len(codes) <= 8000:
+        raise ValueError("授权名单不完整")
+    if roster_out is not None:
+        roster_out.extend(codes)
     date = now.strftime("%Y%m%d")
     rows = {}
     for symbol, day, opening, close, prev, amount in table(
@@ -222,7 +229,7 @@ def tushare(now, token):
         if day != date or symbol[:6] in rows:
             raise ValueError("日期或代码冲突")
         rows[symbol[:6]] = row(opening, close, prev, positive(amount, 1000), names[symbol])
-    return complete(rows, len(names))
+    return {**complete(rows, len(names)), "roster": codes}
 
 
 def select(now, primary, *, fixed=False, reference=None, priority=(), cached_roster=None):
@@ -250,11 +257,16 @@ def select(now, primary, *, fixed=False, reference=None, priority=(), cached_ros
     source = "雅虎财经" if fixed else "东方财富"
     data = probe(source, primary)
     token = os.getenv("EVO_TUSHARE_TOKEN", "").strip()
+    authorized_codes = []
     if not fixed and not data and token:
         source = "授权日线"
-        data = probe(source, lambda: tushare(now, token))
+        data = probe(source, lambda: tushare(now, token, roster_out=authorized_codes))
     if not fixed and not data:
-        universe = probe("新浪名单", roster)
+        if authorized_codes:
+            universe = authorized_codes
+            health.append(["授权名单", "可用，仅使用证券代码"])
+        else:
+            universe = probe("新浪名单", roster)
         if not universe and os.getenv("EVO_AKSHARE_ROSTER") == "1":
             universe = probe("扩展名单", ak_roster)
         cached = False

@@ -8,10 +8,10 @@ $version = python -c "from evoquant import __version__; print(__version__)"
 if ($LASTEXITCODE -ne 0 -or !$version) { throw "Missing version" }
 & $compiler "/DBuildVersion=$version" packaging/preview.iss
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
-$setup = "dist/EvoQuant-$version-preview-setup-x64.exe"
-$app = "$env:LOCALAPPDATA\Programs\EvoQuantPreview"
-$data = "$env:LOCALAPPDATA\EvoQuantPreview\runs"
-$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'EvoQuant Desktop Preview.lnk'
+$setup = "dist/EvoQuant-$version-setup-x64.exe"
+$app = "$env:LOCALAPPDATA\Programs\EvoQuant"
+$data = "$env:LOCALAPPDATA\EvoQuant\runs"
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'EvoQuant.lnk'
 if ((Test-Path $app) -or (Test-Path $data) -or (Test-Path $link)) { throw "Requires clean runner" }
 function Invoke-CheckedProcess($file, $arguments) {
     $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -Wait
