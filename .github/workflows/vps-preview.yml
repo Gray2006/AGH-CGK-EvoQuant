@@ -115,7 +115,7 @@ jobs:
           from pathlib import Path
           from evoquant.studio2 import Studio2
           from evoquant.automatic_market import DesktopMarket
-          from evoquant.fund_daily import page
+          from evoquant.fund_daily import CN, datetime, page, scan
           try:
               with TemporaryDirectory() as tmp:
                   app = Studio2(Path(tmp))
@@ -128,8 +128,13 @@ jobs:
           except Exception as exc:
               print("::warning::Quote unavailable",type(exc).__name__,getattr(exc,"code",""))
           try:
-              data=page(1)
-              print("::notice::Mainland market first page, records and reported total",len(data["diff"]),data["total"])
+              now = datetime.now(CN)
+              if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
+                  data=scan(now)
+                  print("::notice::Mainland market closing coverage",len(data["rows"]),data["total"])
+              else:
+                  data=page(1)
+                  print("::notice::Mainland market first page, records and reported total",len(data["diff"]),data["total"])
           except Exception as exc:
               print("::warning::Market page unavailable",type(exc).__name__,getattr(exc,"code",""))
           PY

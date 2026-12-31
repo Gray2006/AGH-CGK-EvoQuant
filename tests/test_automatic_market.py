@@ -35,6 +35,7 @@ def test_desktop_online(tmp_path, monkeypatch):
 
     monkeypatch.setattr(feed, "fetch", query)
     quote = app.market_quote("AAPL")
+    assert "error" not in quote, quote
     assert quote["price"] == "12.34" and "token" not in quote
     for action in ["preview", "backtest", "rolling"]:
         result = app.run_action(action, {"market_symbol": "AAPL"})

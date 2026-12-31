@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -78,7 +79,10 @@ class DesktopMarket:
         self.lock = threading.Lock()
         self.cache = {}
         self.resume = 0
+        # Windows TEMP may use an 8.3 alias. Resolve the owned directory once,
+        # leaving the picker and file-level symlink checks intact.
         self.directory = TemporaryDirectory(prefix="evomarket-")
+        self.root = Path(self.directory.name).resolve(strict=True)
 
     def poll(self, symbol):
         if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,14}(?:=X)?", symbol):
@@ -90,17 +94,21 @@ class DesktopMarket:
             until, previous = self.cache.get(symbol, (0, {}))
             if now < until:
                 return previous
+            stage = "行情获取"
             try:
                 raw = fetch(symbol)
+                stage = "报价校验"
                 quote, snapshot = decode(raw, symbol, time.time())
                 if snapshot:
-                    from pathlib import Path
-
-                    path = Path(self.directory.name) / f"{symbol}-{snapshot.sha256}.csv"
+                    stage = "日线缓存"
+                    path = self.root / f"{symbol}-{snapshot.sha256}.csv"
+                    if path.is_symlink():
+                        raise ValueError("unsafe market cache")
                     if not path.exists():
                         path.write_bytes(snapshot.raw)
                     if path.read_bytes() != snapshot.raw:
                         raise ValueError
+                    stage = "日线登记"
                     token = self.tools._register_selection("preview", "csv", path)["token"]
                     quote.update(token=token, through=str(snapshot.bars[-1].day))
             except HTTPError as exc:
@@ -108,8 +116,8 @@ class DesktopMarket:
                 retry = exc.headers.get("Retry-After", "") if exc.headers else ""
                 self.resume = time.monotonic() + max(delay, int(retry) if re.fullmatch(r"\d{1,6}", retry) else 0)
                 return {"error": "行情源暂不可用，稍后自动重试"}
-            except (OSError, ValueError, KeyError, TypeError, OverflowError, ArithmeticError):
-                quote = {"error": "行情中断或数据异常，稍后自动重试"}
+            except (OSError, ValueError, KeyError, TypeError, OverflowError, ArithmeticError) as exc:
+                quote = {"error": stage + "失败，稍后自动重试", "error_type": type(exc).__name__}
             if len(self.cache) >= 64 and symbol not in self.cache:
                 self.cache.pop(next(iter(self.cache)))
             self.cache[symbol] = (time.monotonic() + 60, quote)
@@ -137,7 +145,6 @@ WINDOWS = {"保守": 60, "均衡": 20, "积极": 10, "动态择时": 20}
 def allocation(feed, symbols, cash, tier, *, preference=None):
     """Recompute a rolling simulation without advancing the user's durable ledger."""
     from dataclasses import asdict
-    from pathlib import Path
 
     from .engine import Config
     from .managed import advance

@@ -26,7 +26,18 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
+      - name: Check Windows automatic market bridge
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import subprocess,sys
+          result=subprocess.run([sys.executable,"-m","pytest","-q","tests/test_automatic_market.py","--tb=short"],capture_output=True)
+          for line in result.stdout.decode("utf-8","replace").splitlines():
+              if line.startswith(("E ", "FAILED ")):
+                  print("::error::"+line[:300].replace("%","%25"))
+          sys.exit(result.returncode)
       - run: python -m pytest -q --junitxml=offline-tests.xml
+        if: success() || failure()
       - name: Annotate failing offline checks
         if: failure() && hashFiles('offline-tests.xml') != ''
         shell: python

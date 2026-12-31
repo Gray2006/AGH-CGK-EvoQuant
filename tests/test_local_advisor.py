@@ -106,3 +106,20 @@ def test_http_wire_and_redirect_refusal(monkeypatch):
         finally:
             server.shutdown()
             thread.join()
+
+
+@pytest.mark.parametrize("question", ["专家存在分歧。是否增加风险预算？", "专家分歧如何解释？", "趋势肯定会持续"])
+def test_reject_unsupported_premise(monkeypatch, question):
+    def answer(payload):
+        response = reply(payload)
+        body = json.loads(response["message"]["content"])
+        body["proposals"][0]["question"] = question
+        response["message"]["content"] = json.dumps(body)
+        return response
+
+    monkeypatch.setattr(local, "_post", answer)
+    data = read(SAMPLE)
+    data["risk"]["risk_budget_ok"] = False
+    result = local.review(data, approved=True)
+    assert result["status"] == "unavailable_or_rejected"
+    assert result["numeric"] == local.review(data)["numeric"]
