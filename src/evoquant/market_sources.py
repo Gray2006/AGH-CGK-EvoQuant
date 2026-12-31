@@ -225,7 +225,7 @@ def tushare(now, token):
     return complete(rows, len(names))
 
 
-def select(now, primary, *, fixed=False, reference=None, priority=()):
+def select(now, primary, *, fixed=False, reference=None, priority=(), cached_roster=None):
     health = []
 
     def probe(name, loader, *, partial=False):
@@ -257,11 +257,17 @@ def select(now, primary, *, fixed=False, reference=None, priority=()):
         universe = probe("新浪名单", roster)
         if not universe and os.getenv("EVO_AKSHARE_ROSTER") == "1":
             universe = probe("扩展名单", ak_roster)
+        cached = False
+        if not universe and cached_roster is not None:
+            universe = probe("近期缓存名单", cached_roster)
+            cached = True
         if universe:
             for provider in ("腾讯财经", "新浪财经"):
                 source = provider
                 data = probe(provider, lambda p=provider: batch(now, universe, p))
                 if data:
+                    if not cached:
+                        data["roster"] = sorted(universe)
                     break
     verified = set()
     conflicts = {}

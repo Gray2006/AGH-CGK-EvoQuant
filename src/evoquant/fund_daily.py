@@ -97,7 +97,32 @@ def scan(now):
     valid = {k: v for k, v in rows.items() if v}
     if len(valid) < total * 0.90:
         raise ValueError("当日收盘覆盖率不足九成")
-    return {"total": total, "rows": valid}
+    return {"total": total, "rows": valid, "roster": sorted(rows)}
+
+
+def recent_roster(db, now):
+    """Use only an original complete roster. Never extend its lifetime by reuse."""
+    cutoff = (now.date() - timedelta(days=7)).isoformat()
+    for day, payload, checksum in db.execute(
+        "SELECT day,payload,checksum FROM market WHERE day>=? AND day<? ORDER BY day DESC",
+        (cutoff, now.date().isoformat()),
+    ):
+        if digest(payload) != checksum:
+            raise ValueError("历史快照校验失败")
+        snapshot = json.loads(payload)
+        codes = snapshot.get("roster")
+        if not codes:
+            continue
+        if (
+            not isinstance(codes, list)
+            or len(codes) != snapshot["total"]
+            or not 3000 <= len(codes) <= 8000
+            or len(set(codes)) != len(codes)
+            or not all(market_sources.CODE.fullmatch(c) for c in codes)
+        ):
+            raise ValueError("历史名单无效")
+        return codes
+    return None
 
 
 def fixed_snapshot(now, feed):
@@ -454,6 +479,7 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
                         lambda: scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed),
                         fixed=fixed_feed is not None,
                         priority=priority,
+                        cached_roster=lambda: recent_roster(db, now),
                         reference=(lambda: portfolio_reference(now, reference_feed, priority))
                         if reference_feed is not None
                         else None,

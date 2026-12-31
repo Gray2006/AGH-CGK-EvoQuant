@@ -204,3 +204,22 @@ def test_partial_portfolio_reference():
 
     result = d.portfolio_reference(datetime(2026, 1, 8, 16, tzinfo=d.CN), Feed(), {"601398", "000858"})
     assert result["rows"] == {"601398": [1000, 1102]}
+
+
+def test_roster_expiry_integrity_and_fresh_prices(tmp_path, monkeypatch):
+    d.run(tmp_path, "均衡", refresh=False)
+    now = datetime(2026, 1, 9, 16, tzinfo=d.CN)
+    codes = [str(600000 + n) for n in range(3000)]
+    market = {"roster": codes, "total": 3000, "rows": {"600000": [1, 2]}}
+    raw = d.encoded(market)
+    with sqlite3.connect(tmp_path / "daily-simulation.sqlite") as db:
+        db.execute("INSERT INTO market VALUES(?,?,?)", ("2026-01-02", raw, d.digest(raw)))
+        assert d.recent_roster(db, now + timedelta(days=1)) is None
+        monkeypatch.setattr(d.time, "sleep", lambda _: None)
+        monkeypatch.setattr(d.market_sources, "quotes", lambda t, group, p: {c: [100, 101] for c in group})
+        data, health = d.market_sources.select(now, lambda: None, cached_roster=lambda: d.recent_roster(db, now))
+        assert ["近期缓存名单", "可用"] in health
+        assert "roster" not in data and data["rows"]["600000"] == [100, 101]
+        db.execute("UPDATE market SET checksum='invalid'")
+        with pytest.raises(ValueError):
+            d.recent_roster(db, now)
