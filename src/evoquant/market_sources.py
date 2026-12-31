@@ -225,7 +225,7 @@ def tushare(now, token):
     return complete(rows, len(names))
 
 
-def select(now, primary, *, fixed=False):
+def select(now, primary, *, fixed=False, reference=None):
     health = []
 
     def probe(name, loader):
@@ -262,40 +262,54 @@ def select(now, primary, *, fixed=False):
                 data = probe(provider, lambda p=provider: batch(now, universe, p))
                 if data:
                     break
-    verified = 0
-    conflicts = []
+    verified = set()
+    conflicts = {}
     if data or fixed:
-        for provider in ("腾讯财经", "新浪财经"):
+        providers = ["腾讯财经", "新浪财经"]
+        if not fixed and reference is not None:
+            providers.insert(0, "雅虎财经")
+        for provider in providers:
             if provider == source or any(h[0] == provider for h in health):
                 continue
-            check = probe(provider, lambda p=provider: quotes(now, SIX, p))
+            if provider == "雅虎财经":
+                check = probe(provider, lambda: reference()["rows"])
+            else:
+                check = probe(provider, lambda p=provider: quotes(now, SIX, p))
             if not check:
                 continue
             if not data:
-                if len(check) == len(SIX):
+                if set(check) == set(SIX):
                     source = provider
                     data = {"total": len(SIX), "rows": check}
                 continue
             common = check.keys() & data["rows"].keys()
-            differences = []
+            matches = set()
             for code in sorted(common):
+                if check[code][:2] == data["rows"][code][:2]:
+                    matches.add(code)
+                    continue
                 for index, label in enumerate(("开盘", "收盘")):
                     original, other = data["rows"][code][index], check[code][index]
                     if original != other:
-                        differences.append(
+                        conflicts.setdefault(code, []).append(
                             f"{code} {label} {source} {original / 100:.2f}、{provider} {other / 100:.2f}"
                         )
-            if differences:
-                conflicts.extend(differences)
-                # Consult any remaining independent source for diagnostics only.
-                continue
-            verified = len(common)
-            if verified:
-                health.append([provider, f"核对一致 {verified} 只"])
+            verified.update(matches)
+            if matches:
+                health.append([provider, f"核对一致 {len(matches)} 只"])
+            if not conflicts and set(SIX) <= verified:
                 break
     if conflicts:
-        health.append(["价格冲突", "；".join(conflicts) + "，冲突未入账"])
-        return None, health
+        details = "；".join(text for items in conflicts.values() for text in items)
+        health.append(["价格冲突", details + "，冲突未入账"])
+        if fixed:
+            return None, health
+        remaining = {k: v for k, v in data["rows"].items() if k not in conflicts}
+        if len(remaining) < data["total"] * 0.9:
+            health.append(["覆盖不足", "隔离异常后不足九成，暂停入账"])
+            return None, health
+        data = {**data, "rows": remaining, "quarantined": sorted(conflicts)}
+        health.append(["已隔离", f"{len(conflicts)} 只，本期不参与筛选和成交"])
     if data:
-        data.update(provider=source, cross_checked=verified, health=health)
+        data.update(provider=source, cross_checked=len(verified - conflicts.keys()), health=health)
     return data, health

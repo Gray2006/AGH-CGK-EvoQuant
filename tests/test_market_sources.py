@@ -137,7 +137,7 @@ def test_retry_does_not_erase_last_good_source(tmp_path, monkeypatch):
     for _ in range(2):
         failed = daily.run(tmp_path, "均衡")
         assert failed["sessions"] == 1 and failed["source"] == original["source"]
-        assert failed["day"] == original["day"] and "600519 开盘" in failed["health"][-1][1]
+        assert failed["day"] == original["day"] and "600519 开盘" in str(failed["health"])
     assert calls == ["腾讯财经", "新浪财经"]
     monkeypatch.setattr(daily.time, "time", lambda: Clock.now().timestamp() + 3601)
     monkeypatch.setattr(
@@ -164,3 +164,50 @@ def test_tushare_units_and_day(monkeypatch):
     assert m.tushare(NOW, "fake")["rows"]["600519"][:4] == [1000, 1100, 950, 100000001]
     with pytest.raises(ValueError):
         m.tushare(NOW.replace(day=9), "fake")
+
+
+def test_conflicts_removed_before_screen_and_holdings_reconciliation(monkeypatch):
+    from evoquant import fund_daily as daily
+
+    rows = {str(n): [1000, 1010, 1000, 300000000, "普通"] for n in range(600000, 603000)}
+    rows["600519"][3] = 900000000
+    account = daily.settle(None, rows, "均衡", 100)
+    assert "600519" in account["plan"]
+    held = daily.settle(account, {k: [1010, 1020, 1010, 300000000, "普通"] for k in rows}, "均衡", 100)
+    cross = {"600519": [999, 1010, 1000, 300000000, "普通"]}
+    monkeypatch.setattr(m, "quotes", lambda *args: {"600519": rows["600519"]})
+    data, health = m.select(NOW, lambda: {"total": 3000, "rows": rows}, reference=lambda: {"rows": cross})
+    assert data["quarantined"] == ["600519"] and data["cross_checked"] == 0
+    assert len(data["rows"]) == 2999 and "600519" not in daily.rank(data["rows"], "均衡")
+    assert "600519 开盘" in str(health)
+    with pytest.raises(ValueError, match="持仓"):
+        daily.settle(held, data["rows"], "均衡", 100)
+
+
+def test_unpriced_holding_keeps_prior_account(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    from evoquant import fund_daily as daily
+
+    daily.run(tmp_path, "均衡", refresh=False)
+    with closing(sqlite3.connect(tmp_path / "daily-simulation.sqlite")) as db, db:
+        records = None
+        for i in (1, 2):
+            data = {
+                "total": 6,
+                "rows": {code: [1000 + 10 * i, 1010 + 10 * i, 1000 + 10 * i, 800000000, "样本"] for code in m.SIX},
+            }
+            records = daily.advance(db, f"2026-01-0{i}", data, "均衡")
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(daily, "datetime", Clock)
+    monkeypatch.setattr(daily, "scan", lambda now: {"total": 6, "rows": six()})
+    monkeypatch.setattr(m, "quotes", lambda *a: six())
+    result = daily.run(tmp_path, "均衡")
+    assert result["equity"] == records[-1]["equity"] and result["sessions"] == 2
+    assert "暂停持仓对账" in result["status"]

@@ -126,6 +126,10 @@ def rank(rows, tier):
     return [code for _, code in sorted(eligible)[:5]]
 
 
+class HoldingUnavailable(ValueError):
+    """Existing holdings cannot be marked with this snapshot."""
+
+
 def settle(old, rows, product, weight):
     initial = CAPITAL * weight // 100
     cash = old["cash"] if old else initial
@@ -135,7 +139,7 @@ def settle(old, rows, product, weight):
     fills = []
     for code in positions:
         if code not in rows or rows[code][2] != old["marks"][code]:
-            raise ValueError("持仓停牌、缺少行情或除权，暂停推进并保留原账本")
+            raise HoldingUnavailable("持仓停牌、缺少行情或除权，暂停推进并保留原账本")
     plan = old["plan"] if old else {}
     for side in (-1, 1):
         for code in sorted(set(plan) | set(positions)):
@@ -327,7 +331,7 @@ def review(records, approved=False):
     return check(data, approved=approved)
 
 
-def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
+def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, reference_feed=None):
     if preference not in PREFERENCES:
         raise ValueError("请选择风险偏好")
     root = Path(root)
@@ -367,6 +371,7 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
                         now,
                         lambda: scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed),
                         fixed=fixed_feed is not None,
+                        reference=(lambda: fixed_snapshot(now, reference_feed)) if reference_feed is not None else None,
                     )
                     with db:
                         db.execute("INSERT OR REPLACE INTO checks VALUES(1,?,?)", (now.isoformat(), json.dumps(checks)))
@@ -374,8 +379,12 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None):
                         status = "行情校验暂停，保留原账本，一小时后重试"
             if snapshot:
                 db.execute("BEGIN IMMEDIATE")
-                records = advance(db, day, snapshot, preference)
-                status = "今日已对账"
+                try:
+                    records = advance(db, day, snapshot, preference)
+                    status = "今日已对账"
+                except HoldingUnavailable:
+                    db.rollback()
+                    status = "行情缺失或前收盘不一致，保留上次净值并暂停持仓对账"
         result = summary(records, status)
         last_check = db.execute("SELECT checked,details FROM checks WHERE id=1").fetchone()
         if last_check:
@@ -393,7 +402,12 @@ def daily_accounts(root, preference, feed, *, refresh=True, advisor=False):
     for key, source in (("fixed-six", feed), ("mainland", None)):
         try:
             accounts[key] = run(
-                root, preference, refresh=refresh, advisor=advisor and source is None, fixed_feed=source
+                root,
+                preference,
+                refresh=refresh,
+                advisor=advisor and source is None,
+                fixed_feed=source,
+                reference_feed=feed if source is None else None,
             )
         except (ValueError, sqlite3.Error, OSError, KeyError, TypeError, ArithmeticError):
             accounts[key] = {

@@ -124,6 +124,7 @@ jobs:
           from evoquant.automatic_market import DesktopMarket
           from evoquant.market_sources import select
           from evoquant.fund_daily import CN, datetime, page, scan, fixed_snapshot
+          reference=None
           try:
               with TemporaryDirectory() as tmp:
                   app = Studio2(Path(tmp))
@@ -136,7 +137,11 @@ jobs:
                   now = datetime.now(CN)
                   if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
                       try:
-                          snapshot,checks=select(now,lambda:fixed_snapshot(now,app._market_feed),fixed=True)
+                          try:
+                              reference=fixed_snapshot(now,app._market_feed)
+                          except ValueError:
+                              pass
+                          snapshot,checks=select(now,lambda:reference,fixed=True)
                           print("::notice::Six-stock checks",checks,"coverage",len(snapshot["rows"]) if snapshot else 0)
                       except ValueError:
                           print("::warning::Six-stock closes not confirmed; no daily entry")
@@ -145,7 +150,7 @@ jobs:
           try:
               now = datetime.now(CN)
               if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
-                  data,checks=select(now,lambda:scan(now))
+                  data,checks=select(now,lambda:scan(now),reference=(lambda:reference) if reference else None)
                   print("::notice::Mainland market checks",checks,"coverage",len(data["rows"]) if data else 0)
               else:
                   data=page(1)
