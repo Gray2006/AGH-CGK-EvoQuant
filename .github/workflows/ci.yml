@@ -619,8 +619,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
           PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.12.0"); assert r.state=="available" and r.latest=="v0.13.0" and r.desktop_asset; print(r)'
 
-  validate-v0140:
-    if: github.event_name == 'push' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/verify/desktop-acceptance-v1') && contains(github.event.head_commit.message, '[release v0.14.0]')
+  validate-v0150:
+    if: github.event_name == 'push' && github.repository == 'Gray2006/AGH-CGK-EvoQuant' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/verify/desktop-acceptance-v1') && contains(github.event.head_commit.message, '[release v0.15.0]')
     needs: [offline, cgk, package, desktop-windows, studio2-validation, studio2-frozen, online-gateway]
     runs-on: ubuntu-latest
     steps:
@@ -648,23 +648,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.14.0"
+          test "$(PYTHONPATH=src python -c 'from evoquant import __version__; print(__version__)')" = "0.15.0"
           mkdir -p release/verified
-          cp release/python/agh_cgk_evoquant-0.14.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.14.0.tar.gz release/verified/
-          cp release/windows/dist/EvoQuant-0.14.0-windows-x64.zip release/verified/
+          cp release/python/agh_cgk_evoquant-0.15.0-py3-none-any.whl release/python/agh_cgk_evoquant-0.15.0.tar.gz release/verified/
+          cp release/windows/dist/EvoQuant-0.15.0-windows-x64.zip release/verified/
           (cd release/windows/dist && sha256sum -c SHA256SUMS.txt)
           (cd release/setup/dist && sha256sum -c SETUP-SHA256.txt)
-          cp release/setup/dist/EvoQuant-0.14.0-setup-x64.exe release/verified/
+          cp release/setup/dist/EvoQuant-0.15.0-setup-x64.exe release/verified/
           mkdir release/vps
           cp release/verified/*.whl packaging/vps/{install-shadow.sh,evo-shadow.service,evo-fund.service,evo-fund.timer} docs/{DAILY_FUND,SHADOW_SERVICE}.md release/vps/
-          (cd release/vps && sha256sum *.whl *.sh *.service *.timer *.md > SHA256SUMS.txt && bash install-shadow.sh check && zip ../verified/EvoQuant-0.14.0-vps.zip *)
+          (cd release/vps && sha256sum *.whl *.sh *.service *.timer *.md > SHA256SUMS.txt && bash install-shadow.sh check && zip ../verified/EvoQuant-0.15.0-vps.zip *)
           python - <<'PYTHON'
           from zipfile import ZipFile
           from pathlib import Path
           import json
           from tarfile import open as taropen
           from hashlib import sha256
-          with ZipFile("release/verified/EvoQuant-0.14.0-windows-x64.zip") as archive:
+          with ZipFile("release/verified/EvoQuant-0.15.0-windows-x64.zip") as archive:
               assert archive.testzip() is None
               assert archive.read("EvoQuant/EvoQuant.exe").startswith(b"MZ")
               assert sha256(archive.read("EvoQuant/Studio.html")).hexdigest() == sha256(Path("docs/studio.html").read_bytes()).hexdigest()
@@ -682,15 +682,15 @@ jobs:
               assert b"GUI PASS:" in old and b"/dashboard-native-scroll-market/vps-batch-resume-export" in old
               assert not any('/PIL/' in n or '/numpy/' in n for n in archive.namelist())
               assert archive.read("EvoQuant/Online-Gateway-guide.md").replace(b"\r\n", b"\n") == Path("docs/ONLINE_GATEWAY.md").read_bytes()
-          with ZipFile("release/verified/agh_cgk_evoquant-0.14.0-py3-none-any.whl") as wheel:
+          with ZipFile("release/verified/agh_cgk_evoquant-0.15.0-py3-none-any.whl") as wheel:
               assert wheel.testzip() is None
               assert wheel.read("evoquant/studio2.html") == Path("src/evoquant/studio2.html").read_bytes()
               for name in ("market_sources.py", "fund_daily.py", "automatic_market.py", "studio2.py", "online_app/index.html", "online_app/app.js", "online_app/style.css", "online_app/manifest.webmanifest", "mobile_app/index.html", "online.py", "decision_learning.py", "financial_cognition.py", "financial_shadow.py", "shadow_audit.py", "shadow_arena.py", "shadow_ledger.py", "company_analysis.py", "strategy_sleeve_allocation.py"):
                   assert wheel.read("evoquant/" + name) == Path("src/evoquant/" + name).read_bytes()
-          with taropen("release/verified/agh_cgk_evoquant-0.14.0.tar.gz") as source:
+          with taropen("release/verified/agh_cgk_evoquant-0.15.0.tar.gz") as source:
               html = next(m for m in source.getmembers() if m.name.endswith('/src/evoquant/studio2.html'))
               assert source.extractfile(html).read() == Path("src/evoquant/studio2.html").read_bytes()
-              for name in ("src/evoquant/online_app/app.js", "src/evoquant/online_app/index.html", "src/evoquant/mobile_app/index.html", "tests/studio2_lifecycle.cjs", "docs/ONLINE_GATEWAY.md", "docs/FINANCIAL_COGNITION_PLAN.md", "examples/financial_cognition_synthetic.json", "examples/financial_shadow_synthetic.json"):
+              for name in ("packaging/sign_windows.ps1", "docs/releases/v0.15.0.md", "src/evoquant/online_app/app.js", "src/evoquant/online_app/index.html", "src/evoquant/mobile_app/index.html", "tests/studio2_lifecycle.cjs", "docs/ONLINE_GATEWAY.md", "docs/FINANCIAL_COGNITION_PLAN.md", "examples/financial_cognition_synthetic.json", "examples/financial_shadow_synthetic.json"):
                   member = next(m for m in source.getmembers() if m.name.endswith("/" + name))
                   assert source.extractfile(member).read() == Path(name).read_bytes()
           proof = json.loads(Path("release/online/online-browser/receipt.json").read_text(encoding="utf-8"))
@@ -698,25 +698,25 @@ jobs:
           assert proof["network_outside_loopback"] == 0 and proof["synthetic_research_fixture"] and not proof["provider_enabled"]
           assert proof["phone_viewport"] == 390 and proof["desktop_viewport"] == 1440 and proof["engine_report_id"]
           assert len(list(Path("release/verified").iterdir())) == 5
-          with Path("release/verified/EvoQuant-0.14.0-setup-x64.exe").open("rb") as installer:
+          with Path("release/verified/EvoQuant-0.15.0-setup-x64.exe").open("rb") as installer:
               assert installer.read(2) == b"MZ"
-          with ZipFile("release/verified/EvoQuant-0.14.0-vps.zip") as bundle:
+          with ZipFile("release/verified/EvoQuant-0.15.0-vps.zip") as bundle:
               assert bundle.testzip() is None and bundle.read("evo-fund.timer") == Path("packaging/vps/evo-fund.timer").read_bytes()
           PYTHON
           (cd release/verified && sha256sum *.whl *.tar.gz *.zip *.exe > SHA256SUMS.txt)
-          cp docs/releases/v0.14.0.md release/notes.md
+          cp docs/releases/v0.15.0.md release/notes.md
           printf '\n[完整验收工作流](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release/notes.md
       - uses: actions/upload-artifact@v4
         with:
-          name: validated-v0140
+          name: validated-v0150
           path: |
             release/verified/*
             release/notes.md
           if-no-files-found: error
           retention-days: 3
 
-  release-v0140:
-    needs: validate-v0140
+  release-v0150:
+    needs: validate-v0150
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.repository == 'Gray2006/AGH-CGK-EvoQuant'
     runs-on: ubuntu-latest
     permissions:
@@ -725,26 +725,26 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
-          name: validated-v0140
+          name: validated-v0150
           path: release
-      - name: Publish only the validated exact v0.14.0 commit
+      - name: Publish only the validated exact v0.15.0 commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           (cd release/verified && sha256sum -c SHA256SUMS.txt)
-          test -z "$(git ls-remote --tags origin refs/tags/v0.14.0)"
-          if gh release view v0.14.0 >/dev/null 2>&1; then
+          test -z "$(git ls-remote --tags origin refs/tags/v0.15.0)"
+          if gh release view v0.15.0 >/dev/null 2>&1; then
             echo "Existing release; refusing to overwrite"; exit 1
           fi
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          gh release create v0.14.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.14.0" --notes-file release/notes.md
+          gh release create v0.15.0 release/verified/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "EvoQuant v0.15.0" --notes-file release/notes.md
           mkdir release/redownload
-          gh release download v0.14.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
+          gh release download v0.15.0 --repo "$GITHUB_REPOSITORY" --dir release/redownload
           (cd release/redownload && sha256sum -c SHA256SUMS.txt)
           cmp release/verified/SHA256SUMS.txt release/redownload/SHA256SUMS.txt
-          gh release edit v0.14.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view v0.14.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+          gh release edit v0.15.0 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.15.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/latest.json
-          PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.13.0"); assert r.state=="available" and r.latest=="v0.14.0" and r.desktop_asset; print(r)'
+          PYTHONPATH=src python -c 'import json; from evoquant.updates import assess_release; p=json.load(open("release/latest.json")); r=assess_release(p,"0.14.0"); assert r.state=="available" and r.latest=="v0.15.0" and r.desktop_asset; print(r)'
