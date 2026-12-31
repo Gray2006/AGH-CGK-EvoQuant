@@ -1,0 +1,58 @@
+name: Released v0.13.0 Windows startup verification
+on:
+  push:
+    branches: [verify/released-v0130-windows-startup]
+    paths: ['.github/workflows/verify-v0130-released-startup.yml']
+permissions:
+  contents: read
+jobs:
+  released-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - name: Download and verify exact public release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'EvoQuant-0.13.0-windows-x64.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.13.0/EvoQuant-0.13.0-windows-x64.zip' -OutFile $zip -MaximumRedirection 5 -TimeoutSec 120
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Official archive SHA256: $hash"
+          if ($hash -ne '4968b5f67d056dad21422a9bbf50f31aa911725c50831028e5d936ddc1c60e87') { throw 'Released archive hash mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'EvoQuant startup 验证'
+          Expand-Archive -Path $zip -DestinationPath $root
+          $app = Join-Path $root 'EvoQuant'
+          if (!(Test-Path "$app/EvoQuant.exe") -or !(Test-Path "$app/_internal")) { throw 'Portable package layout missing' }
+          "EVO_TEST_APP=$app" >> $env:GITHUB_ENV
+          Write-Host "OS: $([System.Environment]::OSVersion.VersionString)"
+      - name: Launch exact frozen binary in fresh workspace
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:EVO_TEST_APP
+          # Do not use packaged receipts from the build; each run has a new receipt name.
+          foreach ($file in @('independent-check.json','independent-studio.txt','independent-legacy.txt')) {
+            if (Test-Path $file) { throw "Unexpected preexisting receipt: $file" }
+          }
+          function Run-Probe([string]$label, [string[]]$arguments, [string]$receipt, [string]$expected) {
+            $p = Start-Process -FilePath (Join-Path $env:EVO_TEST_APP 'EvoQuant.exe') -WorkingDirectory $env:EVO_TEST_APP -ArgumentList $arguments -PassThru
+            if (!$p.WaitForExit(150000)) {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              Write-Host "$label timed out before successful completion"
+              return $false
+            }
+            Write-Host "$label exit=$($p.ExitCode)"
+            if (!(Test-Path -LiteralPath $receipt)) { Write-Host "$label no fresh receipt"; return $false }
+            $body = Get-Content -LiteralPath $receipt -Raw
+            Write-Host $body
+            return ($p.ExitCode -eq 0 -and $body -match $expected)
+          }
+          $diagnostic = Run-Probe 'read-only diagnostic' @('--startup-check','--receipt','independent-check.json') 'independent-check.json' '"frozen"\s*:\s*true'
+          $studio = Run-Probe 'new WebView2 UI' @('--self-test','--workspace','independent-studio-data','--receipt','independent-studio.txt') 'independent-studio.txt' 'STUDIO 2 PASS|GUI PASS|WebView2 PASS|STUDIO2 PASS'
+          $legacy = Run-Probe 'legacy Tk fallback' @('--native-page','dashboard','--native-self-test','--workspace','independent-legacy-data','--receipt','independent-legacy.txt') 'independent-legacy.txt' 'GUI PASS:'
+          Write-Host "Independent checks: diagnostic=$diagnostic studio=$studio legacy=$legacy"
+          if (!$diagnostic -or !$studio -or !$legacy) { throw 'Independent startup acceptance failed; see fresh receipts above' }
