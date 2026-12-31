@@ -1,0 +1,128 @@
+name: Published Windows UI and current WebView2 compatibility
+on:
+  push:
+    branches: [verify/released-v0130-windows-startup]
+    paths: ['.github/workflows/verify-v0130-current-webview.yml']
+permissions:
+  contents: read
+jobs:
+  published-ui:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - name: Download exact published binary and prepare clean test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'EvoQuant-0.13.0-windows-x64.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.13.0/EvoQuant-0.13.0-windows-x64.zip' -OutFile $zip -TimeoutSec 120
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '4968b5f67d056dad21422a9bbf50f31aa911725c50831028e5d936ddc1c60e87') { throw 'Release ZIP SHA mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'EvoQuant real UI 验证'
+          Expand-Archive -Path $zip -DestinationPath $root
+          $proof = Join-Path $env:RUNNER_TEMP 'evo-ui-proof'
+          New-Item -ItemType Directory -Path $proof | Out-Null
+          "EVO_APP=$(Join-Path $root 'EvoQuant')" >> $env:GITHUB_ENV
+          "EVO_PROOF=$proof" >> $env:GITHUB_ENV
+          "SHA256=$hash" | Set-Content "$proof/archive-sha.txt"
+
+      - name: Capture actual official Windows app with demo data
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class AppCapture {
+            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle, out Rect rect);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+          }
+          '@
+          $p = Start-Process -FilePath "$env:EVO_APP/EvoQuant.exe" -WorkingDirectory $env:EVO_APP -ArgumentList @('--workspace','screenshot-demo-isolated','--demo','GENERIC') -PassThru
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              $p.Refresh()
+              if ($p.HasExited) { throw "Official desktop exited early: $($p.ExitCode)" }
+              if ($p.MainWindowHandle -ne [IntPtr]::Zero -and $p.MainWindowTitle -like 'EvoQuant Studio 2*') { break }
+            }
+            if ($p.MainWindowHandle -eq [IntPtr]::Zero -or $p.MainWindowTitle -notlike 'EvoQuant Studio 2*') { throw "Actual app window unavailable" }
+            [AppCapture]::ShowWindow($p.MainWindowHandle,3) | Out-Null
+            [AppCapture]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+            Start-Sleep -Seconds 9
+            $p.Refresh()
+            if ($p.HasExited) { throw 'App exited before capture' }
+            $r=New-Object AppCapture+Rect
+            if (![AppCapture]::GetWindowRect($p.MainWindowHandle,[ref]$r)) { throw 'Window bounds unavailable' }
+            $screen = [System.Windows.Forms.Screen]::FromHandle($p.MainWindowHandle).Bounds
+            $box = [System.Drawing.Rectangle]::Intersect((New-Object System.Drawing.Rectangle($r.Left,$r.Top,($r.Right-$r.Left),($r.Bottom-$r.Top))),$screen)
+            if ($box.Width -lt 640 -or $box.Height -lt 400) { throw "Window not visible at usable size" }
+            $bitmap = New-Object System.Drawing.Bitmap($box.Width,$box.Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try {
+              $graphics.CopyFromScreen($box.Location,[System.Drawing.Point]::Empty,$box.Size)
+              $bitmap.Save("$env:EVO_PROOF/EVO-0.13.0-actual-window.png",[System.Drawing.Imaging.ImageFormat]::Png)
+            } finally { $graphics.Dispose(); $bitmap.Dispose() }
+            # Also gather a direct window capture, independently of desktop compositing.
+            $w=$r.Right-$r.Left; $h=$r.Bottom-$r.Top
+            $bitmap = New-Object System.Drawing.Bitmap($w,$h)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try {
+              $dc=$graphics.GetHdc()
+              try { $ok=[AppCapture]::PrintWindow($p.MainWindowHandle,$dc,2) } finally { $graphics.ReleaseHdc($dc) }
+              if ($ok) { $bitmap.Save("$env:EVO_PROOF/EVO-0.13.0-direct-window.png",[System.Drawing.Imaging.ImageFormat]::Png) }
+            } finally { $graphics.Dispose(); $bitmap.Dispose() }
+            "Actual process title=$($p.MainWindowTitle); screen captured=$($box.Width)x$($box.Height); renderer WebView2; synthetic demo, no account connection" | Set-Content "$env:EVO_PROOF/capture.txt"
+            Get-Content "$env:EVO_PROOF/capture.txt"
+          } finally {
+            if (!$p.HasExited) { $p.CloseMainWindow() | Out-Null; if (!$p.WaitForExit(15000)) { Stop-Process -Id $p.Id -Force } }
+          }
+
+      - name: Install latest official Evergreen only in disposable CI VM
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer -TimeoutSec 120
+          $sig=Get-AuthenticodeSignature -FilePath $installer
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'Microsoft installer signature not verified' }
+          $p=Start-Process -FilePath $installer -ArgumentList @('/silent','/install') -PassThru
+          if (!$p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw 'Runtime installation timed out' }
+          "Microsoft signed installer exit=$($p.ExitCode)" | Tee-Object -FilePath "$env:EVO_PROOF/runtime-install.txt"
+          if ($p.ExitCode -ne 0) { throw "Runtime installer exit $($p.ExitCode)" }
+
+      - name: Verify actual registered runtime and startup after official update
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:EVO_APP
+          $p=Start-Process -FilePath "$env:EVO_APP/EvoQuant.exe" -WorkingDirectory $env:EVO_APP -ArgumentList @('--startup-check','--receipt','after-update.json') -PassThru
+          if (!$p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force; throw 'Diagnostic timeout' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path after-update.json)) { throw 'Diagnostic failed' }
+          $diag=Get-Content after-update.json -Raw | ConvertFrom-Json
+          Copy-Item after-update.json "$env:EVO_PROOF/after-update.json"
+          Write-Host "Runtime registered=$($diag.runtime_probe.version)"
+          if ($diag.runtime_probe.version -ne '159.0.4402.78'){ throw "Exact target runtime not available; observed $($diag.runtime_probe.version)" }
+          $p=Start-Process -FilePath "$env:EVO_APP/EvoQuant.exe" -WorkingDirectory $env:EVO_APP -ArgumentList @('--self-test','--workspace','runtime159-unique-workspace','--receipt','runtime159-receipt.txt') -PassThru
+          $done=$p.WaitForExit(150000)
+          if (!$done) { Stop-Process -Id $p.Id -Force; throw '159 startup/self-test timeout' }
+          Write-Host "Runtime 159 self-test exit=$($p.ExitCode)"
+          if (!(Test-Path runtime159-receipt.txt)) { throw '159 did not produce fresh receipt' }
+          Copy-Item runtime159-receipt.txt "$env:EVO_PROOF/runtime159-receipt.txt"
+          Get-Content runtime159-receipt.txt
+          if ($p.ExitCode -ne 0 -or (Get-Content runtime159-receipt.txt -Raw) -notmatch 'Studio2 native bridge PASS:') { throw '159 actual bridge self-test failed' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-evo-actual-windows-ui-and-runtime-proof
+          path: ${{ runner.temp }}/evo-ui-proof/
+          if-no-files-found: error
+          retention-days: 3
