@@ -65,7 +65,7 @@ def decode(raw, symbol, now):
             # Only expose a same-day close to the separate prospective CN
             # account when the daily bar and the session quote agree.
             if (
-                symbol in CANDIDATES
+                re.fullmatch(r"(?:(?:60[0-9]|68[89])[0-9]{3}\.SS|(?:00[0-9]|30[01])[0-9]{3}\.SZ)", symbol)
                 and meta["gmtoffset"] == 28800
                 and quote["currency"] == "CNY"
                 and observed.date() == day == cutoff

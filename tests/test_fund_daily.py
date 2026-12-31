@@ -162,3 +162,45 @@ def test_isolated_six_close(tmp_path, monkeypatch):
         assert accounts["fixed-six"]["pnl"] == 0
     assert (tmp_path / "daily-six.sqlite").is_file()
     assert not d.run(tmp_path, "均衡", refresh=False)["sessions"]
+
+
+def test_forward_persisted_no_backfill(tmp_path, monkeypatch):
+    d.run(tmp_path, "均衡", refresh=False)
+    with sqlite3.connect(tmp_path / "daily-simulation.sqlite") as db:
+        for i in range(15):
+            day = (datetime(2026, 1, 1) + timedelta(days=i)).date().isoformat()
+            market = sample(i)
+            if i != 12:
+                market["verified_codes"] = list(market["rows"])
+            records = d.advance(db, day, market, "均衡")
+    assert "forecast" not in records[9] and records[10]["forecast"]["up"] == 0.5
+    score = d.forward_scores(records)
+    assert score["scored"] == 4 and score["checked_scored"] == 2
+    monkeypatch.setattr(d, "learn", lambda records: {})
+    assert d.run(tmp_path, "均衡", refresh=False)["forward"] == score
+    del records[10]["forecast"]
+    assert d.forward_scores(records)["scored"] == 3
+
+
+def test_holdout_excludes_future(monkeypatch):
+    fitted = []
+    fit = d.fit_direction
+    monkeypatch.setattr(d, "fit_direction", lambda series: fitted.append(series) or fit(series))
+    nav = list(range(1000, 1240))
+    result = d.frozen_holdout([{"nav_minor": nav}])
+    assert fitted == [nav[:180]] and result["scored"] == 60 and result["brier"] < 0.25
+    with pytest.raises(ValueError):
+        d.frozen_holdout([{"nav_minor": nav[:120]}])
+
+
+def test_partial_portfolio_reference():
+    class Feed:
+        def poll(self, symbol):
+            if symbol == "601398.SS":
+                return {"session": {"day": "2026-01-08", "open": "10.00", "close": "11.02"}}
+            if symbol == "000858.SZ":
+                return {"session": {"day": "2026-01-07", "open": "15", "close": "16"}}
+            raise TimeoutError
+
+    result = d.portfolio_reference(datetime(2026, 1, 8, 16, tzinfo=d.CN), Feed(), {"601398", "000858"})
+    assert result["rows"] == {"601398": [1000, 1102]}

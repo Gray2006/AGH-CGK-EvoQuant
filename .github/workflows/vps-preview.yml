@@ -123,8 +123,10 @@ jobs:
           from evoquant.studio2 import Studio2
           from evoquant.automatic_market import DesktopMarket
           from evoquant.market_sources import select
-          from evoquant.fund_daily import CN, datetime, page, scan, fixed_snapshot
+          from evoquant.fund_daily import CN, datetime, page, scan, fixed_snapshot, frozen_holdout, portfolio_reference
           reference=None
+          priority={"601398","000858"}
+          extra={"rows":{}}
           try:
               with TemporaryDirectory() as tmp:
                   app = Studio2(Path(tmp))
@@ -132,10 +134,13 @@ jobs:
                   result = app.automatic_fund("均衡")
                   if result["ok"]:
                       print("::notice::Six-stock rolling simulation passed. End date",result["report"]["last"]["date"])
+                      print("::notice::Frozen historical holdout", frozen_holdout(result["products"]))
                   else:
                       print("::warning::Rolling simulation unavailable",result["error"])
+
                   now = datetime.now(CN)
                   if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
+                      extra=portfolio_reference(now,app._market_feed,priority)
                       try:
                           try:
                               reference=fixed_snapshot(now,app._market_feed)
@@ -150,7 +155,9 @@ jobs:
           try:
               now = datetime.now(CN)
               if now.weekday() < 5 and (now.hour,now.minute)>=(15,15):
-                  data,checks=select(now,lambda:scan(now),reference=(lambda:reference) if reference else None)
+                  reference=extra
+                  print("::notice::Extra reference codes", sorted(priority.intersection(reference["rows"])))
+                  data,checks=select(now,lambda:scan(now),reference=lambda:reference,priority=priority)
                   print("::notice::Mainland market checks",checks,"coverage",len(data["rows"]) if data else 0)
               else:
                   data=page(1)

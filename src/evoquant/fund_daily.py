@@ -7,6 +7,7 @@ import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
@@ -110,6 +111,25 @@ def fixed_snapshot(now, feed):
         turnover = close * bar["volume"] // 100
         rows[symbol[:6]] = [opening, close, previous, turnover, name]
     return {"total": len(CANDIDATES), "rows": rows, "source": "fixed-six", "turnover": "close_times_volume"}
+
+
+def portfolio_reference(now, feed, priority):
+    """Independent checks may be partial. Never use these rows as a primary feed."""
+    rows = {}
+    deadline = time.monotonic() + 45
+    for code in dict.fromkeys([*sorted(priority), *market_sources.SIX]):
+        if time.monotonic() >= deadline:
+            break
+        if not market_sources.CODE.fullmatch(code):
+            continue
+        symbol = code + (".SS" if code.startswith("6") else ".SZ")
+        try:
+            bar = feed.poll(symbol)["session"]
+            if bar["day"] == now.date().isoformat():
+                rows[code] = [cents(round(Decimal(bar[key]), 2)) for key in ("open", "close")]
+        except market_sources.ERRORS:
+            continue
+    return {"rows": rows}
 
 
 def rank(rows, tier):
@@ -221,6 +241,11 @@ def advance(db, day, snapshot, preference):
         "preference": preference,
         "previous": digest(encoded(prior[-1])) if prior else "",
     }
+    exposed = {code for group in (old, products) for product in group.values() for code in product["positions"]}
+    state["unverified_positions"] = sorted(exposed.difference(snapshot.get("verified_codes", ())))
+    prediction = learn([*prior, state]).get("next_up")
+    if prediction is not None:
+        state["forecast"] = {"model": "nav-direction-v1", "up": prediction, "through": day}
     data = encoded(state)
     db.execute("INSERT INTO nav VALUES(?,?,?,?)", (preference, day, data, digest(data)))
     return [*prior, state]
@@ -245,6 +270,31 @@ def history(db, preference):
     return result
 
 
+def forward_scores(records):
+    """Score only previously recorded estimates, including across application restarts."""
+    losses = []
+    checked = []
+    for before, after in pairwise(records):
+        forecast = before.get("forecast")
+        if not forecast or forecast["model"] != "nav-direction-v1" or forecast["through"] != before["day"]:
+            continue
+        target = int(after["equity"] > before["equity"])
+        loss = (target - forecast["up"]) ** 2
+        losses.append(loss)
+        if before.get("unverified_positions") == after.get("unverified_positions") == [] and any(
+            p["positions"] for r in (before, after) for p in r["products"].values()
+        ):
+            checked.append(loss)
+    return {
+        "scored": len(losses),
+        "brier": sum(losses) / len(losses) if losses else None,
+        "checked_scored": len(checked),
+        "checked_brier": sum(checked) / len(checked) if checked else None,
+        "baseline_brier": 0.25,
+        "deployment_allowed": False,
+    }
+
+
 def summary(records, status):
     base = {"status": status, "execution_enabled": False, "automatic_deployment": False, "sessions": len(records)}
     if not records:
@@ -258,6 +308,26 @@ def summary(records, status):
     return {**base, **latest, "start": records[0]["day"], "periods": periods, "pnl": latest["equity"] - CAPITAL}
 
 
+def frozen_holdout(products):
+    """Freeze after training and evaluate the final 60 changes without refitting."""
+    from .research_models import _features, _predict
+
+    prices = [sum(values) for values in zip(*(p["nav_minor"] for p in products), strict=True)]
+    split = len(prices) - 60
+    if split < 61 or min(prices) <= 0:
+        raise ValueError("历史净值不足或无效")
+    weights, _ = fit_direction(prices[:split])
+    predictions = [_predict(weights, _features(prices, i)) for i in range(split - 1, len(prices) - 1)]
+    loss = sum((int(prices[i] > prices[i - 1]) - p) ** 2 for i, p in enumerate(predictions, split))
+    return {
+        "training_points": split,
+        "scored": 60,
+        "brier": loss / 60,
+        "baseline_brier": 0.25,
+        "deployment_allowed": False,
+    }
+
+
 def learn(records):
     """Score the frozen reference and challenger before updating on each observed NAV."""
     from .research_models import _features, _predict
@@ -265,16 +335,8 @@ def learn(records):
     prices = [r["equity"] for r in records]
     if len(prices) < 11:
         return {"observations": len(prices), "scored": 0, "deployment_allowed": False}
-    weights = [0.0] * 5
-    loss = 0.0
-    count = 0
-    for i in range(10, len(prices) - 1):
-        x = _features(prices, i)
-        probability = _predict(weights, x)
-        target = int(prices[i + 1] > prices[i])
-        loss += (target - probability) ** 2
-        count += 1
-        weights = [w + 0.025 * (target - probability) * f for w, f in zip(weights, x, strict=True)]
+    weights, loss = fit_direction(prices)
+    count = len(prices) - 11
     return {
         "observations": len(prices),
         "scored": count,
@@ -283,6 +345,20 @@ def learn(records):
         "next_up": _predict(weights, _features(prices, len(prices) - 1)),
         "deployment_allowed": False,
     }
+
+
+def fit_direction(prices):
+    from .research_models import _features, _predict
+
+    weights = [0.0] * 5
+    loss = 0.0
+    for i in range(10, len(prices) - 1):
+        x = _features(prices, i)
+        probability = _predict(weights, x)
+        target = int(prices[i + 1] > prices[i])
+        loss += (target - probability) ** 2
+        weights = [w + 0.025 * (target - probability) * f for w, f in zip(weights, x, strict=True)]
+    return weights, loss
 
 
 def review(records, approved=False):
@@ -367,17 +443,20 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
                 else:
                     db.execute("INSERT OR REPLACE INTO retry VALUES(1,?)", (int(time.time()) + 3600,))
                     db.commit()
+                    priority = {
+                        code
+                        for product in (records[-1]["products"].values() if records else ())
+                        for key in ("positions", "plan")
+                        for code in product[key]
+                    }
                     snapshot, checks = market_sources.select(
                         now,
                         lambda: scan(now) if fixed_feed is None else fixed_snapshot(now, fixed_feed),
                         fixed=fixed_feed is not None,
-                        priority={
-                            code
-                            for product in (records[-1]["products"].values() if records else ())
-                            for key in ("positions", "plan")
-                            for code in product[key]
-                        },
-                        reference=(lambda: fixed_snapshot(now, reference_feed)) if reference_feed is not None else None,
+                        priority=priority,
+                        reference=(lambda: portfolio_reference(now, reference_feed, priority))
+                        if reference_feed is not None
+                        else None,
                     )
                     with db:
                         db.execute("INSERT OR REPLACE INTO checks VALUES(1,?,?)", (now.isoformat(), json.dumps(checks)))
@@ -397,6 +476,7 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
             result["checked_at"] = last_check[0]
             result["health"] = json.loads(last_check[1])
         result["learning"] = learn(records)
+        result["forward"] = forward_scores(records)
         result["scope"] = "fixed-six" if fixed_feed is not None else "mainland"
     if records and advisor:
         result["review"] = review(records, True)
