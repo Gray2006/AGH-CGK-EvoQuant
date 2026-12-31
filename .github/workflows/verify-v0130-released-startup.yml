@@ -52,7 +52,7 @@ jobs:
             return ($p.ExitCode -eq 0 -and $body -match $expected)
           }
           $diagnostic = Run-Probe 'read-only diagnostic' @('--startup-check','--receipt','independent-check.json') 'independent-check.json' '"frozen"\s*:\s*true'
-          $studio = Run-Probe 'new WebView2 UI' @('--self-test','--workspace','independent-studio-data','--receipt','independent-studio.txt') 'independent-studio.txt' 'STUDIO 2 PASS|GUI PASS|WebView2 PASS|STUDIO2 PASS'
+          $studio = Run-Probe 'new WebView2 UI' @('--self-test','--workspace','independent-studio-data','--receipt','independent-studio.txt') 'independent-studio.txt' 'Studio2 native bridge PASS:'
           $legacy = Run-Probe 'legacy Tk fallback' @('--native-page','dashboard','--native-self-test','--workspace','independent-legacy-data','--receipt','independent-legacy.txt') 'independent-legacy.txt' 'GUI PASS:'
           Write-Host "Independent checks: diagnostic=$diagnostic studio=$studio legacy=$legacy"
           if (!$diagnostic -or !$studio -or !$legacy) { throw 'Independent startup acceptance failed; see fresh receipts above' }
