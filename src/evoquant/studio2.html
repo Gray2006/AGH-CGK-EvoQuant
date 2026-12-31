@@ -1519,8 +1519,10 @@ function fundPage(){
  '<div class="tool-form"><label>同币种标的（逗号分隔）<input id="fundCodes" value="'+esc(fund.codes)+'"></label><label>模拟本金<input id="fundCash" inputmode="numeric" value="'+esc(fund.cash)+'"></label><label>分配方案<select id="fundTier" onchange="toggleMix(this)">'+tiers.map(t=>'<option '+(fund.tier===t?'selected':'')+'>'+t+'</option>').join("")+'</select></label></div>'+
  '<div class="tool-form" id="mixFields" style="display:'+(fund.tier==="风险组合"?"grid":"none")+'">'+weightInputs()+'</div>'+
  '<button class="primary" onclick="applyFund()">应用并重算</button>':
- '<p><b>'+esc(riskPlans[riskChoice]||"选定偏好后自动获取行情并分配资金")+'</b></p><small>模拟本金 10 万元 · 沪深 6 只固定候选股 · 每五个交易日轮动 · 无合格标的时持有现金</small>')+
- '<p class="note">本页每分钟查询报价，滚动回放最近最多 240 个已完成交易日。价格按分取整，历史模拟不代表实际业绩，不写入原账本或下单。</p></section><section id="fundOutput" style="margin-top:14px">'+fundResult+'</section>';
+ '<p><b>'+esc(riskPlans[riskChoice]||"选定偏好后自动获取行情并分配资金")+'</b></p><small>模拟本金 10 万元 · 仅模拟 · 每种偏好独立记账</small>')+
+ '<p class="note">本页每分钟检查状态。暂停后停止本页轮询，已开始的任务及独立服务器任务不受影响。</p></section>'+
+ (!manualFund&&riskChoice?'<section id="dailyFund" style="margin-top:14px">'+(fundPause?'已暂停刷新':'正在读取每日模拟账本…')+'</section>':'')+
+ '<h2 style="margin-top:20px">独立历史回放</h2><small>'+(manualFund?'自定义标的':'固定六只沪深股票，每五个交易日轮动')+' · 最多 240 个交易日 · 不计入每日账本</small><section id="fundOutput"  style="margin-top:14px">'+fundResult+'</section>';
 }
 function toggleMix(el){$("mixFields").style.display=el.selectedIndex===0?"grid":"none"}
 function applyFund(){
@@ -1529,10 +1531,31 @@ function applyFund(){
  fund={codes:$("fundCodes").value.trim().toUpperCase(),cash:$("fundCash").value.trim(),tier:$("fundTier").value,weights};
  fundResult="";fundPause=false;render();
 }
+let dailyPending=null;
+async function updateDaily(seq){
+ const el=$("dailyFund");
+ if(!el||!riskChoice||manualFund||fundPause)return;
+ try{
+  if(!dailyPending)dailyPending=window.pywebview.api.daily_fund(riskChoice).finally(()=>{dailyPending=null});
+  const d=await dailyPending;
+  if(seq!==fundSeq)return;
+  if(d.choice!==riskChoice){updateDaily(seq);return}
+  const title='<div class="brief-head"><h2>每日模拟账本 · '+esc(riskChoice)+'</h2><small>'+esc(d.status)+'</small></div>';
+  if(!d.sessions){el.innerHTML=title+'<p class="note">北京时间工作日 15 时 15 分后查询沪深市场。首次登记只生成计划，下一次有效开盘再模拟成交。无历史回填。</p>';return}
+  el.innerHTML=title+'<p>'+esc(d.start)+' 至 '+esc(d.day)+'　已记录 '+d.sessions+' 期 · 有效行情 '+d.count+' / '+d.total+'</p>'+
+   '<div class="review-strip"><article><small>收盘总资产（元）</small><strong>'+money(d.equity/100)+'</strong></article><article><small>成立以来盈亏（元）</small><strong>'+money(d.pnl/100)+'</strong>'+percent(d.pnl/10000000)+'</article>'+
+   Object.entries(d.periods).map(([k,v])=>'<article><small>'+esc(k)+'</small><strong>'+(v===null?'观察期不足':percent(v))+'</strong></article>').join("")+'</div>'+
+   '<div class="table-scroll"><table class="result-table"><thead><tr><th>产品</th><th>累计盈亏</th><th>本期盈亏</th><th>本期费用</th><th>可用现金</th><th>持仓（股）</th><th>下期目标（股）</th></tr></thead><tbody>'+
+   Object.values(d.products).map(p=>'<tr><td>'+esc(p.product)+(p.stopped?' · 已停机':'')+'</td><td>'+money((p.equity-p.initial)/100)+'</td><td>'+money(p.pnl/100)+'</td><td>'+money(p.fees/100)+'</td><td>'+money(p.cash/100)+'</td>'+
+   [p.positions,p.plan].map(m=>'<td>'+esc(Object.entries(m).map(([k,v])=>k+' × '+v).join('、')||'空仓')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
+   '<p class="note">按上一期涨幅和成交额筛选，每个产品最多五只。不同偏好独立记账。研究模型已逐期评估 '+d.learning.scored+' 次，不参与调仓。</p>';
+ }catch(e){if(seq===fundSeq)el.textContent="每日账本暂不可用，请检查服务和数据完整性"}
+}
 let fundInFlight=null;
 async function pollFund(){
  const seq=++fundSeq, out=$("fundOutput");
  if(!out||fundPause||(!manualFund&&!riskChoice))return;
+ if(!manualFund)riskSave.then(()=>{if(seq===fundSeq)updateDaily(seq)});
  if(!fundResult)out.textContent="正在获取组合行情…";
  try{
   const previous=fundInFlight;

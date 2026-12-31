@@ -87,8 +87,39 @@ jobs:
           curl -fsS --retry 12 --retry-connrefused http://127.0.0.1:11434/api/tags
           ollama pull qwen2.5:7b
           python examples/model_acceptance.py > model-receipt.json
+          python - <<'PYMODEL'
+          import json
+          result = json.load(open("model-receipt.json"))
+          proposal = result["result"]["advisory"]["proposals"][0]
+          question = proposal["question"].replace("%","%25").replace("\n"," ").replace("\r"," ")
+          print("::notice::Synthetic advisory", result["model_digest"], proposal["evidence_ids"], question)
+          PYMODEL
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-local-model
           path: model-receipt.json
           if-no-files-found: error
+  public-observation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Observe public feed availability without creating portfolio history
+        run: |
+          PYTHONPATH=src python - <<'PY'
+          from evoquant.automatic_market import fetch,decode
+          from evoquant.fund_daily import page
+          import time
+          try:
+              q, bars = decode(fetch("600519.SS"),"600519.SS",time.time())
+              print("::notice::Public quote valid. Completed bars:",len(bars.bars) if bars else 0)
+          except Exception as exc:
+              print("::warning::Quote unavailable",type(exc).__name__,getattr(exc,"code",""))
+          try:
+              data=page(1)
+              print("::notice::Mainland market first page, records and reported total",len(data["diff"]),data["total"])
+          except Exception as exc:
+              print("::warning::Market page unavailable",type(exc).__name__,getattr(exc,"code",""))
+          PY

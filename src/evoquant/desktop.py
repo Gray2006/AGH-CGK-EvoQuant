@@ -67,7 +67,7 @@ class Workbench:
         root.title(f"AGH-CGK-EvoQuant  |  进化量化 · {__version__} 桌面工作台")
         icon_dir = Path(__file__).with_name("assets")
         self.brand_icon = tk.PhotoImage(master=root, file=str(icon_dir / "project-icon.png"))
-        self.header_icon = tk.PhotoImage(master=root, file=str(icon_dir / "header-icon.png"))
+        self.header_icon = tk.PhotoImage(master=root, file=str(icon_dir / "header-icon.png")).subsample(2, 2)
         root.iconphoto(True, self.brand_icon)
         # Fit the initial window to actual work area; scrolling preserves
         # access on smaller displays and at system DPI scaling.

@@ -42,3 +42,4 @@ if ((Test-Path "$app\EvoQuant.exe") -or (Test-Path $link) -or (Get-Content "$dat
 if ((Get-FileHash $history -Algorithm SHA256).Hash -ne $historyHash) { throw "History changed on uninstall" }
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path $setup -Leaf)" | Set-Content -Encoding ascii dist/SETUP-SHA256.txt
+Write-Host "::notice::Verified install, reinstall, uninstall and preserved history. SHA256 $hash"

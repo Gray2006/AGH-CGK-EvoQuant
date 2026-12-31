@@ -1,0 +1,18 @@
+[Unit]
+Description=EvoQuant paper fund close and reconciliation
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=evo-fund
+StateDirectoryMode=0700
+EnvironmentFile=/etc/evo-fund.conf
+ExecStart=/opt/evo-shadow/venv/bin/python -I -m evoquant.fund_daily --workspace /var/lib/evo-fund --preference ${PREFERENCE}
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+UMask=0077
+TimeoutStartSec=12min

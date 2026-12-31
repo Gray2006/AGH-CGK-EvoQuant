@@ -1,0 +1,8 @@
+[Unit]
+Description=Check mainland stock closes on weekdays
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15..22:20:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=120
+[Install]
+WantedBy=timers.target

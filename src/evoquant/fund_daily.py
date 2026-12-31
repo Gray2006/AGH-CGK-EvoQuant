@@ -1,0 +1,378 @@
+"""Prospective local simulation. No broker APIs, retroactive entries or order export."""
+
+import argparse
+import json
+import sqlite3
+import time
+from contextlib import closing
+from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, build_opener
+
+from .automatic_market import PREFERENCES
+from .live_data import _NoRedirect, _unique_pairs
+from .protection import TIERS
+from .report import digest, encoded
+
+CN = timezone(timedelta(hours=8))
+URL = "https://push2.eastmoney.com/api/qt/clist/get"
+CAPITAL = 10_000_000
+
+
+def page(number):
+    query = urlencode(
+        {
+            "pn": number,
+            "pz": 100,
+            "po": 0,
+            "fid": "f12",
+            "fltt": 2,
+            "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23",
+            "fields": "f2,f6,f12,f13,f14,f17,f18,f124",
+        }
+    )
+    url = URL + "?" + query
+    with build_opener(_NoRedirect()).open(
+        Request(url, headers={"User-Agent": "EvoQuant-Research/1"}), timeout=8
+    ) as response:
+        if response.status != 200 or response.geturl() != url:
+            raise ValueError("行情服务响应异常")
+        raw = response.read(512001)
+    if len(raw) > 512000:
+        raise ValueError("行情响应过大")
+    return json.loads(raw, object_pairs_hook=_unique_pairs, parse_float=Decimal)["data"]
+
+
+def cents(x):
+    if type(x) not in (Decimal, int) or not 0 < x <= 100000 or x * 100 != int(x * 100):
+        raise ValueError("报价精度异常")
+    return int(x * 100)
+
+
+def scan(now):
+    rows = {}
+    total = None
+    for i in range(1, 81):
+        data = page(i)
+        if total is None:
+            total = data["total"]
+        batch = data["diff"]
+        if (
+            type(total) is not int
+            or not 3000 <= total <= 8000
+            or total != data["total"]
+            or not isinstance(batch, list)
+            or len(batch) != min(100, total - len(rows))
+        ):
+            raise ValueError("沪深行情分页不完整")
+        for item in batch:
+            code = item["f12"]
+            if not (
+                isinstance(code, str)
+                and code.isascii()
+                and code.isdigit()
+                and len(code) == 6
+                and code not in rows
+                and item["f13"] in (0, 1)
+            ):
+                raise ValueError("标的重复或代码异常")
+            rows[code] = None
+            if any(item[k] in (None, "-", 0) for k in ("f2", "f17", "f18", "f124", "f6")):
+                continue
+            stamp = datetime.fromtimestamp(item["f124"], CN)
+            if stamp.date() != now.date() or stamp.hour < 15 or stamp > now:
+                continue
+            amount = int(item["f6"])
+            name = item["f14"]
+            if not isinstance(name, str) or len(name) > 32 or not 0 < amount < 10**14:
+                raise ValueError("成交额或名称异常")
+            rows[code] = [cents(item["f17"]), cents(item["f2"]), cents(item["f18"]), amount, name]
+        if len(rows) == total:
+            break
+        time.sleep(0.25)
+    valid = {k: v for k, v in rows.items() if v}
+    if len(valid) < total * 0.90:
+        raise ValueError("当日收盘覆盖率不足九成")
+    return {"total": total, "rows": valid}
+
+
+def rank(rows, tier):
+    eligible = []
+    for code, (_, close, prev, amount, name) in rows.items():
+        move = (close - prev) * 10000 // prev
+        if amount < 100_000_000 or "ST" in name.upper() or "退" in name or abs(move) >= 950:
+            continue
+        if not 0 < move <= {"保守": 200, "均衡": 450, "积极": 800}[tier]:
+            continue
+        # Liquidity and distance from the tier's preferred daily move.
+        score = min(amount // 10_000_000, 500) - abs(move - {"保守": 50, "均衡": 200, "积极": 450}[tier])
+        eligible.append((-score, code))
+    return [code for _, code in sorted(eligible)[:5]]
+
+
+def settle(old, rows, product, weight):
+    initial = CAPITAL * weight // 100
+    cash = old["cash"] if old else initial
+    positions = old["positions"].copy() if old else {}
+    previous = old["equity"] if old else initial
+    fees = 0
+    fills = []
+    for code in positions:
+        if code not in rows or rows[code][2] != old["marks"][code]:
+            raise ValueError("持仓停牌、缺少行情或除权，暂停推进并保留原账本")
+    plan = old["plan"] if old else {}
+    for side in (-1, 1):
+        for code in sorted(set(plan) | set(positions)):
+            if code not in rows:
+                continue
+            opening, _, prev, _, _ = rows[code]
+            if abs(opening - prev) * 100 >= prev * 9:
+                continue
+            held = positions.get(code, 0)
+            change = plan.get(code, 0) - held
+            if change * side <= 0:
+                continue
+            if side == 1:
+                change = min(change, max(0, cash - 500) * 10000 // (opening * 10010) // 100 * 100)
+            if not change:
+                continue
+            fee = max(500, (abs(change) * opening * (10 if side == 1 else 15) + 9999) // 10000)
+            cash -= change * opening + fee
+            fees += fee
+            fills.append([code, change, opening, fee])
+            positions[code] = held + change
+    positions = {k: v for k, v in positions.items() if v}
+    marks = {k: rows[k][1] for k in positions}
+    equity = cash + sum(marks[k] * n for k, n in positions.items())
+    if cash < 0 or equity <= 0:
+        raise ValueError("模拟资金对账失败")
+    peak = max(equity, old["peak"] if old else initial)
+    tier = product
+    if product == "动态择时":
+        breadth = sum(r[1] > r[2] for r in rows.values()) / len(rows)
+        tier = "积极" if breadth > 0.65 else "均衡" if breadth > 0.45 else "保守"
+    gross, single, _ = map(Decimal, TIERS[tier])
+    stopped = bool((old and old["stopped"]) or peak - equity >= peak * Decimal(TIERS[product][2]))
+    selected = [] if stopped else rank(rows, tier)
+    budget = int(min(gross / max(1, len(selected)), single) * equity)
+    target = {k: budget // rows[k][1] // 100 * 100 for k in selected}
+    return {
+        "product": product,
+        "tier": tier,
+        "initial": initial,
+        "equity": equity,
+        "cash": cash,
+        "positions": positions,
+        "marks": marks,
+        "plan": {k: v for k, v in target.items() if v},
+        "peak": peak,
+        "stopped": stopped,
+        "pnl": equity - previous,
+        "fees": fees,
+        "fills": fills,
+        "selected": selected,
+    }
+
+
+def advance(db, day, snapshot, preference):
+    raw = encoded(snapshot)
+    source = digest(raw)
+    existing = db.execute("SELECT checksum FROM market WHERE day=?", (day,)).fetchone()
+    if existing and existing[0] != source:
+        raise ValueError("收盘快照发生修订，禁止覆盖")
+    db.execute("INSERT OR IGNORE INTO market VALUES(?,?,?)", (day, raw, source))
+    prior = history(db, preference)
+    if prior and day <= prior[-1]["day"]:
+        if day == prior[-1]["day"]:
+            return prior
+        raise ValueError("禁止回填已运营日期")
+    old = prior[-1]["products"] if prior else {}
+    products = {k: settle(old.get(k), snapshot["rows"], k, v) for k, v in PREFERENCES[preference].items()}
+    state = {
+        "day": day,
+        "products": products,
+        "source": source,
+        "count": len(snapshot["rows"]),
+        "total": snapshot["total"],
+        "equity": sum(p["equity"] for p in products.values()),
+        "preference": preference,
+        "previous": digest(encoded(prior[-1])) if prior else "",
+    }
+    data = encoded(state)
+    db.execute("INSERT INTO nav VALUES(?,?,?,?)", (preference, day, data, digest(data)))
+    return [*prior, state]
+
+
+def history(db, preference):
+    result = []
+    previous = ""
+    for day, data, checksum in db.execute(
+        "SELECT day,payload,checksum FROM nav WHERE preference=? ORDER BY day", (preference,)
+    ):
+        item = json.loads(data)
+        if (
+            digest(data) != checksum
+            or item["previous"] != previous
+            or item["day"] != day
+            or item["preference"] != preference
+        ):
+            raise ValueError("模拟账本校验失败")
+        previous = checksum
+        result.append(item)
+    return result
+
+
+def summary(records, status):
+    base = {"status": status, "execution_enabled": False, "automatic_deployment": False, "sessions": len(records)}
+    if not records:
+        return base
+    latest = records[-1]
+    periods = {}
+    for label, span in (("近一周", 7), ("近一月", 30), ("近一年", 365)):
+        cutoff = (datetime.fromisoformat(latest["day"]) - timedelta(days=span)).date().isoformat()
+        prior = next((x for x in reversed(records) if x["day"] <= cutoff), None)
+        periods[label] = latest["equity"] / prior["equity"] - 1 if prior else None
+    return {**base, **latest, "start": records[0]["day"], "periods": periods, "pnl": latest["equity"] - CAPITAL}
+
+
+def learn(records):
+    """Score the frozen reference and challenger before updating on each observed NAV."""
+    from .research_models import _features, _predict
+
+    prices = [r["equity"] for r in records]
+    if len(prices) < 11:
+        return {"observations": len(prices), "scored": 0, "deployment_allowed": False}
+    weights = [0.0] * 5
+    loss = 0.0
+    count = 0
+    for i in range(10, len(prices) - 1):
+        x = _features(prices, i)
+        probability = _predict(weights, x)
+        target = int(prices[i + 1] > prices[i])
+        loss += (target - probability) ** 2
+        count += 1
+        weights = [w + 0.025 * (target - probability) * f for w, f in zip(weights, x, strict=True)]
+    return {
+        "observations": len(prices),
+        "scored": count,
+        "brier": loss / count if count else None,
+        "baseline_brier": 0.25,
+        "next_up": _predict(weights, _features(prices, len(prices) - 1)),
+        "deployment_allowed": False,
+    }
+
+
+def review(records, approved=False):
+    from .local_advisor import review as check
+
+    latest = records[-1]
+    now = datetime.now(UTC)
+    cutoff = now.isoformat()
+    subject = "SIM-CN"
+    event = datetime.fromisoformat(latest["day"] + "T15:00:00+08:00").isoformat()
+    text = f"模拟组合累计盈亏{(latest['equity'] - CAPITAL) / 100:.2f}元，收盘覆盖{latest['count']}/{latest['total']}，观察{len(records)}期。"
+    data = {
+        "schema": "evoquant.financial-cognition-input/1",
+        "dataset_kind": "authorized_local",
+        "request": {
+            "market": "CN_A",
+            "instrument": subject,
+            "horizon_minutes": 1440,
+            "as_of": cutoff,
+            "matures_at": (now + timedelta(days=1)).isoformat(),
+            "phase": "monitor",
+            "regime": "unknown",
+        },
+        "risk": {
+            "data_health": "healthy" if now.astimezone(CN).date().isoformat() == latest["day"] else "stale",
+            "liquidity": "unknown",
+            "risk_budget_ok": False,
+            "estimated_cost_bps": 15,
+        },
+        "evidence": [
+            {
+                "id": "nav",
+                "key": "sim-nav",
+                "source": "local-ledger",
+                "source_sha256": digest(encoded(records)),
+                "event_at": event,
+                "published_at": cutoff,
+                "available_at": cutoff,
+                "subject": subject,
+                "predicate": "performance",
+                "object": text,
+            }
+        ],
+        "experts": [],
+    }
+    return check(data, approved=approved)
+
+
+def run(root, preference, *, refresh=True, advisor=False):
+    if preference not in PREFERENCES:
+        raise ValueError("请选择风险偏好")
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / "daily-simulation.sqlite"
+    if path.is_symlink():
+        raise ValueError("无效账本路径")
+    now = datetime.now(CN)
+    day = now.date().isoformat()
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS market(day TEXT PRIMARY KEY,payload BLOB,checksum TEXT);
+            CREATE TABLE IF NOT EXISTS nav(preference TEXT,day TEXT,payload BLOB,checksum TEXT,PRIMARY KEY(preference,day));
+            CREATE TABLE IF NOT EXISTS retry(id INTEGER PRIMARY KEY,until INTEGER);
+        """)
+        records = history(db, preference)
+        status = "等待工作日收盘后更新"
+        if records and records[-1]["day"] == day:
+            status = "今日已对账"
+        elif refresh and now.weekday() < 5 and (now.hour, now.minute) >= (15, 15):
+            row = db.execute("SELECT payload,checksum FROM market WHERE day=?", (day,)).fetchone()
+            snapshot = None
+            if row:
+                if digest(row[0]) != row[1]:
+                    raise ValueError("当日快照校验失败")
+                snapshot = json.loads(row[0])
+            else:
+                db.execute("BEGIN IMMEDIATE")
+                retry = db.execute("SELECT until FROM retry WHERE id=1").fetchone()
+                if retry and retry[0] > time.time():
+                    status = "行情暂不可用，稍后自动重试"
+                else:
+                    db.execute("INSERT OR REPLACE INTO retry VALUES(1,?)", (int(time.time()) + 3600,))
+                    db.commit()
+                    try:
+                        snapshot = scan(now)
+                    except (OSError, ValueError, KeyError, TypeError, OverflowError, ArithmeticError):
+                        status = "行情未通过校验或连接失败，保留原账本，一小时后重试"
+            if snapshot:
+                db.execute("BEGIN IMMEDIATE")
+                records = advance(db, day, snapshot, preference)
+                status = "今日已对账"
+        result = summary(records, status)
+        result["learning"] = learn(records)
+    if records and advisor:
+        result["review"] = review(records, True)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--preference", choices=PREFERENCES)
+    parser.add_argument("--status", action="store_true")
+    parser.add_argument("--review", action="store_true")
+    args = parser.parse_args()
+    preference = args.preference or (args.workspace / "simulation-risk.txt").read_text(encoding="utf-8")
+    result = run(args.workspace, preference, refresh=not args.status, advisor=args.review)
+    print(json.dumps(result, ensure_ascii=False))
+    if not args.status and result["status"].startswith("行情"):
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
