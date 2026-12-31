@@ -4,10 +4,10 @@ EvoQuant Windows x64 portable / Windows x64 便携版
    完整解压官方 ZIP，不要在压缩包内直接双击程序。
 2. Keep the _internal folder beside EvoQuant.exe. No Python install needed.
    保留同级 _internal 文件夹，无需安装 Python。
-3. Double-click EvoQuant.exe. Studio 2 uses Microsoft Edge WebView2 Runtime.
-   双击 EvoQuant.exe，Studio 2 需要微软 Edge WebView2 Runtime。
+3. Double-click EvoQuant.exe. EVO Desktop uses Microsoft Edge WebView2 Runtime.
+   双击 EvoQuant.exe，EVO Desktop 需要微软 Edge WebView2 Runtime。
    Official Runtime: https://developer.microsoft.com/en-us/microsoft-edge/webview2/
-4. If the Studio 2 window cannot start, double-click Start-Legacy.cmd to use the original Tk workbench.
+4. If the EVO Desktop window cannot start, double-click Start-Legacy.cmd to use the original Tk workbench.
    新工作台打不开时，双击 Start-Legacy.cmd 启动原版工作台，无需 WebView2。
 5. To collect a local startup report, double-click Start-Diagnostics.cmd. It does not go online or change Windows.
    双击 Start-Diagnostics.cmd 生成本地启动诊断报告，不联网、不修改系统。

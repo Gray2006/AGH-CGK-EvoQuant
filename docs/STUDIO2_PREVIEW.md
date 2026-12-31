@@ -1,4 +1,4 @@
-# Studio 2 单窗口量化研究工作台
+# EVO Desktop 单窗口量化研究工作台
 
 此独立视觉方案仅新增 HTML/CSS 前端、Python bridge 和专项测试。保留现有 v0.8.0 桌面源、发行入口和确认的 `docs/studio.html` 原型；不修改原程序或用户已保存的报告。原版可以直接通过原来的命令启动。
 
@@ -38,13 +38,13 @@ python -m evoquant.studio2 --self-test --workspace runs/studio2-native --receipt
 python -m evoquant.studio2 --workspace runs/studio2-render --demo PORTFOLIO --export-html actual-render.html
 ```
 
-静态快照内的数值来自实际人工样本计算，新计算入口禁用。原版 Tk 无需安装 pywebview。v0.13.0 Windows portable 包默认启动 Studio 2，从设置页可打开原版；完整解压后运行 EvoQuant.exe。
+静态快照内的数值来自实际人工样本计算，新计算入口禁用。原版 Tk 无需安装 pywebview。v0.13.0 Windows portable 包默认启动 EVO Desktop，从设置页可打开原版；完整解压后运行 EvoQuant.exe。
 
 数据分类的高级操作「多资产数据质量与来源审查」接受显式本地审计清单，可新建或复验报告。审计完成与研究资格区分：仅在报告明确表示 `eligible_for_generic_portfolio=true` 时满足声明的通用模拟口径，不代表市场来源真实、可执行或盈利。详见 [多资产数据审查](MULTIASSET_DATA_QUALITY.md)。
 
 VPS 复盘的高级操作「账户权益与资金流对账」支持显式本地账户资料清单和既有报告复验；不连接账户。展示费用、资金费、外部转移、已实现与未实现盈亏及不可解释差额。仅声明的单 USDT 线性模型；证据不全时不显示已完成对账，复验不表示外部真实/完整，不是收益率。
 
-Python 安装态与源目录开发态单独验证：独立构建 wheel/sdist 后在两个干净虚拟环境中安装，检查 Studio 2 自带 HTML 及本地实际组合输出、账户人工演示和精确复验。Python 软件包中的原版 `evoquant-desktop` 入口仍不变；新入口 `evoquant-studio` 或 `python -m evoquant.studio2` 需要 studio 可选依赖。Windows 正式包使用同一个冻结 EXE 分别验收 Studio 2 WebView2 和原始 Tk 回滚运行时（不依赖截图库或网络）；亦可使用 `EvoQuant.exe --native-page dashboard`。
+Python 安装态与源目录开发态单独验证：独立构建 wheel/sdist 后在两个干净虚拟环境中安装，检查 EVO Desktop 自带 HTML 及本地实际组合输出、账户人工演示和精确复验。Python 软件包中的原版 `evoquant-desktop` 入口仍不变；新入口 `evoquant-studio` 或 `python -m evoquant.studio2` 需要 studio 可选依赖。Windows 正式包使用同一个冻结 EXE 分别验收 EVO Desktop WebView2 和原始 Tk 回滚运行时（不依赖截图库或网络）；亦可使用 `EvoQuant.exe --native-page dashboard`。
 
 策略工坊的「CGK 学习已复验策略族」保留原学习方式；选择「人工数据训练失败诊断」会在独立账本记录已复验人工训练中的固定门限观察（无成交、风险停止、负收益，区分基础与双成本）。仅内置人工数据，不摄入账户、行情、收益数值或留出集，不改变候选/不下单。预算、跨进程续接、零预算只读审计，详见 [诊断契约](FACTOR_GATE_DIAGNOSTICS.md)。该诊断不是对自主学习效果的证明。
 

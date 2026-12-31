@@ -1,6 +1,6 @@
 <div align="center">
 
-# <img src="assets/brand/project-icon.png" width="24" height="24" alt="" /> AGH-CGK-EvoQuant
+# <img src="assets/brand/project-icon.png" width="24" height="24" alt="" /> EvoQuant
 
 **让量化研究从一次回测，走向可复现、可验证的持续策略学习。**
 
@@ -56,7 +56,16 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 ## 桌面工作台
 
-Studio 2 中文桌面工作台采用单窗口、六大主入口与十五个按需展开的子工具。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。多个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
+**EvoQuant**（简称 **EVO**）是产品正式名称。桌面端称为 **EVO Desktop**，旧版文档中的 Studio 2 指同一工作台。仓库名、Python 包名、命令和工作区路径保持兼容。
+
+| 模块 | 用途 |
+|---|---|
+| EVO Core | 金融认知与证据评估 |
+| EVO Evolution | 策略学习、模型对照与演化 |
+| EVO Control | 统一调度和任务管理 |
+| EVO Server | VPS 常驻模拟研究服务 |
+
+EVO Desktop 中文桌面工作台采用单窗口、六大主入口与十五个按需展开的子工具。行情、回测、风险约束、组合配置、策略工坊、VPS 复盘和 CGK 研究按需展示，避免功能堆叠。多个受控本地操作；自动更新与公开行情轮询需主动开启。原版 Tk 程序与设计稿完整保留，部分低频原版报告功能可通过设置页明确打开原版。核心命令行仍可独立使用。详见[工作台操作与回滚](docs/STUDIO2_PREVIEW.md)。
 
 ```bash
 python -m pip install -e ".[studio]"
@@ -87,11 +96,11 @@ python -m evoquant online-serve --workspace evo-online-workspace --enable-sina
 
 ## 持久模拟账户
 
-在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。Studio 2 通过受控本地接口使用独立持久模拟账本；不连接真实账户。
+在原生桌面或命令行使用独立本地 SQLite 模拟账本，支持多标的共享现金、原子事件导入、跨进程恢复、幂等重试和完整重放核验。详见[模拟账户与事件协议](docs/PAPER_JOURNAL.md)。EVO Desktop 通过受控本地接口使用独立持久模拟账本；不连接真实账户。
 
 ## 快速开始
 
-Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 默认启动 Studio 2，设置页可查询更新并明确打开原版 Tk 工作台；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.13.0.md)。
+Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 默认启动 EVO Desktop，设置页可查询更新并明确打开原版 Tk 工作台；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.13.0.md)。
 
 Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.13.0/agh_cgk_evoquant-0.13.0-py3-none-any.whl)**，进入下载文件所在目录：
 
@@ -307,3 +316,5 @@ python -m evoquant verify-market runs/aapl/report.json --profile "$SNAP/profile.
 ## VPS 参考与多时段验证
 
 集成 VPS 纯离线因子、固定训练与多段现货留出研究、原始历史页面本地摘要核验、模块/标的/周成交归因。原合约引擎新增多段现金重置与双成本压力，原有单段报告保持兼容。参考模块不导入交易网关或模型，不联网抓取账户数据；使用合法本地输入或人工演示。[VPS 研究](docs/VPS_REFERENCE.md) · [合约多段留出](docs/DERIVATIVES.md)。
+
+开发预览的历史检验、证据问答与状态同步见 [研发预览说明](docs/RESEARCH_PREVIEW.md)。

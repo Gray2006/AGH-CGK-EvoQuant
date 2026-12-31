@@ -14,7 +14,7 @@ from .protection import TIERS
 from .report import digest, encoded
 
 
-def advance(path, journal, tier, sessions, *, gross_limit=None, single_limit=None, stop_limit=None, interval=None):
+def advance(path, journal, tier, sessions, *, gross_limit=None, single_limit=None, stop_limit=None, interval=None, include_nav=False):
     if tier not in TIERS or type(sessions) is not int or not 0 <= sessions <= 256:
         raise ValueError("托管档位或推进天数无效")
     if journal.is_symlink() or (not journal.exists() and not sessions):
@@ -91,6 +91,10 @@ def advance(path, journal, tier, sessions, *, gross_limit=None, single_limit=Non
             db.execute("INSERT OR REPLACE INTO managed VALUES (1,?,?,?)", (binding, end, head))
     last = report["curve"][-1]
     return {
+        **({"nav_minor": [row["equity_minor"] for row in report["curve"]],
+            "screen": next(({"date": row["date"], "scores": row["rotation_scores"]}
+                            for row in reversed(report["curve"]) if "rotation_scores" in row), None)}
+           if include_nav else {}),
         "schema": "evoquant.managed/1",
         "tier": tier,
         "currency": m["currency"],

@@ -19,4 +19,6 @@ recursive-include packaging/android *.xml *.java *.sh
 
 recursive-include src/evoquant/online_app *.html *.css *.js *.webmanifest
 recursive-include tests *.cjs
-recursive-include packaging/vps *.example *.service
+recursive-include packaging/vps *.example *.service *.timer
+recursive-include packaging *.iss *.ps1 *.sh
+include .github/workflows/studio2-preview.yml .github/workflows/vps-preview.yml .github/workflows/studio2-package-preview.yml

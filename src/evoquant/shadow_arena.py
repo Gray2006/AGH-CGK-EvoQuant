@@ -60,11 +60,15 @@ def _prediction(group, actual, cost):
 
 
 def arena(data):
-    shadow = study(data)
+    return _compare(data, study(data))
+
+
+def _compare(data, shadow, *, prices=None):
     bars = data["bars"]
     split = data["train_size"]
     cost = shadow["estimated_cost_bps"]
-    prices = [_number(row["close"], "0.00000001", 10**12) for row in bars]
+    if prices is None:
+        prices = [_number(row["close"], "0.00000001", 10**12) for row in bars]
     changes = [(b / a - 1) * 10000 for a, b in pairwise(prices)]
     groups, training, winner = _fit(changes[: split - 1], cost)
     frozen = {

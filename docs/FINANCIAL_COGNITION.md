@@ -21,7 +21,7 @@ python -m evoquant financial-memory-record --input examples/financial_cognition_
 python -m evoquant financial-memory-audit --db cognition.sqlite --as-of 2025-01-03T08:00:00Z
 ```
 
-公司与行情等既有报告保持原样。在 Studio 2「CGK 学习」中新增金融认知核心和高级敏感度入口，选择明确授权本地 JSON；结果同窗显示，只读研究；默认不建记忆、不调用外部模型。CLI 记忆写入为显式独立命令。反馈 JSON schema `evoquant.financial-feedback/1`：receipt_id、event_at、available_at、net_edge_bps、benchmark_edge_bps、evidence_sha256；`financial-memory-feedback --input feedback.json --db cognition.sqlite --as-of <UTC>`。具体示例为人工专家声明，不是行情或模型预测。性能测试 `PYTHONPATH=src python examples/financial_cognition_benchmark.py` 仅测本地小上下文决策，不含行情传输、真实模型推理、磁盘持久化或市场全覆盖。
+公司与行情等既有报告保持原样。在 EVO Desktop「CGK 学习」中新增金融认知核心和高级敏感度入口，选择明确授权本地 JSON；结果同窗显示，只读研究；默认不建记忆、不调用外部模型。CLI 记忆写入为显式独立命令。反馈 JSON schema `evoquant.financial-feedback/1`：receipt_id、event_at、available_at、net_edge_bps、benchmark_edge_bps、evidence_sha256；`financial-memory-feedback --input feedback.json --db cognition.sqlite --as-of <UTC>`。具体示例为人工专家声明，不是行情或模型预测。性能测试 `PYTHONPATH=src python examples/financial_cognition_benchmark.py` 仅测本地小上下文决策，不含行情传输、真实模型推理、磁盘持久化或市场全覆盖。
 
 ## 统一路线与后续验收（尚未实现或未证实）
 
@@ -36,7 +36,7 @@ python -m evoquant financial-memory-audit --db cognition.sqlite --as-of 2025-01-
 
 ## 桌面 1.0 研发增量 · 冻结影子研究
 
-在 Studio 2 的「金融认知核心研究」中选择 [合成样例](../examples/financial_shadow_synthetic.json)。原版输入仍返回原版回执。也可从仓库根目录运行以下命令，输出路径须尚不存在。
+在 EVO Desktop 的「金融认知核心研究」中选择 [合成样例](../examples/financial_shadow_synthetic.json)。原版输入仍返回原版回执。也可从仓库根目录运行以下命令，输出路径须尚不存在。
 
 ```bash
 python -m evoquant financial-cognition --input examples/financial_shadow_synthetic.json --out shadow.json
@@ -65,7 +65,7 @@ python examples/financial_shadow_benchmark.py
 
 ### 持续监控与人工恢复（研发版）
 
-Studio 2 → 金融认知所在的 CGK 工具组 → 高级工具 → 影子模型持续监控。首次选择「记录观察」，之后使用同一工作区并追加完整行情序列。状态保存在工作区的 `studio2-managed/shadow-monitor.sqlite`。单次「金融认知核心研究」仍供独立回放，不读取或清除持续监控记录。
+EVO Desktop → 金融认知所在的 CGK 工具组 → 高级工具 → 影子模型持续监控。首次选择「记录观察」，之后使用同一工作区并追加完整行情序列。状态保存在工作区的 `studio2-managed/shadow-monitor.sqlite`。单次「金融认知核心研究」仍供独立回放，不读取或清除持续监控记录。
 
 CLI 可指定同一数据库。下面的命令在仓库根目录新建独立样例账本。
 
@@ -80,7 +80,7 @@ python -m evoquant financial-shadow-monitor --input examples/financial_shadow_sy
 
 ### 多专家影子竞技场
 
-Studio 2 的 CGK 高级工具中选择「影子模型竞技场」，输入与单次影子研究相同的 JSON。也可在仓库根目录用以下命令生成和复验报告。输出文件需尚不存在。
+EVO Desktop 的 CGK 高级工具中选择「影子模型竞技场」，输入与单次影子研究相同的 JSON。也可在仓库根目录用以下命令生成和复验报告。输出文件需尚不存在。
 
 ```bash
 python -m evoquant financial-shadow-arena --input examples/financial_shadow_synthetic.json --out arena.json
@@ -91,4 +91,67 @@ python -m evoquant financial-shadow-arena --input examples/financial_shadow_synt
 - 训练期间先预测、后更新。基准累计 8 个结果后开始同日评分。样本不足 8 个的组回退到同期基准。各模型使用加一平滑，上涨估计超过 0.55 且均值超过双倍成本才计为模拟信号。双成本合计为信号对应收益减双倍成本的基点和，无信号时为零。
 - 至少 8 个训练评分点且 Brier 低于基准、双成本合计同时超过零与基准才有资格挑战。选取训练 Brier 最低者，同分依次优先方向、波幅、联合。冻结摘要绑定市场、标的、周期、来源、数据类型、成本、训练序列、参数及选取结果。
 - 全部试验按相同日期报告留出及最近 8 期成绩。留出期任何回退、全期或近期未同时通过 Brier 和双成本门槛，均保留基准。原影子研究的证据、风险与监控否决仍生效。留出期不重新选人。样例中方向专家胜出，但当前边际不足，最终保留基准。
-- review_only 仅供进一步复核。此工具不读写持续监控账本，不解除暂停，不改动模型或执行订单。摘要供本地复算，未提供外部时间锚定、跨次试验登记或多重检验校正。查看所有留出分数后若修改规则，需要新的独立留出数据。
+- review_only 仅供进一步复核。此工具不读写持续监控账本，不解除暂停，不改动模型或执行订单。摘要供本地复算，单次 CLI 回放不登记实验，未提供外部时间锚定或多重检验校正。查看所有留出分数后若修改规则，需要新的独立留出数据。
+
+### 跨实验登记（v0.13.0 之后的开发版）
+
+EVO Desktop 影子模型竞技场自动写入当前工作区的 `studio2-managed/shadow-arena.sqlite`。原有 CLI 的 financial-shadow-arena 继续支持无状态生成和逐字节复验。若要跨次追踪，使用以下命令；与桌面共用历史时将数据库路径改成同一个工作区文件。
+
+```bash
+mkdir -p runs
+python -m evoquant financial-shadow-register --input examples/financial_shadow_synthetic.json --db runs/shadow-arena.sqlite
+```
+
+- 每个不同的竞技场回执登记一次，记录全部候选的指标、原始结论和拒绝原因。相同输入重放返回原登记时的编号、累计候选数和结论，不追加试验。registration.receipt 是原单次竞技场回执标识。登记报告另有自己的 receipt_id。
+- 同一数据类型、市场和标的的历史共用一个范围。更改周期、成本、来源名称或训练切分不会重置登记。以 UTC 收益区间比较，边界价格可共享。新旧留出重叠、使用旧留出来训练、或将旧训练区间作为新留出，均强制保留基准。只有训练区间重叠时不触发此限制。
+- holdout_reused 表示留出重叠，prior_holdout_in_training 表示训练使用了历史留出，prior_training_in_holdout 表示留出使用了历史训练数据。出现重叠仍会记录新实验。登记不改变持续监控的暂停状态。
+- 这是本地回顾性登记。未发现时间重叠也不代表样本独立。账本未覆盖外部实验、其他工作区、历史无状态回放、标的别名和重新标注时间的数据。摘要链不能检测整库替换或末尾删除。没有进行多重检验校正，无自动晋升或交易。
+
+### 影子实验复盘（开发版）
+
+在 EVO Desktop 的 CGK 高级工具中先用「影子模型竞技场」登记实验，再打开「影子实验复盘」，选择指定范围和截止时间的影子研究 JSON。CLI 对同一本地账本执行以下查询。
+
+```bash
+python -m evoquant financial-shadow-review --input examples/financial_shadow_synthetic.json --db runs/shadow-arena.sqlite
+```
+
+- 查询使用输入中的 cognition 确定数据类型、市场、标的、周期和截止时点。只读打开已有账本，检查所属范围的完整摘要链。按留出区间时长除以期数核对周期。仅纳入留出终点不晚于查询时点的记录。账本未保存外部可核验的登记时间，因此此筛选不证明当时已知这些结果。
+- 标记过重叠的实验只计入剔除数量。其余实验按专家汇总训练入选次数和留出未达标次数，两者可同时发生。未入选的候选也参加留出诊断。整体保留基准原因单独统计，同一实验可触发多个原因。当纳入数量为零时，零次失败不代表通过。
+- 每个专家展示留出终点最近的未达标实验，JSON 的 latest_failure.receipt 对应原竞技场回执。review_checks 按覆盖、概率和双成本检查项生成，不能证明损失的因果来源。复盘不写回训练、暂停记录或模型参数。更换账本和未登记的回放不在统计范围内。
+
+### 自主探索与回滚演练（开发版）
+
+在 EVO Desktop → CGK 高级工具 → 自主探索与回滚演练选择[状态切换合成样例](../examples/financial_shadow_rollback.json)，候选预算设为 3。也可在仓库根目录运行
+
+```bash
+python -m evoquant financial-shadow-lab --input examples/financial_shadow_rollback.json --budget 3
+```
+
+**数据隔离**　每次运行自动创建方向、波幅、方向与波幅联合三项任务。预算 0–3 按固定顺序限制可检验任务数，基准单列。只有输入的前 train_size 个价格参与演练，外部留出价格不读取。来源、周期、时间和预先声明的成本来自影子输入。请在研究前确定成本、预算及训练边界。工具不查询历史复盘和暂停账本，也不能识别其他实验曾用过的样本，需自行保持独立数据划分。
+
+**训练内三段**　以训练长度的 1/2 和 3/4 向下取整分段。前段拟合后冻结，第二段检验并选择，最后一段只演练。比较和演练各至少 8 期，基准拟合至少 8 个转移。缺样本时任务延后。分组支持少于 8 时当期退回基准，比较段发生过回退的候选不可入选。
+
+**条件检验**　每期令 g 等于基准 Brier 损失减候选损失。零假设为给定过去信息，下一期 g 的条件期望始终不大于零。预测必须只使用观察结果之前的信息。因 g 在 [-1,1] 内，逐期连乘 (1+g) 得到非负超鞅，初值 1。按 Ville 不等式取历史最大值的倒数作为条件 p 值，数值下限为 1e-15。此检验针对逐期条件零假设，不能推断长期平均收益。对三个预设任务统一做 Holm 校正，未运行项按 1 保留在分母，结果显示为空。校正只覆盖本次固定任务族，不覆盖跨次试验、改参数或事后挑选数据。
+
+**筛选和退化**　校正后 p 值至多 0.05，且比较段 Brier 优于基准、双成本信号合计同时超过零和基准，才可进入演练。取合格者中 Brier 最低者，同分按任务顺序。无合格者用基准。演练每满 8 期后逐期检查最近 8 期，评分或双成本条件失效时从下一期起永久切回本轮基准。演练保留先前损失，并同时报告全程基准和未回滚对照。演练不会改变持久模型、解除暂停、调用语言服务或执行真实订单。
+
+样例的 128 个训练点分成 64、32、32 三段。方向专家在演练第 8 期末回滚，余下 24 期使用基准。双成本信号合计约 -792 bps，未回滚对照约 -3998 bps，全程基准为 0 bps。这是人工构造的流程反例，未建模复利或实际成交。
+
+### 金融研究统一调度（开发版）
+
+在 EVO Desktop → CGK → 金融研究统一调度选择影子研究 JSON，设置探索预算后运行。首次体验可用[影子样例](../examples/financial_shadow_synthetic.json)。从仓库根目录也可执行
+
+```bash
+python -m evoquant financial-shadow-cycle --workspace runs/research --input examples/financial_shadow_synthetic.json --budget 3
+python examples/financial_cycle_benchmark.py
+```
+
+CLI 的 workspace 对应桌面工作区根目录。要与桌面共享历史，指定同一路径，避免在末尾重复添加 studio2-managed。SDK 入口为 evoquant.research_dispatch.dispatch，传入动作名 financial-shadow-cycle、解析后的输入和 workspace 关键字参数。
+
+1. 统一调度校验输入并计算一次影子研究，独立审计仍从原始行情复算。竞技场读取已校验价格，冻结训练候选。探索只使用训练价格切片，复盘统计不回流模型。
+2. 监控和竞技场分别沿用 shadow-monitor.sqlite 与 shadow-arena.sqlite。SQLite 在同一事务中写入两本账本，检查重叠、汇总复盘并完成可选演练。处理失败会回滚事务。使用本地磁盘及默认回滚日志；不支持 WAL 跨库事务。报告文件在事务提交后另行写入，文件写入失败可用同一输入重试。
+3. 暂停优先于其他决策。暂停、样本重叠、探索预算为零时跳过探索；预算只限制训练内探索，固定竞技场比较仍会执行。已有监控要求同一序列按时间追加，旧行情修改或训练切分变更会拒绝整轮。追加数据通常与原留出重叠，监控可继续更新，竞技场保留基准。需要恢复时单独使用「影子模型持续监控」人工复核。
+4. stages 列出各阶段状态。monitor、arena、history 和 lab 保留对应回执，lab 跳过时为 null。决策至多为仅供复核。训练演练不能升级研究结论。重复提交不会重复记账；复盘按执行时账本计算，历史增加后总回执可能变化。本入口不发网络请求、不调用外部语言模型、不交易。
+5. 基准脚本在临时工作区对同一份已登记的 48 点合成输入交替执行 60 轮，逐项检查与四个单独 SDK 动作结果相同。只测本地内存输入、计算与账本访问。独立入口继续供历史报告复验或单项排查。
+
+长期自动运行见 [桌面与 VPS 长期模拟研究](SHADOW_SERVICE.md)。

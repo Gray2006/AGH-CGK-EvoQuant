@@ -41,6 +41,10 @@ jobs:
           python -m evoquant.studio2 --self-test --workspace runs/studio-native --receipt receipts/studio2-native.txt --screenshot receipts/studio2-native.png
           if ($LASTEXITCODE -ne 0) { Get-Content receipts/studio2-native.txt; exit $LASTEXITCODE }
           Get-Content receipts/studio2-native.txt
+      - name: Reopen selected strategy after a process restart
+        run: |
+          python packaging/studio2_restart_check.py > receipts/strategy-restart.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

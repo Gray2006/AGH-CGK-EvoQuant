@@ -162,3 +162,17 @@ def test_ui_busy_until_refresh_finishes():
     )
     assert result.returncode == 0, result.stderr
     assert "STUDIO2_BUSY_LIFECYCLE_PASS" in result.stdout
+
+
+def test_preview_install_isolates_direct_launch(tmp_path, monkeypatch):
+    import sys
+
+    from evoquant.studio2 import _default_workspace
+
+    original = _default_workspace()
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Programs/EvoQuantPreview/EvoQuant.exe"))
+    assert _default_workspace() == tmp_path / "EvoQuantPreview/runs"
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "portable/EvoQuant.exe"))
+    assert _default_workspace() == original

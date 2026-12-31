@@ -1,6 +1,6 @@
 # EvoQuant 桌面工作台
 
-**v0.13.0 默认启动 [Studio 2 单窗口工作台](STUDIO2_PREVIEW.md)**（六大主入口、十五个按需展开的子工具）。Windows 需要 Edge WebView2 Runtime；原版 Tk 工作台完整保留。使用 `EvoQuant.exe --native-page dashboard` 或从设置页明确打开原版。下文保留原版操作与更新设置说明，Studio 2 默认离线、联网功能需显式开启。可选在线研究网关是独立 Python 入口，详见 [在线使用说明](ONLINE_GATEWAY.md)。
+**v0.13.0 默认启动 [EVO Desktop 单窗口工作台](STUDIO2_PREVIEW.md)**（六大主入口、十五个按需展开的子工具）。Windows 需要 Edge WebView2 Runtime；原版 Tk 工作台完整保留。使用 `EvoQuant.exe --native-page dashboard` 或从设置页明确打开原版。下文保留原版操作与更新设置说明，EVO Desktop 默认离线、联网功能需显式开启。可选在线研究网关是独立 Python 入口，详见 [在线使用说明](ONLINE_GATEWAY.md)。
 
 以本地工作台方式呈现同一套确定性回测、风险约束、样本外验证与可选 CGK 实验。桌面客户端不另写成交或风险逻辑，不调用券商、交易所或模型接口；可选自动检查更新只读 GitHub 正式发行元数据。
 
@@ -20,7 +20,7 @@ Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/
 ## Windows 启动不了怎么办
 
 - 完整解压 ZIP 并保留同级 `_internal` 文件夹；不能只复制 EXE 或在压缩包里运行。下载中断或文件损坏时先从官方 Releases 重新下载并核对 SHA-256。
-- 正式包为 x64 Windows 便携版。Studio 2 使用微软 [Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，缺少此运行环境时可从微软官方安装对应架构。
+- 正式包为 x64 Windows 便携版。EVO Desktop 使用微软 [Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，缺少此运行环境时可从微软官方安装对应架构。
 - 现有 v0.10.0 可在解压目录 PowerShell 运行 `.\EvoQuant.exe --native-page dashboard` 使用保留的 Tk 原版。包含 `Start-Legacy.cmd` 的后续包可直接双击该入口。不要擅自关闭防病毒或系统安全保护。
 - 含 `Start-Diagnostics.cmd` 的后续包可双击生成本地 JSON，记录包装文件、Windows Evergreen 运行时登记和启动阶段；登记存在不代表窗口已成功启动。默认启动异常也保存精简诊断并在 Windows 冻结版弹出说明；不上传、自动安装或改变系统设置。
 - `Studio.html` 是静态界面预览，不是完整客户端。若仍无法打开，请记录系统版本/架构和实际错误提示；不要将下载成功或 CI 成功当作所有电脑已验证。
@@ -61,7 +61,7 @@ Windows 正式版由 CI 构建 portable ZIP，[官方下载](https://github.com/
 
 「VPS 批量研究」使用本地 JSON 清单冻结 1–16 项现货或成交归因任务和全部输入字节至新 SQLite；指定各轮 1–16 个任务，完成后可关闭软件并用同一数据库继续。进程意外中断时正在运行的未提交任务仍是 pending；已提交的 completed/failed 不自动重算。选择已完成任务导出 JSON。失败原因、任务/结果摘要与状态可重新检查，不接入账户、不调用模型。详见 [VPS 参考](VPS_REFERENCE.md)。
 
-### Studio 2 收益曲线与 VPS 复盘
+### EVO Desktop 收益曲线与 VPS 复盘
 
 在工作台的历史收益图上移动鼠标，或按 Tab 聚焦图表，再用左右方向键逐日查看组合与基准。没有对应观测值的日期显示为「—」。
 

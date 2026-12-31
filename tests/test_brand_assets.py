@@ -14,7 +14,7 @@ def test_active_studio2_brand_matches_same_runtime_header_bytes():
     header = (p / "assets/header-icon.png").read_bytes()
     assert base64.b64decode(match[1], validate=True) == header
     assert header[:8] == b"\x89PNG\r\n\x1a\n" and header[25] == 6
-    assert struct.unpack_from(">II", header, 16) == (32, 32)
+    assert struct.unpack_from(">II", header, 16) == (64, 64)
     assert (p / "assets/project-icon.png").read_bytes() == (ROOT / "assets/brand/project-icon.png").read_bytes()
 
 

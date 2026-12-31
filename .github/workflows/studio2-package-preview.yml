@@ -80,3 +80,15 @@ jobs:
           name: studio2-frozen-receipt
           path: receipts/*.txt
           if-no-files-found: ignore
+      - name: Build and test per-user preview installer on manual runs
+        if: github.ref == 'refs/heads/verify/desktop-acceptance-v1' || (github.event_name == 'workflow_dispatch' && contains(github.workflow_ref, '/studio2-package-preview.yml@'))
+        run: ./packaging/check_setup.ps1
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/verify/desktop-acceptance-v1' || (github.event_name == 'workflow_dispatch' && contains(github.workflow_ref, '/studio2-package-preview.yml@'))
+        with:
+          name: evoquant-setup-preview
+          path: |
+            dist/*-preview-setup-x64.exe
+            dist/SETUP-SHA256.txt
+            receipts/installed-*.txt
+          if-no-files-found: error

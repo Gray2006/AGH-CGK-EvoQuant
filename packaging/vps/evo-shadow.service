@@ -1,0 +1,25 @@
+[Unit]
+Description=EvoQuant local simulation research worker
+After=local-fs.target
+RequiresMountsFor=/var/lib/evo-shadow
+
+[Service]
+Type=simple
+User=evo-shadow
+Group=evo-shadow
+StateDirectory=evo-shadow
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/evo-shadow
+ExecStart=/opt/evo-shadow/venv/bin/python -m evoquant shadow-service run --workspace /var/lib/evo-shadow
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=45
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

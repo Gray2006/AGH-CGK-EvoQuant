@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EvoQuant Studio 2 · 已复验模拟研究</title>
+<title>量化研究工作台</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>
     * {
@@ -560,18 +560,81 @@ body.real-trading #modeBadge {background:#3a1c29;border:1px solid #863b4e}
 body.real-trading [data-control=start] {background:#ac324e;color:white}
 body.real-trading [data-mode=live] {background:#3a1c29;color:#ff97ab}
 #trade-token,#trade-origin {min-width:0;width:100%}
+/* Desktop research surfaces */
+body {--line:#263448;--muted:#a1b2c8;--mint:#57e6c5;background:radial-gradient(ellipse at 68% 0,#111f31,transparent 68%),#090f19;background-attachment:fixed}
+aside {background:linear-gradient(165deg,#111e30,#0d1523 60%)}
+section {background:linear-gradient(125deg,#152133,#101a2a);border-radius:15px;box-shadow:0 5px 14px #02061029}
+button:focus-visible,summary:focus-visible {outline:2px solid #7aeed7;outline-offset:3px}
+nav .main-nav.on {background:linear-gradient(100deg,#17403f,#11302f);box-shadow:inset 3px 0 var(--mint)}
+button.primary {background:linear-gradient(110deg,#69efd0,#3cdac4);color:#062623;font-weight:650}
+button.primary:hover:not(:disabled){filter:brightness(1.1)}
+.cards section {--tone:#58e4c5;background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,var(--tone) 10%,transparent),transparent 75%),#131f30}
+.cards section:nth-child(2){--tone:#89adff}
+.cards section:nth-child(3){--tone:#c1a1ff}
+.cards section:nth-child(4){--tone:#fbb679}
+.cards section>small:first-child:before {content:"";display:inline-block;width:7px;height:7px;background:var(--tone);border-radius:50%;margin-right:8px;vertical-align:2px}
+.value {font-family:"Segoe UI",Arial,sans-serif;letter-spacing:-.02em}
+.intro {position:relative;isolation:isolate;overflow:hidden;padding:clamp(26px,3vw,54px);background:linear-gradient(108deg,#11283a,#102338 55%,#0e1c30);border-color:#295061}
+.intro .terrain {position:absolute;inset:0 0 0 auto;width:68%;height:100%;z-index:-1}
+.intro .eyebrow{color:#7ce9d7;font-size:12px;letter-spacing:2px;font-weight:600}
+.intro h2{font-size:clamp(29px,2.6vw,44px);margin:19px 0 10px;letter-spacing:.01em}
+.intro p {color:#b8ccdd;margin:0 0 28px;line-height:1.8;max-width:48%}
+.intro .row{justify-content:flex-start;gap:18px}
+.intro button.primary{padding:12px 23px}
+.intro button.link{color:#c4e5f6}
+.launch h2{margin:25px 0 16px;font-size:17px}
+.launch .cards section {padding:0;min-height:0;overflow:hidden}
+.launch .cards button {display:grid;width:100%;height:100%;text-align:left;grid-template-columns:1fr auto;gap:8px 4px;padding:22px;white-space:normal;color:#edf4ff;background:transparent;border:0}
+.launch .cards button:hover{background:#ffffff08}
+.launch .cards button:focus-visible {outline-offset:-4px}
+.launch .cards svg {display:block;width:39px;height:39px;padding:8px;border-radius:11px;stroke:var(--tone);stroke-width:1.7;fill:none;stroke-linejoin:round;stroke-linecap:round;background:color-mix(in srgb,var(--tone) 12%,transparent);margin-bottom:7px}
+.launch .cards b,.launch .cards small{grid-column:1/-1;margin:0;line-height:1.5}
+.launch .cards b {font-size:16px}
+.launch .cards span{font-size:20px;color:var(--muted);align-self:start}
+.launch .research-panel{min-height:0;margin-top:24px}
+.launch .research-panel .empty{padding:32px 0;border-top:1px solid var(--line);margin-top:12px}
+.launch .task{padding:12px 0}
+.task time {display:block;margin-top:4px;color:#99acc5;font-size:12px}
+.task .row {margin-bottom:5px}
+.task .row b {overflow-wrap:anywhere}
+.task .row small {flex-shrink:0;padding:2px 9px;border-radius:6px;background:color-mix(in srgb,currentColor 9%,transparent)}
+.task .pending {color:#ffca87}
+.task small {overflow-wrap:anywhere;line-height:1.55}
+@media(max-width:1120px){
+ .launch .cards button{padding:16px}
+ .intro .terrain{width:61%}
+ .intro p{font-size:13px}
+}
+.formula{grid-column:1/-1}
+.formula textarea{min-height:60px;font-size:15px;line-height:1.55}
+.formula small,.guide small{display:block;margin:7px 0;color:var(--muted);font-weight:400}
+.guide{margin:20px 0 15px}
+.tool-form .tool-field:has([data-field="expression"]){width:100%}
+.tool-field input:invalid{border-color:#ff8494}
+#panel-strategy .tool-form:has(.formula) .tool-field:has(input[data-field="parameters"]),
+#panel-strategy .tool-form:has(.formula) .tool-field:has(input[data-field="grid"]){grid-row:1;grid-column:2}
+@media(max-width:1100px){#markets button{padding-inline:7px}}
+.forecast-grid,.forecast dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.forecast-grid article{padding:16px;background:#0d1928;border-radius:12px;border:1px solid var(--line)}
+.forecast-grid strong{display:block;color:var(--mint);font-size:26px;margin-top:8px}
+.forecast-grid p{font-size:12px}
+.forecast details{border-top:1px solid var(--line);padding:12px 0}
+.forecast dt{color:var(--muted);font-size:12px}
+.forecast dd{margin:5px 0;overflow-wrap:anywhere}
+.task .task-actions{flex-wrap:wrap;gap:4px;margin:5px 0 0}
+.task-actions button.link{font-size:13px;padding:4px 0}
 </style></head>
 <body>
 <aside>
-  <div class="brand"><img src="data:image/png;base64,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" width="32" height="32" alt=""> EvoQuant</div>
+  <div class="brand"><img src="data:image/png;base64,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" width="32" height="32" alt=""> 量化研究</div>
   <nav id="nav" aria-label="工作区"></nav>
   <div class="foot">
     <button id="nav-toggle" aria-expanded="false" onclick="toggleAllNav()">▸　展开全部功能</button>
     <button onclick="go(7)">⚙　设置与关于</button>
     <button onclick="go(7);document.querySelector('[data-action=update-check]')?.focus()">↻　检查更新</button>
-    <small style="margin:0" id="version">EvoQuant</small><br>
+    <small style="margin:0" id="version">版本</small><br>
     <span id="modeStatus" class="up">●　本地研究</span><br>
-    <small style="margin:0">Studio 2 · 量化研究</small>
+    <small style="margin:0">桌面端</small>
   </div>
 </aside>
 <main>
@@ -581,12 +644,19 @@ body.real-trading [data-mode=live] {background:#3a1c29;color:#ff97ab}
     <button class="primary" onclick="go(3)">＋ 新建研究</button>
   </div>
 </header>
+<div id="marketBar" hidden style="margin:12px 0;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:#101c29">
+<div class="row" style="flex-wrap:wrap;gap:12px">
+<label>研究标的　<input id="marketCode" aria-label="研究标的代码" list="marketCodes" maxlength="17" value="600519.SS" style="width:130px" onchange="changeMarket(this.value)"></label>
+<datalist id="marketCodes"><option value="600519.SS">贵州茅台</option><option value="000001.SZ">平安银行</option><option value="0700.HK">腾讯控股</option><option value="AAPL">苹果公司</option><option value="BTC-USD">比特币</option><option value="EURUSD=X">欧元兑美元</option></datalist>
+<strong id="marketPrice"></strong><small id="marketNote" role="status"></small>
+<button onclick="pauseMarket(this)">暂停刷新</button></div>
+<small>雅虎财经公开报价 · 每分钟查询，可能延迟 · 仅发送标的代码 · 历史报告保持原样</small></div>
 <div id="view"></div></main>
 <div class="status" id="toast" role="status" hidden></div>
 <script>
 "use strict";
 const initialState = /*STATE*/ null;
-const names = ["工作台","行情中心","交易","策略实验室","CGK 进化","风险中心","审计与评估","系统设置","关于 EvoQuant"];
+const names = ["工作台","行情中心","交易","策略实验室","自主学习","风险中心","审计与评估","系统设置","关于量化研究"];
 const icons = [
         "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         "M5 3v18M2 7h6v9H2zM13 2v17M10 5h6v7h-6zM21 7v15",
@@ -596,14 +666,14 @@ const icons = [
         "M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6",
         "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
       ];
-const scopes = [["CN_A","A 股"],["US_EQUITY","美股"],["HK_EQUITY","港股"],["CRYPTO_SPOT","加密现货"],["GENERIC","通用"],["PORTFOLIO","组合"]];
+const scopes = [["CN_A","内地股票"],["US_EQUITY","美股"],["HK_EQUITY","港股"],["CRYPTO_SPOT","加密现货"],["GENERIC","通用"],["PORTFOLIO","组合"]];
 let state = initialState || {version:"0.13.0",snapshots:{},tasks:[]};
 const childNav = {
   1:[["data","行情与规则"],["company","公司分析评估"],["live","只读实时行情"]],
   2:[["paper","模拟账户"],["history-paper","历史模拟"]],
   3:[["simulation","策略回测"],["strategy","策略工坊"],["portfolio","组合研究"],["rolling","样本外验证"],["transfer","跨市场迁移"],["swap","合约研究"]],
-  4:[["cgk","CGK 学习"],["batch","VPS 批量研究"]],
-  6:[["history","历史与审计"],["vps","多维评估与 VPS"]],
+  4:[["cgk","策略学习"],["batch","服务器批量研究"]],
+  6:[["history","历史与审计"],["vps","多维评估与服务器"]],
 };
 // Tools keep their bridge IDs and independent drafts within a shared workspace.
 const workspaces={
@@ -648,7 +718,7 @@ function nav(){
 }
 function box(title,inner,klass="",target=null){
   return '<section class="'+klass+'"><div class="row"><h2>'+esc(title)+'</h2>'+
-   (target===null?'':'<button class="link" onclick="go('+target+')">查看全部　›</button>')+'</div>'+inner+'</section>';
+   (target===null?'':'<button class="link" onclick="'+(target===6?"openTasks()":"go("+target+")")+'">查看全部　›</button>')+'</div>'+inner+'</section>';
 }
 function action(label,fn,primary=false){
   return '<button class="'+(primary?'primary':'link')+'" '+(ready&&!busy?'':'disabled')+' onclick="'+fn+'">'+esc(label)+'</button>';
@@ -661,13 +731,40 @@ function spark(values,color){
   let points=values.map((v,i)=>[i*74/(values.length-1),23-(v-lo)*19/(hi-lo)].map(x=>x.toFixed(2)).join(",")).join(" ");
   return '<svg viewBox="0 0 74 28" aria-hidden="true"><polyline fill="none" stroke="'+color+'" stroke-width="1.7" points="'+points+'"/></svg>';
 }
+// Decorative topography, independent of any account or price series.
+function terrain(){
+  const mesh=[];
+  for(let i=0;i<43;i++){
+    const a=i/42, y=180+a*125;
+    mesh.push('<path d="M0 '+y+' C170 '+(y+60)+' 187 '+(25+a*290)+' 349 '+(139+a*125)+' S532 '+(-80+a*380)+' 680 '+(72+a*98)+' S808 '+(102+a*200)+' 880 '+(15+a*150)+'" stroke="'+(i%7===0?'#adfff2':'url(#wave)')+'" opacity="'+(.85-a*.6)+'"/>');
+  }
+  return '<svg class="terrain" aria-hidden="true" viewBox="0 0 840 320" preserveAspectRatio="none"><defs>'+
+    '<linearGradient id="wave"><stop stop-color="#67a2ff"/><stop offset=".54" stop-color="#41efd2"/><stop offset="1" stop-color="#75b7ff"/></linearGradient>'+
+    '<linearGradient id="fade"><stop offset=".22" stop-color="black"/><stop offset=".52" stop-color="white"/></linearGradient>'+
+    '<mask id="veil"><rect width="100%" height="100%" fill="url(#fade)"/></mask>'+
+    '<pattern id="lattice" width="31" height="31" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#79c9e0" opacity=".38"/></pattern></defs>'+
+    '<g mask="url(#veil)"><rect width="100%" height="100%" fill="url(#lattice)"/><g fill="none" stroke-width="1.15">'+mesh.join("")+'</g></g></svg>';
+}
+function startDesk(){
+  const tools=[
+    [1,"行情与规则","查看市场数据与交易规则","go(1)"],
+    [3,"策略回测","测试策略与对照基准","go(3)"],
+    [4,"金融证据问答","核对证据来源与冲突","go(4);selectAction('evidence-query')"],
+    [6,"历史与审计","复验本地研究记录","go(6)"]
+  ];
+  return '<section class="intro">'+terrain()+'<div class="eyebrow">研究工作台　/　'+esc(scopeName(market))+' · 模拟研究</div>'+
+    '<h2>从一份模拟报告开始</h2><p>当前市场暂无已复验报告。进入策略回测，自动获取标的历史日线。人工演示单独使用合成数据。</p>'+
+    '<div class="row">'+action(busy?"正在处理…":"人工演示","demo()",true)+'<button class="link" onclick="go(3)">在线行情回测　→</button></div></section>'+
+    '<div class="launch"><h2>研究入口</h2><div class="cards">'+tools.map(([icon,title,detail,fn])=>
+    '<section><button onclick="'+fn+'">'+svgIcon(icon)+'<span aria-hidden="true">↗</span><b>'+title+'</b><small>'+detail+'</small></button></section>').join("")+'</div>'+tasks()+'</div>';
+}
 function cards(s){
-  const cur=s?.currency||"未声明";
+  const cur=chinese(s?.currency||"未声明");
   let data=[["模拟总净值 · "+cur,money(s?.equity),"已复验","离线模拟"],
    ["持仓市值 · "+cur,money(s?.holdings),percent(s?.exposure),"仓位"],
    ["可用现金 · "+cur,money(s?.available),s&&num(s.equity)>0?percent(num(s.available)/num(s.equity)):"—","现金占比"],
    ["历史最大回撤",percent(s?.drawdown),percent(s?.drawdown_limit),"风控上限"]];
-  return '<div class="cards">'+data.map(([a,b,c,d],i)=>'<section><small>'+esc(a)+'</small><div class="value">'+esc(b)+'</div><div class="row"><small><span class="'+(i===0?"up":"")+'">'+esc(c)+'</span>　'+esc(d)+'</small>'+spark((s?.sparks?.[i]||[]).map(num).filter(v=>v!==null),["#44dfbe","#799bff","#b69bff","#ff8494"][i])+'</div></section>').join("")+'</div>';
+  return '<div class="cards">'+data.map(([a,b,c,d],i)=>'<section><small>'+esc(a)+'</small><div class="value">'+esc(b)+'</div><div class="row"><small><span class="'+(i===0?"up":"")+'">'+esc(chinese(c))+'</span>　'+esc(d)+'</small>'+spark((s?.sparks?.[i]||[]).map(num).filter(v=>v!==null),["#44dfbe","#799bff","#b69bff","#ff8494"][i])+'</div></section>').join("")+'</div>';
 }
 const labels={trend:"趋势研究",hold:"目标持有",base:"历史组合",equal_hold_benchmark:"等权持有基准"};
 let probePoints=[],probeIndex=0;
@@ -723,12 +820,32 @@ function chartSvg(s){
 function chart(s){
   return '<section class="chart-panel"><div class="row"><h2>历史收益走势 · 已复验模拟</h2><div class="tabs">'+[[30,"1 个月"],[90,"3 个月"],[180,"6 个月"],[0,"全部"]].map(([n,k])=>'<button class="'+(period===n?"on":"")+'" onclick="period='+n+';render()">'+k+'</button>').join("")+'</div></div>'+chartSvg(s)+'</section>';
 }
+function openTasks(){go(6);selectAction("task-history")}
+function replayRecent(run){
+  if(!ready||busy||!runs.includes(run)||!state.tasks.some(t=>t.run===run&&t.status==="完成"))return;
+  delete toolResults.replay;
+  delete curveSelections.replay;
+  writeDraft("replay","run",run);
+  currentAction.history="replay";
+  showTool("history");
+  runTool("replay");
+}
 function tasks(){
   const list=state.tasks.slice(0,page===0?3:6);
-  return box("最近研究任务 · 跨会话",list.length?list.map((t,i)=>'<div class="task"><div class="row"><b>'+esc(t.title)+'</b><small class="'+(t.status==="失败"||t.status==="待核对"?"down":"up")+'">'+esc(t.status)+'</small></div><div class="track '+(t.status==="运行中"?"indeterminate":"")+'"><div style="width:'+(t.status==="运行中"?"100":"100")+'%;background:'+(t.status==="失败"||t.status==="待核对"?"#ff8494":i===1?"#819eff":"#44dfbe")+'"></div></div><small>'+esc(t.detail)+(t.started_at?' · '+esc(t.started_at):'')+'</small></div>').join(""):empty(state.task_history_warning||"尚无任务记录"),"research-panel",4);
+  const rows=list.map(t=>{
+    const running=t.status==="运行中";
+    const tone=running?"pending":t.status==="完成"?"up":"down";
+    const stamp=t.started_at?'<time>'+esc(String(t.started_at).replace("T"," ").replace(/\.\d+/,"").replace("+00:00"," 世界时"))+'</time>':"";
+    const replay=t.status==="完成"&&t.run&&ready&&catalog.replay&&runs.includes(t.run)?
+      '<button class="link" data-replay="'+esc(t.run)+'" onclick="replayRecent(this.dataset.replay)" '+(busy?'disabled':'')+'>复验报告　›</button>':"";
+    const progress=running?'<div class="track indeterminate"><div></div></div>':"";
+    return '<div class="task"><div class="row"><b>'+esc(chinese(t.title))+'</b><small class="'+tone+'">'+esc(t.status)+'</small></div>'+progress+
+      '<small>'+esc(t.detail)+'</small><div class="row task-actions">'+stamp+replay+'</div></div>';
+  });
+  return box("最近研究任务 · 跨会话",rows.join("")||empty(state.task_history_warning||"尚无任务记录"),"research-panel",6);
 }
 function holdings(s){
-  let body=s?.rows?.length?'<div class="table-scroll"><table><thead><tr>'+["标的","期末价","日涨跌","数量","市值","占总权益"].map(v=>"<th>"+v+"</th>").join("")+'</tr></thead><tbody>'+s.rows.map(([n,q,p,v,w],i)=>'<tr><td><i class="dot" style="background:'+["#44dfbe","#819eff","#b69bff","#f4be71"][i%4]+'"></i>'+esc(n)+'</td><td>'+money(p)+'</td><td class="'+(num(s.daily_changes?.[n])>=0?'up':'down')+'">'+percent(s.daily_changes?.[n])+'</td><td>'+esc(q)+'</td><td>'+money(v)+'</td><td>'+percent(w)+'</td></tr>').join("")+'</tbody></table></div>':empty(s?"该报告期末无持仓":"尚无已复验持仓");
+  let body=s?.rows?.length?'<div class="table-scroll"><table><thead><tr>'+["标的","期末价","日涨跌","数量","市值","占总权益"].map(v=>"<th>"+v+"</th>").join("")+'</tr></thead><tbody>'+s.rows.map(([n,q,p,v,w],i)=>'<tr><td><i class="dot" style="background:'+["#44dfbe","#819eff","#b69bff","#f4be71"][i%4]+'"></i>'+esc(chinese(n))+'</td><td>'+money(p)+'</td><td class="'+(num(s.daily_changes?.[n])>=0?'up':'down')+'">'+percent(s.daily_changes?.[n])+'</td><td>'+esc(q)+'</td><td>'+money(v)+'</td><td>'+percent(w)+'</td></tr>').join("")+'</tbody></table></div>':empty(s?"该报告期末无持仓":"尚无已复验持仓");
   return box(scopeName(market)+" · 回测期末持仓",body,"holdings-panel",2);
 }
 function risk(s){
@@ -737,11 +854,11 @@ function risk(s){
     let v=num(value),c=num(cap),p=v===null?0:c>0?Math.min(100,v/c*100):Math.min(100,v*100);
     return '<div class="risk"><div class="row">'+name+'<span>'+percent(value)+' <small>/ '+percent(cap)+'</small></span></div><div class="track"><div style="width:'+Math.max(0,p)+'%;background:'+(c!==null&&v>c?"#ff8494":["#efb568","#819eff","#44dfbe"][i])+'"></div></div></div>';
   }).join("");
-  return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>'+'<details><summary>风险相关研究</summary><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">VPS 复盘</button></div></details>',"risk-panel");
+  return box("组合风险 · 同一份报告",body+'<p class="note">'+esc(s?s.stopped?"报告记录风控停止；非实时风险保证":"报告未记录风控停止；非实时风险保证":"暂无已复验风险数据")+'</p>'+'<details><summary>风险相关研究</summary><div class="tool-tabs"><button data-risk="portfolio" onclick="showTool(this.dataset.risk)">组合研究</button><button data-risk="swap" onclick="showTool(this.dataset.risk)">合约研究</button><button data-risk="vps" onclick="showTool(this.dataset.risk)">服务器复盘</button></div></details>',"risk-panel");
 }
 const toolNames=Object.fromEntries(Object.values(childNav).flat().map(x=>[x[0],x[1]]));toolNames.settings="系统设置与更新";
 function toolbar(s){
-  const source=s?'来源 '+esc(s.source)+' · '+esc(s.date)+' · '+esc(s.currency)+' · 已复验模拟':'尚无已复验报告 · 不展示虚构账户余额';
+  const source=s?'来源 '+esc(chinese(s.source))+' · '+esc(s.date)+' · '+esc(chinese(s.currency))+' · 已复验模拟':'尚无已复验报告 · 不展示虚构账户余额';
   return '<div class="row" style="margin-bottom:12px"><small>'+source+'</small><div class="row">'+action("多维评估","openBrief()")+action("人工演示","demo()",true)+action("复验历史记录","go(6)")+'</div></div>';
 }
 function showTool(key){
@@ -760,6 +877,19 @@ function groupTabs(){
   return '<div class="tool-tabs">'+groups.map(([label,...keys])=>
     '<button class="'+(keys.includes(selectedTool)?'on':'')+'" data-key="'+keys[0]+'" onclick="showTool(this.dataset.key)">'+esc(label)+'</button>').join("")+'</div>';
 }
+function runLabel(run){
+  const types={backtest:"趋势回测",rolling:"滚动验证",transfer:"跨市场迁移",strategy:"策略研究",
+    "external-audit":"外部数据审计",external:"独立验证","sealed-review":"封存复核",portfolio:"组合研究",
+    "swap-research":"合约研究","swap-window":"合约窗口","vps-spot":"服务器现货","vps-audit":"服务器审计",
+    mining:"因子挖掘",composed:"组合构建","committed-external":"预登记验证",decision:"决策研究",
+    evolution:"策略演化",explore:"探索研究"};
+  const type=run.slice(0,run.lastIndexOf("-"));
+  const task=state.tasks.find(t=>t.run===run&&t.operation!=="replay");
+  const title=task?chinese(task.title):word(types,type);
+  const stamp=task?.started_at?" · "+task.started_at.slice(0,16).replace("T"," ")+" 世界时":"";
+  const code=parseInt(run.slice(-8),16).toString().padStart(10,"0");
+  return title+stamp+" · 识别码 "+code;
+}
 function opts(f){
   return f.kind==="run"?runs.filter(r=>!f.options.length||f.options.some(prefix=>r.startsWith(prefix))):f.options;
 }
@@ -768,8 +898,27 @@ function formDraft(id){
   return drafts[id];
 }
 let watch=null;
+const displayValues={alias:{default:"默认账本"},currency:{CNY:"人民币",USD:"美元",HKD:"港元"},provider:{okx:"欧易"},market:{CRYPTO_SPOT:"数字资产现货"},instrument:{"BTC-USDT":"比特币兑泰达币"}};
+const codes=Object.fromEntries(Object.entries(displayValues).map(([field,entries])=>
+  [field,Object.fromEntries(Object.entries(entries).map(([key,label])=>[label,key]))]));
 function writeDraft(id,key,value){
-  formDraft(id)[key]=value;
+  formDraft(id)[key]=word(codes[key]||{},value);
+  if(commonTests.has(id)){
+    const shared=id==="backtest"&&key!=="lookback";
+    for(const test of commonTests){
+      if(test!==id&&!shared)continue;
+      if(toolResults[test]){
+        delete toolResults[test];
+        delete curveSelections[test];
+        document.getElementById("result-"+test)?.remove();
+      }
+    }
+  }
+  if(id==="replay"&&key==="run"){
+    delete toolResults.replay;
+    delete curveSelections.replay;
+    document.getElementById("result-replay")?.remove();
+  }
   if(id==="managed"){delete toolResults[id];if(key==="tier")render()}
   if(id==="vps-brief"&&key==="feed_mode"){
     delete toolResults[id];
@@ -782,8 +931,8 @@ function writeDraft(id,key,value){
 function toggleBrief(){
   if(watch){watch=null;render();return}
   const job=formDraft("vps-brief");
-  if(job.feed_mode!=="VPS 在线拉取"||!job.target.trim()){message("请选择 VPS 在线拉取并填写市场/代码，例如 CN_A/600000.SH");return}
-  if(!confirm("按当前参数执行 6 轮在线任务，每轮间隔 60 秒。模拟天数与 CGK 预算均按每轮计算。"))return;
+  if(job.feed_mode!=="VPS 在线拉取"||!job.target.trim()){message("请选择 服务器 在线拉取并填写市场/代码，例如 CN_A/600000.SH");return}
+  if(!confirm("按当前参数执行 6 轮在线任务，每轮间隔 60 秒。模拟天数与 学习预算均按每轮计算。"))return;
   watch={left:6,next:0,params:JSON.stringify(job)};
   tickBrief();
 }
@@ -799,20 +948,132 @@ async function tickBrief(){
   render();
 }
 setInterval(tickBrief,1000);
+// Display names only. Protocol values and saved receipts remain unchanged.
+const terms={
+  base:"常规成本",candidate:"候选策略",baseline:"基准策略",double_cost:"双倍成本",
+  equal_hold_double_cost:"等权持有（双倍成本）",equal_hold_benchmark:"等权持有基准",
+  True:"是",False:"否",None:"无",cash:"空仓",hold:"买入持有",trend:"趋势跟随",buffered:"缓冲趋势",trend_double_slippage:"趋势跟随（双倍滑点）",
+  trend_double_cost:"趋势跟随（双倍成本）",true:"是",false:"否",fixed:"固定权重",equal_active:"活跃标的等权",
+  inverse_volatility:"波动率倒数加权",greedy_min_variance:"逐步最小方差",multifactor_rotation:"多因子轮动",
+  paper:"模拟账户",a_share:"内地股票",US_EQUITY:"美股",CN_A:"内地股票",HK_EQUITY:"港股",CRYPTO_SPOT:"数字资产现货",
+  CNY:"人民币",USD:"美元",HKD:"港元",USDT:"泰达币",AAPL:"苹果",MSFT:"微软",SBUX:"星巴克",IBM:"国际商业机器",
+  USDJPY:"美元兑日元",USDCAD:"美元兑加元",USDAUD:"美元兑澳元",USDGBP:"美元兑英镑",
+  EVO:"量化研究",CGK:"进化引擎",VPS:"服务器",CSV:"表格文件",JSON:"结构化文件",JSONL:"逐行数据文件",bps:"（基点）",
+  DSL:"策略语法",Python:"程序",SQLite:"本地数据库",PIT:"时点数据",UTC:"世界时",OHLC:"开高低收",
+  ID:"编号",API:"接口",OKX:"欧易",GitHub:"代码仓库",Brier:"概率误差",local:"本地",source:"来源",
+  retain_baseline:"保留基准",review_only:"仅供复核",paused:"已暂停",abstain:"暂不判断",research_consensus:"研究共识",
+  unavailable_or_rejected:"服务不可用或回复未通过校验",not_requested:"未请求模型",unverified_research_proposal:"待核实建议",
+  request_backtest:"请求回测",inspect_evidence:"核对证据",compare_experts:"比较专家",request_data:"补充数据",propose_counterfactual:"提出反事实问题",
+  momentum_confirmation:"动量确认",rsi_filter:"强弱过滤",volatility_filter:"波动过滤",
+  ...Object.fromEntries(["甲","乙","丙","丁"].map((x,i)=>["DEMO-"+String.fromCharCode(65+i),"样本"+x]))
+};
+const word=(map,key)=>Object.hasOwn(map,key)?map[key]:key;
+function chinese(value){
+  return String(value).replaceAll("BTC-USDT、ETH-USDT 或 AAPL.XNAS","比特币及以太坊兑泰达币，或纳斯达克苹果股票")
+    .replaceAll("YYYY-MM-DDTHH:MM:SSZ","年、月、日、时、分、秒").replaceAll("Ollama qwen2.5:7b","本机通义千问七十亿参数模型")
+    .replaceAll("本机 本机","本机").replaceAll("A 股","内地股票").replaceAll("A股","内地股票").replaceAll("T+1","次日")
+    .replace(/EVO (Desktop|Server|Core|Evolution|Control)/g,(_,name)=>({Desktop:"桌面端",Server:"服务器",Core:"认知核心",Evolution:"自主学习",Control:"调度中心"})[name])
+    .replace(/DEMO-[A-D]|[A-Za-z_]+/g,k=>word(terms,k));
+}
+const formulaNames={close:"收盘价",sma:"均线",ema:"指数均线",momentum:"动量",volatility:"波动率",rsi:"相对强弱",lag:"前值",p_period:"周期",and:"且",or:"或",not:"非",
+  schema:"格式",families:"策略组",grid:"参数网格",expression:"条件",parameters:"参数",name:"名称",
+  "evoquant.factor-catalog/1":"因子目录一版","evoquant.expression-grid/1":"条件网格一版",
+  momentum_confirmation:"动量确认",rsi_filter:"强弱过滤",volatility_filter:"波动过滤"};
+const formulaCodes=Object.fromEntries(Object.entries(formulaNames).map(([k,v])=>[v,k]));
+const formulaText=s=>String(s).replace(/evoquant\.[a-z-]+\/1|[a-zA-Z_][a-zA-Z_0-9]*/g,k=>word(formulaNames,k));
+function formulaInput(value){
+  return value.replace(/[（），：＞＜]/g,c=>"(),:><"["（），：＞＜".indexOf(c)])
+    .replace(/[\u4e00-\u9fff]+/g,t=>t.replace(/且|或|非/g,m=>" "+formulaCodes[m]+" ").split(" ").map(k=>word(formulaCodes,k)).join(" ")).replace(/ +/g," ");
+}
+const templates=[
+  ["均线突破与动量确认","close > sma(p_period) and momentum(5) > 0"],
+  ["均线趋势","close > sma(p_period)"],
+  ["均线与相对强弱过滤","close > sma(p_period) and rsi(5) < 80"],
+  ["指数均线与低波动","close > ema(p_period) and volatility(5) < 0.02"]
+];
+function preset(id,i){
+  if(i==="")return;
+  writeDraft(id,"expression",templates[Number(i)][1]);render();
+}
+function strategyField(id,key,v,prefix){
+  const field=(title,body)=>'<div class="tool-field"><label>'+title+'</label>'+body+'</div>';
+  if(key==="expression"){
+    return field("策略模板",'<select aria-label="策略模板" data-action="'+id+'" onchange="preset(this.dataset.action,this.value)"><option value="">自定义条件</option>'+
+      templates.map(([label,expr],i)=>'<option value="'+i+'" '+(expr===v?"selected":"")+'>'+label+'</option>').join("")+'</select>')+
+      '<div class="formula">'+field("入场条件（可直接修改）",'<textarea rows="2" '+prefix+' oninput="writeDraft(this.dataset.action,this.dataset.field,formulaInput(this.value))">'+esc(formulaText(v))+'</textarea>')+
+      '<small>条件成立时持有，否则空仓。可用“且”“或”组合条件。</small></div>';
+  }
+  if(key==="catalog")return field("策略组及备选周期",'<textarea rows="8" '+prefix+' oninput="writeDraft(this.dataset.action,this.dataset.field,formulaInput(this.value))">'+esc(formulaText(v))+'</textarea>');
+  const grid=key==="grid";
+  const value=String(v).replace(/^\{"p_period":\[?/, "").replace(/\]?\}$/, "");
+  return field(grid?"备选周期（用逗号分隔）":"均线周期（期）",'<input '+prefix+' value="'+esc(value)+'" oninput="setPeriods(this)">');
+}
+function setPeriods(el){
+  const grid=el.dataset.field==="grid", s=el.value.replaceAll("，",",").trim();
+  const valid=(grid?/^\d+(?:\s*,\s*\d+)*$/:/^\d+$/).test(s)&&s.split(",").every(x=>Number(x)>=1&&Number(x)<=120);
+  el.setCustomValidity(valid?"":"请输入一至一百二十之间的整数周期");
+  writeDraft(el.dataset.action,el.dataset.field,valid?JSON.stringify({p_period:grid?s.split(",").map(Number):Number(s)}):"");
+}
+function setAsOf(el){
+  const value=el.value;
+  writeDraft(el.dataset.action,el.dataset.field,value?value+(value.length===16?":00":"")+"Z":"");
+}
+let onlineMarket=false, marketSymbol="600519.SS", marketGeneration=0, marketTimer, marketPaused=false;
+function onlineInput(id){
+  return onlineMarket && catalog[id]?.fields.some(f=>f.key==="csv"&&!f.required);
+}
+function changeMarket(value){
+  marketSymbol=value.trim().toUpperCase();
+  $("marketCode").value=marketSymbol;
+  refreshMarket();
+}
+function pauseMarket(button){
+  marketPaused=!marketPaused;
+  button.textContent=marketPaused?"恢复刷新":"暂停刷新";
+  refreshMarket();
+}
+async function refreshMarket(){
+  clearTimeout(marketTimer);
+  const generation=++marketGeneration;
+  const note=$("marketNote"), price=$("marketPrice");
+  price.textContent=marketSymbol;
+  note.textContent=marketPaused?"已暂停查询":"正在获取报价…";
+  if(marketPaused)return;
+  if(page===2){marketTimer=setTimeout(refreshMarket,60000);return}
+  try{
+    const q=await window.pywebview.api.market_quote(marketSymbol);
+    if(generation!==marketGeneration)return;
+    if(q.error){note.textContent=q.error;return}
+    const units={CNY:"元",USD:"美元",HKD:"港元",JPY:"日元",EUR:"欧元"};
+    price.textContent=marketSymbol+"　"+q.price+" "+(units[q.currency]||q.currency);
+    const time=new Date(q.stamp*1000);
+    note.textContent=(Date.now()-time>120000?"休市或延迟 · ":"报价时间 · ")+time.toLocaleString("zh-CN")+
+      (q.through?"　日线截至 "+q.through:"　日线不足，仅供查看");
+  }catch(e){if(generation===marketGeneration)note.textContent="网络异常，稍后重试"}
+  finally{if(generation===marketGeneration)marketTimer=setTimeout(refreshMarket,60000)}
+}
 function inputHtml(id,f){
+  if(onlineInput(id)&&f.key==="profile")return "";
+  if(onlineInput(id)&&f.key==="csv")return '<small>使用顶部标的的已完成日线 · 通用模拟规则</small>';
   const v=formDraft(id)[f.key]??"",prefix='data-action="'+id+'" data-field="'+f.key+'"';
+  const shown=word(displayValues[f.key]||{},v);
   const update='oninput="writeDraft(this.dataset.action,this.dataset.field,this.value)"';
+  if(f.key==="as_of"&&f.label.includes("YYYY")){
+    const val=String(v).replace(/Z$/,"");
+    return '<div class="tool-field"><label>数据已知截至（世界时） *</label><input type="datetime-local" step="1" '+prefix+' value="'+esc(val)+'" oninput="setAsOf(this)"></div>';
+  }
+  if(["expression","parameters","grid","catalog"].includes(f.key)&&id.startsWith("strategy-"))return strategyField(id,f.key,v,prefix);
   let inner="";
   if(f.kind==="file"||f.kind==="folder"){
     inner='<div class="field-file"><small>'+esc(fileNames[id+"|"+f.key]||"未选择")+'</small><button '+prefix+' onclick="pickFile(this.dataset.action,this.dataset.field)" '+(ready&&!busy?'':'disabled')+'>选择…</button>'+(!v&&sharedSource[f.key]?'<button '+prefix+' onclick="reuseSource(this.dataset.action,this.dataset.field)">沿用</button>':'')+(v?'<button '+prefix+' onclick="clearFile(this.dataset.action,this.dataset.field)">清除</button>':'')+'</div>';
   }else if(f.kind==="choice"||f.kind==="run"){
-    inner='<select '+prefix+' '+update+'><option value="">请选择</option>'+opts(f).map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join("")+'</select>';
+    inner='<select '+prefix+' '+update+'><option value="">请选择</option>'+opts(f).map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+' >'+esc(f.kind==="run"?runLabel(x):chinese(x))+'</option>').join("")+'</select>';
   }else if(f.kind==="textarea"){
     inner='<textarea '+prefix+' '+update+' rows="4">'+esc(v)+'</textarea>';
   }else{
-    inner='<input type="text" '+prefix+' '+update+' value="'+esc(v)+'" '+(f.kind==="int"?'inputmode="numeric"':f.kind==="decimal"?'inputmode="decimal"':'')+'>';
+    inner='<input type="text" '+prefix+' '+update+' value="'+esc(shown)+'" '+(f.kind==="int"?'inputmode="numeric"':f.kind==="decimal"?'inputmode="decimal"':'')+'>';
   }
-  return '<div class="tool-field"><label>'+esc(f.label)+(f.required?" *":"")+'</label>'+inner+'</div>';
+  return '<div class="tool-field"><label>'+esc(chinese(f.label))+(f.required?" *":"")+'</label>'+inner+'</div>';
 }
 const advancedKeys=new Set(["initial_cash","fee_fixed","fee_bps","slippage_bps","max_allocation","max_drawdown","max_volume_fraction","rebalance_every","max_asset_weight","training"]);
 function selectAction(id){
@@ -822,15 +1083,20 @@ function selectAction(id){
   currentAction[tool]=id;
   render();
 }
-function safeCell(x){return esc(x&&typeof x==="object"?JSON.stringify(x):x);}
+function safeCell(x){
+  if(x==null)return "—";
+  const text=typeof x==="object"?JSON.stringify(x):String(x);
+  if(/\b(sma|ema|lag|rsi|volatility|momentum)\(/.test(text))return esc(formulaText(text));
+  return esc(text.split(" / ").map(part=>word(terms,part)).join(" / "));
+}
 const curveSelections={};
 function curveDisplay(id,series){
   const selection=curveSelections[id]||{series:0,point:-1}, n=Math.min(selection.series,series.length-1);
   const c=series[n], p=c.points, index=selection.point<0?p.length-1:Math.min(selection.point,p.length-1);
   const q=p[index], coords=p.map(x=>(25+x.x*.95)+","+(155-x.y*.13)).join(" ");
   return '<div class="verified-chart"><div class="row"><strong>模拟权益 · 已复验观察点</strong><select aria-label="权益情景" data-curve-series="'+esc(id)+'" onchange="chooseCurve(this.dataset.curveSeries,this.value)">'+
-    series.map((x,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(x.name)+'</option>').join("")+'</select></div>'+
-    '<small>'+esc(c.unit)+' · '+p.length+'/'+c.total+' 个观察点（长序列保留分段极值） · 非实盘</small>'+
+    series.map((x,i)=>'<option value="'+i+'" '+(i===n?'selected':'')+'>'+esc(chinese(x.name))+'</option>').join("")+'</select></div>'+
+    '<small>'+esc(chinese(c.unit))+' · '+p.length+'/'+c.total+' 个观察点（长序列保留分段极值） · 非实盘</small>'+
     '<svg viewBox="0 0 1000 185" preserveAspectRatio="none" role="img" aria-label="已复验模拟权益曲线"><path d="M25 25V155H975" stroke="#435265" fill="none"/><polyline points="'+coords+'" stroke="#5addb7" fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line id="curve-marker-'+id+'" x1="'+(25+q.x*.95)+'" x2="'+(25+q.x*.95)+'" y1="25" y2="155" stroke="#d3a75d" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'+
     '<input aria-label="查看观察点" data-curve-point="'+esc(id)+'" type="range" min="0" max="'+(p.length-1)+'" step="1" value="'+index+'" oninput="inspectCurve(this.dataset.curvePoint,this.value)">'+
     '<div class="chart-reading" id="curve-reading-'+id+'">'+esc(q.at)+' · 权益 '+esc(q.equity)+' · 原始第 '+(q.index+1)+' 点</div><small>区间最小 '+esc(c.low)+' / 最大 '+esc(c.high)+'；横轴为观察顺序，连接线不代表区间成交。</small></div>';
@@ -866,11 +1132,11 @@ function briefView(d,chosen=-1){
     const n=a.score||0;
     return '<button class="axis '+(chosen===i?'on':'')+'" onclick="pickAxis('+(i===chosen?-1:i)+')"><span>'+esc(a.label)+'</span><i><span style="left:'+(50+Math.min(n,0)/2)+'%;width:'+Math.abs(n)/2+'%;background:'+tone(n)+'"></span></i><b style="color:'+tone(n)+'">'+signed(a.score)+'</b></button>';
   }).join("");
-  const list=events.map(t=>'<article><b style="color:'+tone(t.score)+'">'+signed(t.score)+'</b><strong>'+esc(t.title)+'</strong><small>'+esc(t.label)+' · '+esc(t.source)+' · '+esc(t.available.slice(0,16).replace("T"," "))+' UTC 可用</small></article>').join("");
+  const list=events.map(t=>'<article><b style="color:'+tone(t.score)+'">'+signed(t.score)+'</b><strong>'+esc(chinese(t.title))+'</strong><small>'+esc(t.label)+' · '+esc(t.source)+' · '+esc(t.available.slice(0,16).replace("T"," "))+' 世界时 可用</small></article>').join("");
   const q=d.summary;
   const report=q?'<div class="review-strip"><article><small>行业事件信号 · '+q.industry_events+' 条</small><strong>'+esc(q.industry)+'</strong><small>仅汇总来源判断</small></article>'+
     '<article><small>分歧与缺口</small><strong>'+esc(q.conflicts.join("、")||"无方向分歧")+'</strong><small>缺失 '+esc(q.missing.join("、")||"无")+' · 未评分 '+q.unrated+' 条</small></article>'+
-    '<article><small>样本外稳定性</small><strong>'+esc(d.robustness?.status||"未运行")+'</strong><small>'+esc(d.robustness?.checks.map(c=>c.gap+" 日隔离 "+c.passed+"/"+c.windows.length).join(" · ")||d.learning_wait||"设置 CGK 回执预算后检查")+'</small></article></div>':"";
+    '<article><small>样本外稳定性</small><strong>'+esc(d.robustness?.status||"未运行")+'</strong><small>'+esc(d.robustness?.checks.map(c=>c.gap+" 日隔离 "+c.passed+"/"+c.windows.length).join(" · ")||d.learning_wait||"设置 学习回执预算后检查")+'</small></article></div>':"";
   const val=d.valuation;
   const multiples=val?'<div class="review-strip">'+[["市盈率",val.pe],["市净率",val.pb]].map(([label,v])=>
     '<article><small>'+label+' · '+esc(val.industry)+'</small><strong>'+ (v.multiple==null?"—":v.multiple+" 倍")+
@@ -884,11 +1150,11 @@ function briefView(d,chosen=-1){
   let lineage="";
   if(e?.mining){
     lineage='<details open><summary>因子挖掘 · '+e.mining.candidates+' 个候选 · 已测子代 '+(e.measured||0)+' 个 · 淘汰 '+(e.rejected||0)+' 个</summary>'+
-      e.mining.parents.map(p=>'<p class="note">'+esc(p.expression)+'　→　周期 '+esc(p.periods.join(" / "))+'</p>').join("")+
-      '<small>暂选 '+esc(e.provisional?.spec?.expression||"暂无稳定候选")+' · 未读取留出结果，不执行交易</small></details>';
+      e.mining.parents.map(p=>'<p class="note">'+esc(formulaText(p.expression))+'　→　周期 '+esc(p.periods.join(" / "))+'</p>').join("")+
+      '<small>暂选 '+esc(formulaText(e.provisional?.spec?.expression||"暂无稳定候选"))+' · 未读取留出结果，不执行交易</small></details>';
   }
   if(d.paper?.protection)meta+="低换手趋势 · 保护价 "+(Number(d.paper.protection.stop)?money(d.paper.protection.stop):"—")+"　";
-  if(d.learning)meta+='CGK 新增 '+d.learning.new_training_receipts+' 条 · 拦截 '+d.learning.quality_blocked_folds+' 窗';
+  if(d.learning)meta+='学习新增 '+d.learning.new_training_receipts+' 条 · 拦截 '+d.learning.quality_blocked_folds+' 窗';
   return '<div class="brief-head"><div><h2>'+esc(d.name)+'　<small>'+esc(d.symbol)+'</small></h2><small>'+esc(d.mode)+(d.source===d.mode?'':' · '+esc(d.source))+' · 截至 '+esc(d.as_of)+'</small></div><div><small>证据覆盖　</small><b>'+d.coverage+' / 6</b></div></div>'+
     report+multiples+history+lineage+(d.online?'<small>在线快照 · 获取时距截止 '+d.feed_age_seconds+' 秒</small>':'')+
     (d.probe_wait?'<p class="note">'+esc(d.probe_wait)+'</p>':'')+(meta?'<p class="note">'+esc(meta)+'</p>':'')+
@@ -911,12 +1177,12 @@ function managedView(d){
  const x=d.last,m=d.metrics,r=x.regime;
  const decision={timing_cash:"择时清仓",time_exit:"持有到期",stop_loss:"动态止损",trailing_profit:"移动止盈",drawdown_stop:"回撤停机",entry:"开仓",trend_exit:"趋势退出",rebalance:"调仓"};
  const label=v=>decision[v]||"组合调仓";
- const cards=[["账户净值 · "+d.currency,money(x.equity_minor/100),"现金 "+money(x.cash_minor/100)],["累计净收益",percent(m.net_return),"费用及滑点 "+money((m.fees_minor+m.slippage_minor)/100)],["当前仓位",percent(x.gross),"上限 "+percent(r.gross)+" · 单标的 "+percent(r.single)],["最大回撤",percent(m.max_drawdown),"停机线 "+percent(d.limits.drawdown)]];
+ const cards=[["账户净值 · "+chinese(d.currency),money(x.equity_minor/100),"现金 "+money(x.cash_minor/100)],["累计净收益",percent(m.net_return),"费用及滑点 "+money((m.fees_minor+m.slippage_minor)/100)],["当前仓位",percent(x.gross),"上限 "+percent(r.gross)+" · 单标的 "+percent(r.single)],["最大回撤",percent(m.max_drawdown),"停机线 "+percent(d.limits.drawdown)]];
  const positions=Object.entries(x.positions).map(([name,n])=>{
    const g=x.protection[name];
    return [name,n,...(d.tier==="动态择时"?[g.held_sessions+" / "+r.hold_limit]:[]),percent(x.weights[name]),n?money(g.average_fill):"—",n?money(g.peak):"—",n?money(g.stop):"—",g.trigger?label(g.trigger):g.cooldown?"冷却 "+g.cooldown+" 日":n?"监测中":"空仓"];
  });
- const table=(cols,rows)=>'<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(a=>'<tr>'+a.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ const table=(cols,rows)=>'<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(chinese(c))+'</th>').join("")+'</tr></thead><tbody>'+rows.map(a=>'<tr>'+a.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
  const orders=d.recent_orders.slice().reverse().map(o=>{
    const f=d.recent_fills.find(y=>y.symbol===o.symbol&&y.date===o.date&&y.side===o.side);
    return [o.date,o.symbol,o.side==="buy"?"买入":"卖出",label(o.decision),o.filled+" / "+o.requested,f?money(f.price_minor/100):"—",f?money(f.fee_minor/100):"—",({filled:"成交",partial:"部分成交",halted:"停牌"})[o.reason]||"资金、容量或风险受限"];
@@ -932,14 +1198,70 @@ function managedView(d){
 function secondsTable(rows){
   if(!rows.length)return empty("无模拟成交");
   const cols=Object.keys(rows[0]);
-  return '<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><small>最近 30 笔模拟成交</small>';
+  return '<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(chinese(c))+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><small>最近 30 笔模拟成交</small>';
+}
+function serviceReview(report){
+  const remote=report.schema==="evoquant.service-summary/1";
+  const job=remote?report.state:report;
+  const labels={disabled:"已停用",scheduled:"等待运行",completed:"已完成",unchanged:"行情未变化",retry:"等待重试"};
+  const timeText=value=>value?new Date(value*1000).toISOString().slice(0,19).replace("T"," "):"暂无";
+  const overdue=job.enabled&&job.next>0&&Date.now()/1000>job.next+60;
+  const note=remote&&report.stale?"服务器摘要已过期，请重新同步。":overdue?"检查已延迟，请核对服务进程和日志。":
+    job.status==="retry"?"输入或研究检查失败，自动重试期间保留上次成功报告。":
+    job.decision==="paused"?"模型已暂停，需人工复核。":"状态只反映最近一次记录，不代表行情实时有效。";
+  const metrics=[["完成轮次",job.runs],["连续失败",job.failures]];
+  if(!remote)metrics.push(["重复跳过",job.skipped??0],["恢复次数",job.recoveries??0]);
+  const detail=[["上次检查",timeText(job.checked)],["下次检查",job.enabled&&!job.next?"等待首次检查":timeText(job.next)],
+    ["上次成功",timeText(job.completed)],["最近决策",job.decision?chinese(job.decision):"暂无"]];
+  if(remote)detail.push(["摘要导出",timeText(report.exported)],["服务器身份","未经认证"]);
+  else detail.push(["统计起点",timeText(job.counted_since)],["累计检查失败",job.failed_checks??0]);
+  return '<div class="forecast"><h3>'+(remote?"服务器摘要":"本机计划")+' · '+esc(labels[job.status])+'</h3>'+
+    '<p class="note">'+note+'</p><div class="forecast-grid">'+metrics.map(([k,v])=>'<article><small>'+k+'</small><strong>'+esc(v)+'</strong></article>').join("")+
+    '</div><dl>'+detail.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join("")+'</dl>'+
+    '<small>以上时间为世界时 · 仅模拟研究</small></div>'+
+    '<details class="result-json"><summary>原始运行记录</summary><pre>'+esc(JSON.stringify(report,null,2))+'</pre></details>';
+}
+function historyReview(report,rows){
+  const audit=report.prospective;
+  const stamp=audit.latest;
+  let html='<div class="forecast"><h3>'+esc(chinese(report.symbol))+' · 前瞻验证</h3>'+
+    '<p class="note">最新行情 '+esc(report.forward.through)+'　·　'+
+    (stamp?'最近登记 '+esc(stamp.issued.slice(0,16).replace("T"," "))+' 世界时':'尚未登记，请先更新行情')+'</p>';
+  if(stamp&&!stamp.forecasts.length&&stamp.age_days>7)html+='<p class="warn">行情滞后超过七天，已暂停新增预测。</p>';
+  html+='<div class="forecast-grid">'+audit.scores.map(s=>{
+    const p=s.pending;
+    return '<article><small>未来 '+s.horizon+' 期 · 待验证上涨概率</small><strong>'+
+      (p?percent(p.probability):'暂无')+'</strong><p>登记 '+s.issued+'　到期计分 '+s.scored+'　排除补录 '+s.excluded_backfill+'</p>'+
+      '<small>'+(p?'预测起点 '+esc(p.through)+'<br>':'')+(s.scored?'平均概率误差 '+s.brier.toFixed(5)+'　中性基准 0.25':'暂无到期评分')+'</small></article>';
+  }).join("")+'</div><p class="note">按有效观察点计期。仅记录本机时间，未经独立认证。历史回放不计入前瞻评分。</p>';
+  const groups=new Map();
+  for(const row of rows){
+    if("前瞻期数" in row||"预测台账" in row)continue;
+    const cols=Object.keys(row), key=cols.join("|");
+    if(!groups.has(key))groups.set(key,{cols,items:[]});
+    groups.get(key).items.push(row);
+  }
+  html+='<h3>历史研究</h3>';
+  for(const {cols,items} of groups.values()){
+    const title=({"开始":"来源与时间","标的":"数据范围","观察期":"增量学习","独立重训观察期":"分窗重训",
+      "预测观察期":"冻结模型","专家组合周期":"专家组合","诊断周期":"信号筛选"})[cols[0]]||cols[0];
+    html+='<details><summary>'+title+'</summary>'+items.map(row=>'<dl>'+cols.map(k=>{
+      const v=row[k];
+      const shown=k==="来源"?"公开行情（网址见原始记录）":k==="标的"?chinese(v):k==="获取时间"?String(v).slice(0,16).replace("T"," ")+" 世界时":
+        typeof v==="number"&&!Number.isInteger(v)?v.toFixed(5):v;
+      return '<div><dt>'+esc(k)+'</dt><dd>'+safeCell(shown)+'</dd></div>';
+    }).join("")+'</dl>').join("")+'</details>';
+  }
+  return html+'</div><details class="result-json"><summary>原始验证记录</summary><pre>'+esc(JSON.stringify(report,null,2))+'</pre></details>';
 }
 function actualResult(id){
   const result=toolResults[id];
   if(!result)return '<div class="empty">尚未执行本地操作。选择输入后运行，不展示虚构结果。</div>';
   if(!result.ok)return '<p class="down">未接受结果：'+esc(result.error)+'</p>';
   const v=result.result||{},d=v.data||{},rows=Array.isArray(v.rows)?v.rows:[];
-  if(id==="seconds")return '<div class="brief-head"><div><h2>'+esc(d.symbol)+' · 秒级模拟</h2><small>标记权益 '+money(d.marked_equity)+' '+esc(d.currency)+' · 手续费 '+money(d.fees)+' · 未平数量 '+esc(d.position)+'</small></div><b>'+(d.risk_stop?"停机":d.fill_count+" 笔成交")+'</b></div><p class="note">报价断档 '+d.gaps+' 次 · 待执行 '+esc(d.pending||"无")+' · 模拟账单 '+esc(d.text_report)+'</p>'+secondsTable(rows);
+  if(["evoquant.shadow-service/1","evoquant.service-summary/1"].includes(d.report?.schema))return serviceReview(d.report);
+  if(id==="public-history"&&d.report?.prospective)return historyReview(d.report,rows);
+  if(id==="seconds")return '<div class="brief-head"><div><h2>'+esc(d.symbol)+' · 秒级模拟</h2><small>标记权益 '+money(d.marked_equity)+' '+esc(chinese(d.currency))+' · 手续费 '+money(d.fees)+' · 未平数量 '+esc(d.position)+'</small></div><b>'+(d.risk_stop?"停机":d.fill_count+" 笔成交")+'</b></div><p class="note">报价断档 '+d.gaps+' 次 · 待执行 '+esc(d.pending||"无")+' · 模拟账单 '+esc(d.text_report)+'</p>'+secondsTable(rows);
   if(id==="cn-daily"){
     const rows=d.candidates||[],alerts=d.alerts||[];
     return '<h3>'+esc(d.session)+' · '+esc(d.phase)+' · '+rows.length+' 只候选</h3>'+
@@ -955,13 +1277,13 @@ function actualResult(id){
   }
   if(id==="market-basket"){
     const x=d.last;
-    return '<p class="note">'+esc(d.market)+' · '+esc(x.date)+(d.synthetic?' · 人工样本模拟 · ':' · 离线模拟 · ')+esc(d.currency)+(x.weak_basket?' · 组合弱势，目标空仓':'')+'</p><p>权益 '+money(x.equity)+'　可用资金 '+money(x.available)+'　累计费用 '+money(d.fees)+'</p><p>实际持仓 '+x.count+' / 目标 '+x.slots+'　单标的预算 '+money(x.single)+'　累计成交 '+d.fill_count+'</p><p>'+Object.entries(d.positions).map(([k,q])=>esc(k)+' × '+esc(q)).join('　')+'</p>'+d.fills.slice().reverse().map(f=>'<p class="note">'+esc(f.date)+'　'+esc(f.symbol)+'　'+esc(f.side)+' '+esc(f.quantity)+' × '+money(f.price)+'　金额 '+money(f.value)+'　费用 '+money(f.fee)+'</p>').join('');
+    return '<p class="note">'+esc(d.market)+' · '+esc(x.date)+(d.synthetic?' · 人工样本模拟 · ':' · 离线模拟 · ')+esc(chinese(d.currency))+(x.weak_basket?' · 组合弱势，目标空仓':'')+'</p><p>权益 '+money(x.equity)+'　可用资金 '+money(x.available)+'　累计费用 '+money(d.fees)+'</p><p>实际持仓 '+x.count+' / 目标 '+x.slots+'　单标的预算 '+money(x.single)+'　累计成交 '+d.fill_count+'</p><p>'+Object.entries(d.positions).map(([k,q])=>esc(k)+' × '+esc(q)).join('　')+'</p>'+d.fills.slice().reverse().map(f=>'<p class="note">'+esc(f.date)+'　'+esc(f.symbol)+'　'+esc(f.side)+' '+esc(f.quantity)+' × '+money(f.price)+'　金额 '+money(f.value)+'　费用 '+money(f.fee)+'</p>').join('');
   }
   if(id==="managed")return managedView(d);
   if(id==="vps-brief")return '<div id="briefPanel">'+briefView(d)+'</div>';
-  let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+esc(d.path||"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
+  let h='<div class="row"><strong class="up">本地操作完成</strong><small>'+(d.path?"报告已保存":"无新增报告目录")+(d.verified===true?' · 已复验':' · 状态见实际结果')+'</small></div>';
   if(id==="learn-seconds"){
-    h+='<div class="brief-head"><div><h2>'+esc(d.decision)+'</h2><small>已完成 '+rows.length+' / 12 · 本轮新增 '+d.new_trials+' · 仅离线研究</small></div></div>';
+    h+='<div class="brief-head"><div><h2>'+esc(chinese(d.decision))+'</h2><small>已完成 '+rows.length+' / 12 · 本轮新增 '+d.new_trials+' · 仅离线研究</small></div></div>';
     if(d.selected)h+='<p>压力 '+d.selected.pressure+'% · 持有 '+(d.selected.holding?d.selected.holding+' 秒':'动态')+' · 留出检验 '+esc(d.holdout_gate)+'</p>';
     if(d.control)h+='<p class="note">留出净损益（基础 / 双费） · 入选方案 '+(d.holdout?d.holdout.map(x=>money(x.net)).join(" / "):"空仓 0 / 0")+' · 固定对照 '+d.control.map(x=>money(x.net)).join(" / ")+'</p>';
   }
@@ -971,10 +1293,10 @@ function actualResult(id){
   if(v.truncated)h+='<p class="note">界面摘录限制；完整结果保存在引擎输出的本地记录中。未显示部分不代表缺失数据。</p>';
   if(rows.length){
     const cols=Array.isArray(v.columns)&&v.columns.length?v.columns:[...new Set(rows.flatMap(r=>Object.keys(r)))];
-    h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+    h+='<div class="table-scroll"><table class="result-table"><thead><tr>'+cols.map(c=>'<th>'+esc(chinese(c))+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+safeCell(r[c])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
   }
   if(Array.isArray(v.curves)&&v.curves.length) h+=curveDisplay(id,v.curves);
-  h+='<details class="result-json" '+(rows.length?'':'open')+'><summary>实际结果与验证证据</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
+  h+='<details class="result-json"><summary>原始记录与验证证据（保留原始字段）</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details>';
   return h;
 }
 const commonTests=new Set(["backtest","strategy-one","strategy-grid","strategy-robust","strategy-family"]);
@@ -983,11 +1305,13 @@ function commonField(f){
 }
 function submission(id){
   const values={...formDraft(id)};
+  if(id==="strategy-one"&&!values.expression.includes("p_period"))values.parameters="{}";
   const owner=sharedAliases[catalog[id].tool];
   if(owner)values.alias=formDraft(owner).alias;
   if(commonTests.has(id)){
     for(const f of catalog[id].fields.filter(commonField))values[f.key]=formDraft("backtest")[f.key];
   }
+  if(onlineInput(id))values.market_symbol=marketSymbol;
   return values;
 }
 function toolPage(){
@@ -997,10 +1321,10 @@ function toolPage(){
   if(keys.includes("simulation")&&catalog.backtest){
     const fields=catalog.backtest.fields.filter(commonField);
     const inputs=advanced=>fields.filter(f=>advancedKeys.has(f.key)===advanced).map(f=>inputHtml("backtest",f)).join("");
-    shared='<section class="shared-inputs"><h2>工坊与趋势回测 · 共用行情</h2><div class="tool-form">'+inputs(false)+
-      '</div><details class="advanced-form"><summary>共用模拟资金、费用与风险约束</summary><div class="tool-form">'+inputs(true)+'</div></details></section>';
+    shared='<section class="shared-inputs"><h2>第一步　确认研究设置</h2><p class="note">下方两种回测共用行情和资金设置。</p><div class="tool-form">'+inputs(false)+
+      '</div><details class="advanced-form"><summary>调整资金、手续费和风险上限（可选）</summary><div class="tool-form">'+inputs(true)+'</div></details></section>';
   }
-  return shared+'<div class="paired">'+keys.map(key=>'<article id="panel-'+key+'">'+toolPanel(key)+'</article>').join("")+'</div>';
+  return shared+(shared?'<h2 class="guide">第二步　选择一种回测方式 <small>运行后在对应方案下查看结果</small></h2>':'')+'<div class="paired">'+keys.map(key=>'<article id="panel-'+key+'">'+toolPanel(key)+'</article>').join("")+'</div>';
 }
 // These operations use one local ledger or batch, but each requires an explicit click.
 const sharedAliases={paper:"paper-create",batch:"batch-create"};
@@ -1024,10 +1348,10 @@ function changeAlias(tool,value){
 function workflowSteps(tool){
   return workflowActions(tool).map(([id,a])=>{
     const fields=a.fields.filter(f=>f.key!=="alias").map(f=>inputHtml(id,f)).join("");
-    const result=toolResults[id]?'<div class="tool-result"><small>上次执行结果</small>'+actualResult(id)+'</div>':"";
-    return '<div class="workflow-step"><p class="note">'+esc(a.detail)+'</p><div class="tool-form">'+fields+
+    const result=toolResults[id]?'<div class="tool-result"><small>上次执行结果</small>'+(toolResults[id].result?.market_source?'<p class="note">'+esc(toolResults[id].result.market_source)+'</p>':"")+actualResult(id)+'</div>':"";
+    return '<div class="workflow-step"><p class="note">'+esc(onlineInput(id)&&id==="preview"?"自动校验上方标的的历史日线，使用通用模拟规则。":chinese(a.detail))+'</p><div class="tool-form">'+fields+
       '</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+
-      (ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button></div>'+result+'</div>';
+      (ready&&!busy?'':'disabled')+'>'+esc(chinese(a.title))+'</button></div>'+result+'</div>';
   }).join("");
 }
 function workflowPanel(tool){
@@ -1036,7 +1360,7 @@ function workflowPanel(tool){
   if(owner){
     const alias=catalog[owner].fields.find(f=>f.key==="alias");
     header+='<label>'+esc(alias.label)+' *<input type="text" data-field="alias" data-tool="'+tool+
-      '" oninput="changeAlias(this.dataset.tool,this.value)" value="'+esc(formDraft(owner).alias)+'" '+(busy?'disabled':'')+'></label>'+
+      '" oninput="changeAlias(this.dataset.tool,this.value===&quot;默认账本&quot;?&quot;default&quot;:this.value)" value="'+esc(formDraft(owner).alias==="default"?"默认账本":formDraft(owner).alias)+'" '+(busy?'disabled':'')+'></label>'+
       '<small>以下操作共用此标识。切换时清除本页对应的文件选择和结果。</small>';
   }
   return '<section>'+header+'<div id="steps-'+tool+'">'+workflowSteps(tool)+'</div></section>';
@@ -1053,14 +1377,14 @@ function toolPanel(tool){
   const a=catalog[id], fields=a.fields.filter(f=>!commonTests.has(id)||!commonField(f));
   const normal=fields.filter(f=>!advancedKeys.has(f.key)&&(!mode||
     (f.key!=="target"||mode==="VPS 在线拉取")&&(f.key!=="brief"||mode==="本地快照"))), advanced=fields.filter(f=>advancedKeys.has(f.key));
-  let b='<section><div class="tool-head"><div><h2>'+esc(title)+'</h2><p class="note">'+esc(a.detail)+'</p></div><select aria-label="'+esc(title)+'操作类型" onchange="selectAction(this.value)">';
+  let b='<section><div class="tool-head"><div><h2>'+esc(title)+'</h2><p class="note">'+esc(onlineInput(id)&&id==="preview"?"自动校验上方标的的历史日线，使用通用模拟规则。":chinese(a.detail))+'</p></div><select aria-label="'+esc(title)+'操作类型" onchange="selectAction(this.value)">';
   for(const [label,isAdvanced] of [["常用操作",false],["高级研究 / 导出",true]]){
     const entries=actions.filter(([,a])=>Boolean(a.advanced)===isAdvanced);
-    if(entries.length)b+='<optgroup label="'+label+'">'+entries.map(([key,item])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+esc(item.title)+'</option>').join("")+'</optgroup>';
+    if(entries.length)b+='<optgroup label="'+label+'">'+entries.map(([key,item])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+esc(chinese(item.title))+'</option>').join("")+'</optgroup>';
   }
   b+='</select></div><div class="tool-form">'+normal.map(f=>inputHtml(id,f)).join("");
   if(advanced.length)b+='<details class="advanced-form"><summary>模拟资金、费用与风险约束</summary><div class="tool-form">'+advanced.map(f=>inputHtml(id,f)).join("")+'</div></details>';
-  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(a.title)+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='vps-brief'?'仅选择 VPS 在线拉取时联网':id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'显式执行 · 本地离线'))+'</small></div></section>';
+  b+='</div><div class="runbar"><button class="primary" data-action="'+id+'" onclick="runTool(this.dataset.action)" '+(ready&&!busy?'':'disabled')+'>'+esc(chinese(a.title))+'</button><small class="'+(busy?'tool-busy':'')+'">'+(busy?'任务执行中 · 中间工作区仍可切换':(id==='public-history'?'更新时联网，复验仅读本机':id==='vps-brief'?'选择服务器在线拉取时联网':id==='quote-poll'||id==='update-check'?'显式联网 · 仅公开数据':'本机运行'))+'</small></div></section>';
   if(tool==="history"&&id==="task-history")b+='<p class="note">历史回执不是已复验报告。选择“历史报告独立复验”手动核对；未知状态不自动重跑。</p>';
   if(id==="cn-daily")b+='<button data-id="cn-daily" onclick="dailyAuto=!dailyAuto;render();if(dailyAuto)runTool(this.dataset.id)">'+(dailyAuto?'停止刷新':'每 15 秒刷新当前页面')+'</button>';
   if(id==="managed")b=tierGuide(formDraft(id).tier)+b;
@@ -1069,7 +1393,7 @@ function toolPanel(tool){
     b+='<section style="margin-top:12px" class="row"><div><h2>在线研究任务</h2><small>仅在本页可见时运行 · 每轮 60 秒间隔 · 锁定格式 CN_A/600000.SH</small></div><button class="primary" onclick="toggleBrief()" '+(!watch&&(!ready||busy)?'disabled':'')+'>'+(watch?'停止后续任务 · 剩余 '+watch.left+' 轮':'启动 6 轮任务')+'</button></section>';
   }
   if(tool==="live"&&id==="quote-poll")b+='<section style="margin-top:16px"><div class="row"><small>低频高级 · 仅当前行情页面可见且不忙时轮询公开接口；缓存退避照常生效。</small><label style="margin:0;white-space:nowrap"><input type="checkbox" style="display:inline;width:auto;margin:0 6px" '+(autoQuote?'checked':'')+' onchange="setQuoteAuto(this.checked)">自动刷新 (5 秒)</label></div></section>';
-  return b+(toolResults[id]?'<section class="tool-result"><h2 style="margin-bottom:14px">上次执行结果 · '+esc(a.title)+'</h2>'+actualResult(id)+'</section>':"");
+  return b+(toolResults[id]?'<section id="result-'+id+'" class="tool-result"><h2 style="margin-bottom:14px">执行结果 · '+esc(chinese(a.title))+'</h2>'+(toolResults[id].result?.market_source?'<p class="note">'+esc(toolResults[id].result.market_source)+'</p>':"")+actualResult(id)+'</section>':"");
 }
 async function pickFile(id,key){
   if(!ready||busy)return;
@@ -1080,10 +1404,10 @@ function reuseSource(id,key){const r=sharedSource[key];if(!r)return;writeDraft(i
 function clearFile(id,key){writeDraft(id,key,"");delete fileNames[id+"|"+key];render();}
 async function loadCatalog(){
   if(!ready)return;
-  try{const x=await window.pywebview.api.tool_catalog();catalog=x.actions;runs=x.runs;updateStatus=x.updates||{};}catch(e){message("无法加载本地操作目录")}
+  try{const x=await window.pywebview.api.tool_catalog();catalog=x.actions;onlineMarket=!!x.onlineMarket;runs=x.runs;updateStatus=x.updates||{};}catch(e){message("无法加载本地操作目录")}
 }
 function setQuoteAuto(enabled){
-  if(enabled&&!confirm("启用当前行情页面的公开 OKX 定时只读刷新？不连接账户、不交易、不用于学习；离开该页面即不请求。"))enabled=false;
+  if(enabled&&!confirm("启用当前行情页面的公开 欧易 定时只读刷新？不连接账户、不交易、不用于学习；离开该页面即不请求。"))enabled=false;
   autoQuote=enabled;render();
 }
 let dailyAuto=false;
@@ -1109,7 +1433,17 @@ async function finishLocalJob(){
 }
 async function runTool(id,automated=false){
   if(!ready||busy||!catalog[id]||(!automated&&id==="vps-brief"&&watch))return;
+  if(id.startsWith("strategy-")){
+    const invalid=document.querySelector('#panel-strategy input:invalid');
+    if(invalid){invalid.reportValidity();return}
+    if(["strategy-one","strategy-grid","strategy-robust"].includes(id)){
+      const draft=formDraft(id);
+      if((id!=="strategy-one"||draft.expression.includes("p_period"))&&!draft[id==="strategy-one"?"parameters":"grid"]){message("请填写一至一百二十之间的整数周期");return}
+      if(id!=="strategy-one"&&!draft.expression.includes("p_period")){message("请在条件中使用“周期”，例如收盘价 > 均线(周期)");return}
+    }
+  }
   const submitted=submission(id);
+  if(Object.hasOwn(submitted,"market_symbol")&&marketPaused){message("请先恢复行情刷新");return}
   if(!automated&&(id==="quote-poll"||id==="update-check"||(id==="update-config"&&submitted.automatic==="开启"))&&!confirm("明确允许此只读公开网络操作？不会连接账户、下单、上传行情或安装软件。"))return;
   invalidateStatus(id);
   busy=true;render();
@@ -1119,28 +1453,122 @@ async function runTool(id,automated=false){
     else {if(automated){if(id==="cn-daily")dailyAuto=false;else autoQuote=false;message("自动刷新失败，已暂停") }else message(r.error||"任务失败");}
   }catch(e){toolResults[id]={ok:false,error:"本地引擎执行失败"};message("本地引擎执行失败")}
   finally{await finishLocalJob();}
+  if(!automated&&(id==="backtest"||id.startsWith("strategy-"))&&page===3){
+    const button=document.querySelector('.runbar [data-action="'+id+'"]');
+    button?.closest("article")?.querySelector(".tool-result")?.scrollIntoView({block:"nearest"});
+  }
 }
 let tradeMode="demo",tradeBusy=false;
 const tradeSessions={demo:{}};
+let fund={codes:"600519.SS,000001.SZ",cash:"100000",tier:"风险组合"},fundTimer,fundSeq=0,fundResult="",fundPause=false;
+const productNames=["保守","均衡","积极"];
+function weightInputs(){
+ return productNames.map((n,i)=>'<label>'+n+'产品（%）<input id="mix'+i+'" type="number" min="0" max="100" value="'+(fund.weights?.[n]??[30,50,20][i])+'"></label>').join("");
+}
+function productView(data,fresh){
+ const ps=data.products, unit=esc(chinese(data.report.currency));
+ const signed=x=>(x>0?"+":"")+money(x/100);
+ const tint=x=>x>0?"#ff9095":x<0?"#46d9bc":"#c8d7eb";
+ const total=k=>ps.reduce((s,p)=>s+p[k],0);
+ const capital=total("principal_minor"),value=total("estimate_minor"),gain=value-capital;
+ const cash=ps.reduce((s,p)=>s+p.report.last.cash_minor,0);
+ const colors=["#70c6ed","#a59cf9","#f3bd72"];
+ const cards=ps.map((p,i)=>{
+  const base=p.principal_minor, profit=p.estimate_minor-base, nav=p.nav_minor;
+  const lo=Math.min(base,...nav),hi=Math.max(base,...nav);
+  const y=v=>hi===lo?26:48-44*(v-lo)/(hi-lo);
+  const line=nav.map((v,j)=>j*280/(nav.length-1)+","+y(v)).join(" ");
+  const color=colors[productNames.indexOf(p.name)]||colors[i];
+  return '<article style="border-top:3px solid '+color+'"><div class="row" style="justify-content:space-between"><b>'+esc(p.name)+'组合</b><small>分配 '+p.weight+'%</small></div>'+
+    '<p>模拟投入　'+money(base/100)+'</p><small>估算累计盈亏</small><strong style="color:'+tint(profit)+'">'+signed(profit)+' <small style="color:inherit">'+percent(profit/base)+'</small></strong>'+
+    '<svg aria-label="收盘单位净值走势" viewBox="0 0 280 52" style="width:100%;height:68px" preserveAspectRatio="none"><path d="M0 '+y(base)+'H280" stroke="#52627b" stroke-dasharray="4 4"/><polyline points="'+line+'" stroke="'+color+'" stroke-width="2" fill="none"/></svg>'+
+    '<p>收盘单位净值　'+(nav.at(-1)/base).toFixed(4)+'</p><p>收盘累计盈亏　'+signed(nav.at(-1)-base)+'</p><p>最大回撤　'+percent(p.report.metrics.max_drawdown)+'</p>'+
+    '<small>仓位上限 '+percent(p.report.limits.gross)+'　停机线 '+percent(p.report.limits.drawdown)+'</small></article>';
+ }).join("");
+ return '<div class="brief-head"><div><small>组合估算总资产 · '+unit+' · '+(fresh?"报价两分钟内":"休市或报价延迟")+'</small><h2>'+money(value/100)+'</h2></div><div><small>模拟累计盈亏 · 含浮动盈亏</small><h2 style="color:'+tint(gain)+'">'+signed(gain)+'　'+percent(gain/capital)+'</h2></div></div>'+
+ '<p>投入本金　'+money(capital/100)+'　　 持仓估值　'+money((value-cash)/100)+'　　 可用现金　'+money(cash/100)+'</p>'+
+ '<div class="review-strip">'+cards+'</div><small>收盘净值走势　'+esc(data.start)+' 至 '+esc(data.report.last.date)+' · 虚线为初始净值 1.0000 · 含模拟交易成本，未计退出费用。各产品使用同一组标的，风险可能重叠。</small>';
+}
+let riskChoice="",manualFund=false;
+const riskPlans={"稳健":"保守 75% · 均衡 25%","均衡":"保守 30% · 均衡 50% · 积极 20%","进取":"均衡 30% · 积极 70%","动态":"动态择时 100% · 可空仓"};
+let riskSave=Promise.resolve();
+function chooseRisk(choice){
+ manualFund=choice==="自定义";
+ riskChoice=manualFund?"":choice;
+ const saved=riskChoice;
+ riskSave=riskSave.then(()=>window.pywebview.api.fund_preference(saved)).catch(()=>message("未能记住偏好，本次模拟仍可使用"));
+ fundPause=false;fundResult="";render();
+}
+function screeningView(data){
+ if(!data.preference)return "";
+ return '<h2>自动筛选与调度</h2><p class="note">按前收盘的趋势、动量、回撤与下行风险评分。得分仅在同一产品内比较，零分不入选。实际仓位受风控和模拟成交限制。</p>'+
+ data.products.map(p=>{
+   const s=p.report.screen;
+   if(!s)return '<p>等待足够日线</p>';
+   const rows=Object.entries(s.scores).sort((a,b)=>Number(b[1])-Number(a[1]));
+   return '<details '+(data.products.length===1?'open':'')+'><summary>'+esc(p.name)+' · '+p.lookback+' 日窗口 · '+esc(s.date)+' 调度 · '+rows.filter(x=>Number(x[1])>0).length+' 只通过筛选</summary>'+
+   '<div class="table-scroll"><table class="result-table"><thead><tr><th>候选标的</th><th>轮动得分</th><th>期末目标仓位</th><th>期末实际仓位</th></tr></thead><tbody>'+
+   rows.map(([key,v])=>'<tr><td>'+esc(data.candidates[data.quotes[key].symbol])+'　'+esc(key)+'</td><td>'+esc(v)+'</td><td>'+percent(p.report.last.target_weights[key])+'</td><td>'+percent(p.report.last.weights[key])+'</td></tr>').join("")+'</tbody></table></div></details>';
+ }).join("");
+}
+function fundPage(){
+ const tiers=["风险组合","防御","保守","均衡","积极","激进","动态","动态择时"];
+ return '<section class="shared-inputs"><div class="row"><h2>资金托管调度 · 模拟</h2><button onclick="fundPause=!fundPause;render()">'+(fundPause?"恢复刷新":"暂停刷新")+'</button></div>'+
+ '<h3>选择风险偏好</h3><div class="tool-tabs">'+[...Object.keys(riskPlans),"自定义"].map(n=>'<button class="'+((manualFund?n==="自定义":riskChoice===n)?"on":"")+'" onclick="chooseRisk(this.textContent)">'+n+'</button>').join("")+'</div>'+
+ (manualFund?'<p class="note">手动指定组合 · 十日均线信号</p>'+
+ '<div class="tool-form"><label>同币种标的（逗号分隔）<input id="fundCodes" value="'+esc(fund.codes)+'"></label><label>模拟本金<input id="fundCash" inputmode="numeric" value="'+esc(fund.cash)+'"></label><label>分配方案<select id="fundTier" onchange="toggleMix(this)">'+tiers.map(t=>'<option '+(fund.tier===t?'selected':'')+'>'+t+'</option>').join("")+'</select></label></div>'+
+ '<div class="tool-form" id="mixFields" style="display:'+(fund.tier==="风险组合"?"grid":"none")+'">'+weightInputs()+'</div>'+
+ '<button class="primary" onclick="applyFund()">应用并重算</button>':
+ '<p><b>'+esc(riskPlans[riskChoice]||"选定偏好后自动获取行情并分配资金")+'</b></p><small>模拟本金 10 万元 · 沪深 6 只固定候选股 · 每五个交易日轮动 · 无合格标的时持有现金</small>')+
+ '<p class="note">本页每分钟查询报价，滚动回放最近最多 240 个已完成交易日。价格按分取整，历史模拟不代表实际业绩，不写入原账本或下单。</p></section><section id="fundOutput" style="margin-top:14px">'+fundResult+'</section>';
+}
+function toggleMix(el){$("mixFields").style.display=el.selectedIndex===0?"grid":"none"}
+function applyFund(){
+ const weights=Object.fromEntries(productNames.map((name,i)=>[name,Number($("mix"+i).value)]));
+ if($("fundTier").selectedIndex===0&&(Object.values(weights).some(v=>!Number.isInteger(v)||v<0)||Object.values(weights).reduce((a,b)=>a+b,0)!==100)){message("各产品须填写非负整数，分配比例合计 100%");return}
+ fund={codes:$("fundCodes").value.trim().toUpperCase(),cash:$("fundCash").value.trim(),tier:$("fundTier").value,weights};
+ fundResult="";fundPause=false;render();
+}
+let fundInFlight=null;
+async function pollFund(){
+ const seq=++fundSeq, out=$("fundOutput");
+ if(!out||fundPause||(!manualFund&&!riskChoice))return;
+ if(!fundResult)out.textContent="正在获取组合行情…";
+ try{
+  const previous=fundInFlight;
+  if(previous)await previous.catch(()=>{});
+  if(seq!==fundSeq)return;
+  fundInFlight=!manualFund?window.pywebview.api.automatic_fund(riskChoice):window.pywebview.api.allocation_preview(fund.codes.split(/[,，]/).map(x=>x.trim()),fund.cash,fund.tier==="风险组合"?(fund.weights||{保守:30,均衡:50,积极:20}):fund.tier);
+  const data=await fundInFlight;
+  if(seq!==fundSeq)return;
+  if(!data.ok){fundResult=esc(data.error)+" · 一分钟后重试";return}
+  const quotes=Object.values(data.quotes),fresh=quotes.every(q=>Date.now()-q.stamp*1000<120000);
+  fundResult=productView(data,fresh)+screeningView(data)+
+    quotes.map(q=>'<p>'+esc(q.symbol)+'　'+esc(q.price)+'　<small>'+new Date(q.stamp*1000).toLocaleString("zh-CN")+'</small></p>').join("")+
+    '<hr><p class="note">以下按日线收盘对账</p>'+data.products.map(p=>'<details '+(data.products.length===1?'open':'')+'><summary>'+esc(p.name)+'组合 · 持仓与调度记录</summary>'+managedView(p.report)+'</details>').join("");
+ }catch(e){if(seq===fundSeq)fundResult="组合暂不可用，一分钟后重试"}
+ finally{if(seq===fundSeq){out.innerHTML=fundResult;fundTimer=setTimeout(pollFund,60000)}}
+}
 function tradeSwitch(mode){
-  if(tradeBusy||!["demo","live"].includes(mode))return;
+  if(tradeBusy||!["demo","live","fund"].includes(mode))return;
   tradeMode=mode;
   render();
 }
 function tradePanel(){
   const live=tradeMode==="live",s=tradeSessions.demo,d=s.data;
-  const switcher='<button class="'+(!live?'on':'')+'" data-mode="demo" onclick="tradeSwitch(this.dataset.mode)">模拟盘</button><button class="'+(live?'on':'')+'" data-mode="live" onclick="tradeSwitch(this.dataset.mode)">实盘（暂未开放）</button>';
+  const switcher=(onlineMarket?'<button class="'+(tradeMode==="fund"?"on":"")+'" data-mode="fund" onclick="tradeSwitch(this.dataset.mode)">资金托管调度</button>':"")+'<button class="'+(tradeMode==="demo"?'on':'')+'" data-mode="demo" onclick="tradeSwitch(this.dataset.mode)">模拟盘</button><button class="'+(live?'on':'')+'" data-mode="live" onclick="tradeSwitch(this.dataset.mode)">实盘（暂未开放）</button>';
+  if(tradeMode==="fund")return '<div class="tool-tabs">'+switcher+'</div>'+fundPage();
   if(live)return '<div class="tool-tabs">'+switcher+'</div><section class="shared-inputs"><h2>实盘入口 · 暂未开放</h2><p class="note">本研究模拟版不连接真实账户、不接收实盘凭据、不发送真实订单。请返回模拟盘开展研究。</p></section>';
   const btn=(action,title,primary=false)=>'<button class="'+(primary?"primary":"")+'" data-control="'+action+'" onclick="tradeRequest(this.dataset.control)" '+(!ready||tradeBusy?'disabled':'')+'>'+title+'</button>';
-  let body='<div class="tool-tabs">'+switcher+'</div><section class="shared-inputs"><div class="row"><h2>OKX · 模拟交易</h2><strong class="up">'+(s.error?'状态未确认':!d?'未连接':d.problem?'异常暂停':d.running?'模拟托管运行中':'已暂停')+'</strong></div>';
-  body+='<p class="note">仅连接 OKX 模拟盘，下方为独立本地模拟。暂停停止模拟策略；退出桌面后模拟 VPS 可继续运行。</p>';
+  let body='<div class="tool-tabs">'+switcher+'</div><section class="shared-inputs"><div class="row"><h2>欧易 · 模拟交易</h2><strong class="up">'+(s.error?'状态未确认':!d?'未连接':d.problem?'异常暂停':d.running?'模拟托管运行中':'已暂停')+'</strong></div>';
+  body+='<p class="note">仅连接 欧易 模拟盘，下方为独立本地模拟。暂停停止模拟策略；退出桌面后模拟 服务器 可继续运行。</p>';
   if(!d){
-    body+='<div class="tool-form"><label>VPS 服务地址<input id="trade-origin" type="url" autocomplete="off" placeholder="https://trade.example.com" value="'+esc(s.origin||"")+'"></label><label>VPS 控制令牌（非交易所密钥）<input type="password" id="trade-token" autocomplete="off"></label></div><div class="runbar">'+btn("connect","连接并查询")+btn("quick","模拟连接并托管",true)+'</div>';
+    body+='<div class="tool-form"><label>服务器地址<input id="trade-origin" type="url" autocomplete="off" placeholder="填写安全服务地址" value="'+esc(s.origin||"")+'"></label><label>服务器控制令牌（非交易所密钥）<input type="password" id="trade-token" autocomplete="off"></label></div><div class="runbar">'+btn("connect","连接并查询")+btn("quick","模拟连接并托管",true)+'</div>';
   }else{
-    const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 USDT",d.available],["当前数量",d.qty],["单笔上限 USDT",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+(d.max_leverage==="auto"?"动态":d.max_leverage+"×")],["待核对订单",d.pending?"有":"无"]];
+    const rows=[["账户尾号",d.uid_tail],["合约 / 现货",d.instrument],["可用 泰达币",d.available],["当前数量",d.qty],["单笔上限 泰达币",d.amount],["累计开仓 / 预算",d.used+" / "+d.budget],["实际杠杆 / 上限",(d.actual_leverage||"—")+" / "+(d.max_leverage==="auto"?"动态":d.max_leverage+"×")],["待核对订单",d.pending?"有":"无"]];
     body+='<p>'+esc(s.origin)+' · 账户快照 '+esc(new Date(d.checked*1000).toLocaleString())+'</p><div class="tool-form">'+rows.map(([k,v])=>'<div><small>'+k+'</small><div>'+esc(v)+'</div></div>').join("")+'</div>';
     body+='<p class="note">小时线 5 / 20 均线 · '+(d.shorts?'双向永续':'只开多 / 平多')+' · 2% 软件止损 · '+(d.locked?'止损锁定':!d.enabled||!d.can_trade?'仅查询':d.fee_blocked?'手续费预算不足':d.signal==='long'||d.signal==='short'?(d.signal==='long'?'看多':'看空')+' · 目标 '+esc(d.target_leverage)+'×':d.signal==='cash'?'空仓信号':'等待评估')+'</p>';
-    if(d.drawdown!=null)body+='<p class="note">账户回撤 '+(Number(d.drawdown)*100).toFixed(2)+'% · 开仓额度 '+esc(d.entry_limit??'—')+' USDT · 软件退出价 '+esc(d.exit_trigger??'—')+(d.native_stop?(d.native_verified?' · 交易所止损已核对':' · 交易所止损待核对'):'')+'</p>';
+    if(d.drawdown!=null)body+='<p class="note">账户回撤 '+(Number(d.drawdown)*100).toFixed(2)+'% · 开仓额度 '+esc(d.entry_limit??'—')+' 泰达币 · 软件退出价 '+esc(d.exit_trigger??'—')+(d.native_stop?(d.native_verified?' · 交易所止损已核对':' · 交易所止损待核对'):'')+'</p>';
     if(d.pool_profile){
       const names={adaptive:'自适应',conservative:'保守',balanced:'均衡',growth:'进取'};
       body+='<p class="note">资金池 · '+names[d.pool_profile]+(d.active_pool?' / '+names[d.active_pool]:'')+' · '+Object.entries(d.pool_weights||{}).map(([k,v])=>esc(k)+' '+(Number(v)*100).toFixed(1)+'%').join(' · ')+'</p>';
@@ -1148,14 +1576,14 @@ function tradePanel(){
     if(d.capital){
       const c=d.capital;
       body+='<p class="note">资金调度 · 预留 '+esc(c.reserve_pct)+'% · 单笔上限 '+esc(c.allocation_pct)+'% · 单边滑点 '+esc(c.slippage_bps)+' bp · 净动量门槛 '+esc(c.min_net_bps)+' bp</p>';
-      if(d.entry_strategy)body+='<p class="note">新仓规则 · '+esc(d.entry_strategy)+' · 预留 '+esc(d.reserved)+' · 可调 '+esc(d.deployable)+' USDT'+(d.entry_block?' · '+esc(d.entry_block):'')+'</p>';
+      if(d.entry_strategy)body+='<p class="note">新仓规则 · '+esc(d.entry_strategy)+' · 预留 '+esc(d.reserved)+' · 可调 '+esc(d.deployable)+' 泰达币'+(d.entry_block?' · '+esc(d.entry_block):'')+'</p>';
       if(d.net_bps!=null)body+='<p class="note">4 小时动量 '+Number(d.gross_bps).toFixed(2)+' bp · 预计成本 '+Number(d.cost_bps).toFixed(2)+' bp（含资金费 '+Number(d.funding_bps).toFixed(2)+' bp） · 净动量 '+Number(d.net_bps).toFixed(2)+' bp</p>';
     }
-    if(d.fees)body+='<p class="note">累计净手续费 '+(Object.entries(d.fees).map(([k,v])=>esc(v)+' '+esc(k)).join(' / ')||'0')+' · 已支出约 '+esc(d.fee_spent)+' USDT'+(d.fee_budget?' / 预算 '+esc(d.fee_budget):'')+(d.round_trip_fee!=null?' · 预计往返 '+esc(d.round_trip_fee)+' USDT':'')+(d.unknown_fee?' · 存在未折算费用，暂停开仓':'')+'</p>';
+    if(d.fees)body+='<p class="note">累计净手续费 '+(Object.entries(d.fees).map(([k,v])=>esc(v)+' '+esc(k)).join(' / ')||'0')+' · 已支出约 '+esc(d.fee_spent)+' 泰达币'+(d.fee_budget?' / 预算 '+esc(d.fee_budget):'')+(d.round_trip_fee!=null?' · 预计往返 '+esc(d.round_trip_fee)+' 泰达币':'')+(d.unknown_fee?' · 存在未折算费用，暂停开仓':'')+'</p>';
     if(d.last_order)body+='<p class="note">最近订单 '+esc(d.last_order.ordId)+' · '+esc(d.last_order.side)+' · '+esc(d.last_order.state)+' · 成交 '+esc(d.last_order.accFillSz)+'</p>';
     body+='<div class="runbar">'+btn("status","刷新账户")+(!d.running&&!s.error&&d.enabled&&d.can_trade&&!d.locked?btn("start","开始模拟托管",true):"")+btn("pause","暂停托管")+(!d.running&&!s.error?btn("forget","断开连接"):"")+'</div>';
   }
-  return body+(s.error?'<p class="down">'+esc(s.error)+'</p>':'')+(tradeBusy?'<p>正在等待 VPS 确认…</p>':'')+'</section>';
+  return body+(s.error?'<p class="down">'+esc(s.error)+'</p>':'')+(tradeBusy?'<p>正在等待 服务器 确认…</p>':'')+'</section>';
 }
 async function tradeRequest(action){
   if(!ready||tradeBusy||tradeMode!=="demo")return;
@@ -1181,7 +1609,7 @@ function render(){
 
   if(watch&&(page!==6||currentAction.vps!=="vps-brief"))watch=null;
   const s=S();
-  $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="EvoQuant v"+state.version;
+  $("nav").innerHTML=nav();$("title").textContent=names[page];$("version").textContent="版本 "+state.version;
   document.body.classList.toggle("nav-all",fullNav);
   document.body.classList.toggle("real-trading",live);
   $("nav-toggle").textContent=fullNav?"⌄　收起全部功能":"▸　展开全部功能";
@@ -1194,11 +1622,16 @@ function render(){
   $("markets").hidden=trading||isBrief||isManaged;
   $("markets").style.display=trading||isBrief||isManaged?"none":"";
   let body="";
-  if(page===0)body=toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
-  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><details><summary>关于 EvoQuant · v'+esc(state.version)+' 与原版回滚</summary><p class="note">研究在本地计算。OKX VPS 仅模拟盘；实盘入口保留但未开放，不连接真实账户。更新不会自动安装。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</details></section>';
-  else if(trading)body=tradePanel()+(live?"":toolPage());
+  if(page===0)body=!s?startDesk():toolbar(s)+cards(s)+'<div class="grid">'+chart(s)+tasks()+'</div><div class="grid">'+holdings(s)+risk(s)+'</div>';
+  else if(page===7)body=toolPage()+'<section style="margin-top:16px"><details><summary>关于量化研究 · '+esc(state.version)+' 与原版回滚</summary><p class="note">桌面端 桌面工作台</p><p class="note">认知核心 · 金融认知<br>自主学习 · 学习与演化<br>调度中心 · 统一调度<br>研究服务 · 服务器 模拟研究服务（独立部署）</p><p class="note">研究在本地计算。欧易服务器仅支持模拟盘；实盘入口保留但未开放，不连接真实账户。更新不会自动安装。</p>'+action("明确打开原版 · 独立回滚入口","rollback()")+'</details></section>';
+  else if(trading)body=tradePanel()+(tradeMode==="demo"?toolPage():"");
   else if(selectedTool)body=groupTabs()+toolPage();
+  clearTimeout(fundTimer);fundSeq++;
   $("view").innerHTML=body;
+  if(onlineMarket){const wasHidden=$("marketBar").hidden;$("marketBar").hidden=trading;if(wasHidden&&!trading)refreshMarket()}
+  if(trading&&tradeMode==="fund")pollFund();
+  if(busy&&page===6)for(const el of $("view").querySelectorAll('[data-action="replay"]'))el.disabled=true;
+  if(busy&&page===3)for(const el of $("view").querySelectorAll(".shared-inputs input,.paired input,.paired textarea,.paired .tool-field select"))el.disabled=true;
 }
 async function refresh(force=false){if(!ready)return;try{state=await window.pywebview.api.state();if(force||!selectedTool)render()}catch(e){message("本地数据桥未响应")}}
 async function refreshReports(){if(!ready)return;await loadCatalog();if(page===6)render()}
@@ -1213,6 +1646,17 @@ function demo(){job("demo",market)}
 function rollback(){if(confirm("原版回滚会打开独立原生窗口。继续？"))job("native","dashboard")}
 for(const event of ["drop","dragover"]) document.addEventListener(event,e=>e.preventDefault());
 window.addEventListener("pywebviewready",async()=>{ready=true;await loadCatalog();await refresh(true);if(state.snapshots.PORTFOLIO){market="PORTFOLIO";render()}
+  if(onlineMarket){
+    try{
+      const saved=await window.pywebview.api.fund_preference();
+      if(!manualFund&&!riskChoice&&Object.hasOwn(riskPlans,saved))riskChoice=saved;
+    }catch(e){message("未读取到上次风险偏好")}
+    currentAction.cgk="learn";
+    currentAction.live="quote-poll";
+    $("marketBar").hidden=false;
+    refreshMarket();
+    render();
+  }
   if(updateStatus.automatic){try{const r=await window.pywebview.api.startup_update();if(r.status==="available")message("发现新的正式发行版 "+r.latest+" · 请在设置查看");}catch(e){message("公开版本检查未完成")}}
 });
 setInterval(quoteTick,5000);

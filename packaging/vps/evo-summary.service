@@ -1,0 +1,16 @@
+[Unit]
+Description=Export EvoQuant read-only simulation status
+After=evo-shadow.service
+[Service]
+Type=oneshot
+User=evo-shadow
+Group=evo-shadow
+StateDirectory=evo-shadow
+StateDirectoryMode=0700
+ExecStart=/opt/evo-shadow/venv/bin/python -m evoquant shadow-service snapshot --workspace /var/lib/evo-shadow --out /var/lib/evo-shadow/status.json
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+UMask=0077

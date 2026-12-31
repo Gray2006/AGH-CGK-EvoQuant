@@ -13,9 +13,11 @@ from evoquant.studio2 import Studio2, _html
 parser = argparse.ArgumentParser()
 parser.add_argument("--workspace", type=Path, required=True)
 parser.add_argument("--out", type=Path, required=True)
+parser.add_argument("--chromium", type=Path, help="Use installed Chromium instead of Windows Edge")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 bridge = Studio2(args.workspace)
+empty_html = _html(bridge.state())
 assert bridge.demo("CN_A")["ok"]
 assert bridge.demo("US_EQUITY")["ok"]
 result = bridge.demo("PORTFOLIO")
@@ -29,16 +31,32 @@ render_file.write_text(_html(state), encoding="utf-8")
 errors = []
 receipts = []
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel="msedge", headless=True)
+    options = {"executable_path": str(args.chromium)} if args.chromium else {"channel": "msedge"}
+    browser = p.chromium.launch(**options, headless=True)
     for width, height in ((1440, 983), (1024, 768)):
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(render_file.resolve().as_uri())
+        page.set_content(empty_html)
+        page.evaluate("(items)=>{catalog=items;ready=true;render()}", bridge.tool_catalog()["actions"])
+        assert page.locator(".intro").is_visible()
+        assert page.locator(".launch .cards button").count() == 4
+        assert not page.locator(".value,svg.plot").count()
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+        page.screenshot(path=str(args.out / f"welcome-{width}.png"))
+        page.locator(".research-panel button.link").click()
+        assert page.locator('.runbar [data-action="task-history"]').is_visible()
+        page.evaluate("go(0)")
+        page.locator(".launch .cards button").nth(2).click()
+        assert page.locator('.runbar [data-action="evidence-query"]').is_visible()
+        page.close()
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.set_content(render_file.read_text(encoding="utf-8"))
         page.locator(".cards section").first.wait_for()
         assert page.locator(".cards section").count() == 4
         assert page.locator("nav .main-nav").count() == 6
         assert page.locator("svg.plot").count() == 1
-        assert page.get_by_text("DEMO-A", exact=False).count() >= 1
+        assert page.get_by_text("样本甲", exact=False).count() >= 1
         assert page.locator(".value").first.inner_text().replace(",", "") == f"{float(report['equity']):.2f}"
         geometry = page.evaluate(
             "({viewport:innerWidth, document:document.documentElement.scrollWidth, height:document.documentElement.scrollHeight})"
@@ -109,7 +127,26 @@ with sync_playwright() as p:
         page.evaluate('writeDraft("backtest","initial_cash","34567")')
         assert page.evaluate('submission("strategy-one").initial_cash') == "34567"
         chooser = page.get_by_label("策略工坊操作类型")
+        original = page.evaluate('submission("strategy-one")')
+        formula = page.locator("[data-field=expression]")
+        assert formula.input_value() == "收盘价 > 均线(周期) 且 动量(5) > 0"
+        formula.fill("收盘价 > 均线（周期） 且 动量（5） > 0")
+        assert page.evaluate('submission("strategy-one")') == original
+        page.get_by_label("策略模板", exact=True).select_option("1")
+        assert page.evaluate('submission("strategy-one").expression') == "close > sma(p_period)"
+        page.locator("[data-field=parameters]").fill("15")
+        assert json.loads(page.evaluate('submission("strategy-one").parameters')) == {"p_period": 15}
+        page.locator("[data-field=parameters]").fill("10")
+        page.get_by_label("策略模板", exact=True).select_option("0")
+        assert page.evaluate('submission("strategy-one")') == original
+        chooser.select_option("strategy-grid")
+        page.locator("[data-field=grid]").fill("5，10，20")
+        assert json.loads(page.evaluate('submission("strategy-grid").grid')) == {"p_period": [5, 10, 20]}
         chooser.select_option("strategy-family")
+        assert page.evaluate("""() => {
+            const field=document.querySelector('[data-field=catalog]');
+            return JSON.stringify(JSON.parse(formulaInput(field.value)))===JSON.stringify(JSON.parse(submission("strategy-family").catalog))
+        }""")
         chooser.select_option("strategy-one")
         assert page.locator("input[data-field=lookback]").input_value() == "12"
         for action in ("backtest", "strategy-one"):
@@ -123,6 +160,12 @@ with sync_playwright() as p:
         assert "原始第 1 点" in page.locator("#curve-reading-backtest").inner_text()
         assert page.locator("#curve-reading-strategy-one").inner_text() == other
         page.screenshot(path=str(args.out / f"studio2-lab-{width}.png"), full_page=True)
+        assert page.evaluate("""()=>!/[A-Za-z]/.test(document.querySelector(".paired").innerText)""")
+        page.locator("[data-field=parameters]").fill("14")
+        assert page.locator("#result-strategy-one").count() == 0
+        assert page.locator("#result-backtest").count() == 1
+        page.locator("input[data-field=lookback]").fill("13")
+        assert page.locator(".paired .tool-result").count() == 0
         page.evaluate("go(2)")
         assert page.locator("#panel-paper .runbar button").count() == 3
         alias = page.locator("#panel-paper [data-field=alias]")

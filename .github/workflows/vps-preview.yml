@@ -1,0 +1,94 @@
+name: EvoQuant VPS simulation acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/desktop-acceptance-v1]
+permissions:
+  contents: read
+jobs:
+  systemd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build offline bundle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv
+          /usr/bin/python3 -m venv build-env
+          build-env/bin/python -m pip install build
+          build-env/bin/python -m build --wheel --outdir bundle
+          cp packaging/vps/{install-shadow.sh,evo-shadow.service} bundle/
+          (cd bundle && sha256sum * > SHA256SUMS.txt)
+          bash bundle/install-shadow.sh check
+      - name: Verify service startup, recovery and duplicate prevention on disposable runner
+        run: |
+          sudo bash bundle/install-shadow.sh install
+          systemctl is-enabled evo-shadow.service
+          sudo install -m 0644 examples/financial_shadow_synthetic.json /srv/evo-test.json
+          shadow() {
+            sudo -u evo-shadow /opt/evo-shadow/venv/bin/python -I -m evoquant shadow-service "$1" --workspace /var/lib/evo-shadow "${@:2}"
+          }
+          shadow enable --input /srv/evo-test.json --interval 10 --budget 1
+          wait_for_state() {
+            for attempt in {1..30}; do
+              shadow status > state.json
+              if python3 -c 'import json,sys; s=json.load(open("state.json"));sys.exit(s["runs"]!=1 or s["status"]!=sys.argv[1])' "$1"; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_state completed
+          shadow latest > before.json
+          sudo systemctl kill --signal=SIGKILL evo-shadow.service
+          wait_for_state unchanged
+          systemctl is-active evo-shadow.service
+          shadow latest > after.json
+          cmp before.json after.json
+          python3 -c 'import json; r=json.load(open("after.json")); assert not r["execution_enabled"] and not r["automatic_deployment"]'
+          shadow disable
+          sudo systemctl disable --now evo-shadow.service
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evoquant-vps-simulation
+          path: |
+            bundle/
+            state.json
+            before.json
+            after.json
+          if-no-files-found: error
+  local-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Test local inference with synthetic financial evidence
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+          OLLAMA_NO_CLOUD: "1"
+        run: |
+          set -eu
+          python -m pip install .
+          mkdir -p "$RUNNER_TEMP/ollama"
+          curl --retry 3 -fLsS https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst -o model-server.tar.zst
+          echo "af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d  model-server.tar.zst" | sha256sum -c -
+          tar --zstd -xf model-server.tar.zst -C "$RUNNER_TEMP/ollama"
+          export PATH="$RUNNER_TEMP/ollama/bin:$PATH"
+          ollama serve > "$RUNNER_TEMP/model.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 12 --retry-connrefused http://127.0.0.1:11434/api/tags
+          ollama pull qwen2.5:7b
+          python examples/model_acceptance.py > model-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-local-model
+          path: model-receipt.json
+          if-no-files-found: error

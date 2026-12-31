@@ -50,7 +50,7 @@ class TransitionModel:
                 "mean_bps": group.total / group.count}
 
 
-def study(data):
+def _context(data):
     _exact(data, "schema cognition source bars train_size")
     if data["schema"] != INPUT:
         raise ValueError("invalid shadow input")
@@ -66,6 +66,23 @@ def study(data):
     step = timedelta(minutes=req["horizon_minutes"])
     if _time(req["matures_at"]) - cutoff != step:
         raise ValueError("one fixed horizon required")
+    return original, source, bars, split, cutoff, step
+
+
+def _price(bar, expected):
+    _exact(bar, "at available_at close")
+    if _time(bar["at"]) != expected or _time(bar["available_at"]) != expected:
+        raise ValueError("require contiguous point-in-time closes available at observation")
+    return _number(bar["close"], "0.00000001", 10**12)
+
+
+def study(data):
+    return _study(data, _context(data))
+
+
+def _study(data, context, *, collect_prices=None):
+    original, source, bars, split, cutoff, step = context
+    base, req = data["cognition"], original["request"]
     model = TransitionModel()
     loss = reference = net = stressed = 0.0
     scored = trades = 0
@@ -74,11 +91,9 @@ def study(data):
     learning = {"predictions": 0, "squared_error_sum": 0.0, "recent_errors": []}
     previous = None
     for i, bar in enumerate(bars):
-        _exact(bar, "at available_at close")
-        at = _time(bar["at"])
-        if at != cutoff - step * (len(bars)-1-i) or _time(bar["available_at"]) != at:
-            raise ValueError("require contiguous point-in-time closes available at observation")
-        price = _number(bar["close"], "0.00000001", 10**12)
+        price = _price(bar, cutoff - step * (len(bars)-1-i))
+        if collect_prices is not None:
+            collect_prices.append(price)
         if previous is not None:
             change = (price / previous - 1) * 10000
             if abs(change) > 10000:

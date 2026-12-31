@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -208,6 +209,7 @@ class Studio2:
         from .vps_trading import Connections
 
         self._tools = LocalTools(self._workspace)
+        self._market_feed = None
         self._task_log = DesktopTaskLog(self._workspace)
         self._connections = Connections()
 
@@ -333,8 +335,54 @@ class Studio2:
 
         return self._execute("历史报告复验", run, "replay")
 
+    def fund_preference(self, choice=None):
+        from .automatic_market import PREFERENCES
+
+        path = self._workspace / "simulation-risk.txt"
+        with self._state_lock:
+            if choice is None:
+                try:
+                    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32:
+                        return ""
+                    value = path.read_text(encoding="utf-8")
+                    return value if value in PREFERENCES else ""
+                except (OSError, UnicodeError):
+                    return ""
+            if not isinstance(choice, str) or (choice and choice not in PREFERENCES):
+                raise ValueError("风险偏好无效")
+            temp = self._workspace / f".risk-{uuid4().hex}"
+            with temp.open("x", encoding="utf-8") as handle:
+                handle.write(choice)
+            temp.replace(path)
+            return choice
+
+    def automatic_fund(self, preference):
+        from .automatic_market import PREFERENCES
+
+        if not isinstance(preference, str) or preference not in PREFERENCES:
+            return {"ok": False, "error": "请选择风险偏好"}
+        return self.allocation_preview(None, None, None, preference)
+
+    def allocation_preview(self, symbols, cash, tier, preference=None):
+        from .automatic_market import allocation
+
+        if self._market_feed is None or not self._run_lock.acquire(blocking=False):
+            return {"ok": False, "error": "离线或研究任务进行中，请稍后再试"}
+        try:
+            return allocation(self._market_feed, symbols, cash, tier, preference=preference)
+        except (ValueError, KeyError, OSError, TypeError, ArithmeticError) as exc:
+            return {"ok": False, "error": str(exc) if any("\u4e00" <= c <= "\u9fff" for c in str(exc)) else "组合数据未通过校验"}
+        finally:
+            self._run_lock.release()
+
+    def market_quote(self, symbol):
+        if self._market_feed is None:
+            return {"error": "离线模式"}
+        result = self._market_feed.poll(symbol)
+        return {k: v for k, v in result.items() if k != "token"}
+
     def tool_catalog(self) -> dict:
-        return {"actions": self._tools.specs(), "runs": self._tools.runs(), "updates": self._tools.update_status()}
+        return {"onlineMarket": self._market_feed is not None, "actions": self._tools.specs(), "runs": self._tools.runs(), "updates": self._tools.update_status()}
 
     def startup_update(self) -> dict:
         # Only if persistent preview settings were explicitly enabled.
@@ -364,18 +412,38 @@ class Studio2:
         try:
             if action not in {"task-history", "quote-poll"}:
                 ident = self._begin_task(action, ACTIONS[action].title, task)
+            source = None
+            if self._market_feed and any(f.key == "csv" and not f.required for f in ACTIONS[action].fields):
+                values = dict(values)
+                symbol = values.pop("market_symbol", "")
+                source = self._market_feed.poll(symbol)
+                if not source.get("token"):
+                    raise ValueError(source.get("error", "缺少近期有效日线，无法运行研究"))
+                values["csv"] = source["token"]
+                values.pop("profile", None)
             output = self._tools.execute(action, values)
             # Update the dashboard only from verified continuous reports.
             record = None
             if isinstance(output, dict) and output.get("verified") is True:
                 if isinstance(output.get("results"), dict) and "trend" in output["results"]:
-                    record = _backtest_record(output)
+                    dashboard = output
+                    if source:
+                        dashboard = {
+                            **output,
+                            "identity": {"instrument": symbol, "currency": source["currency"], "market": "GENERIC"},
+                            "source": f"{symbol} · 雅虎财经日线 · 通用模拟规则",
+                        }
+                    record = _backtest_record(dashboard)
                 elif (
                     isinstance(output.get("report"), dict)
                     and output["report"].get("schema") == "evoquant.portfolio-report/1"
                 ):
                     record = _portfolio_with_prices(output)
+            if source and action == "preview":
+                output["market"] = f"{symbol} · 在线日线 · 通用模拟规则"
             payload = visible_result(output)
+            if source:
+                payload["market_source"] = f"{symbol} · 日线截至 {source['through']} · 通用模拟规则"
             with self._state_lock:
                 if record:
                     self._snapshots[record.snapshot.market] = record
@@ -535,7 +603,7 @@ def _webview_smoke(
         window.evaluate_js('document.querySelector("#nav-toggle").click(); true')
         expect_js('document.querySelectorAll("nav [data-subtool]").length===0')
         window.evaluate_js('document.querySelector("[data-scope=CN_A]").click(); true')
-        expect_js('!S() && document.querySelector(".value").textContent==="—"')
+        expect_js('!S() && !document.querySelector(".value") && Boolean(document.querySelector(".intro"))')
         window.evaluate_js('document.querySelector("[data-scope=PORTFOLIO]").click(); true')
         expect_js('document.querySelectorAll(".holdings-panel tbody tr").length===4')
         if screenshot:
@@ -734,9 +802,20 @@ def _webview_smoke(
         window.destroy()
 
 
+def _default_workspace():
+    local = os.environ.get("LOCALAPPDATA")
+    if (
+        getattr(sys, "frozen", False)
+        and local
+        and Path(sys.executable).parent == Path(local) / "Programs" / "EvoQuantPreview"
+    ):
+        return Path(local) / "EvoQuantPreview" / "runs"
+    return Path.home() / ".evoquant" / "runs"
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="EvoQuant Studio 2 量化研究工作台")
-    parser.add_argument("--workspace", type=Path, default=Path.home() / ".evoquant" / "runs")
+    parser = argparse.ArgumentParser(description="EvoQuant · EVO Desktop 量化研究工作台")
+    parser.add_argument("--workspace", type=Path, default=_default_workspace())
     parser.add_argument("--native-page", choices=PAGES)
     parser.add_argument("--native-self-test", action="store_true", help="离线检查此前原版回滚运行时（只用于验收）")
     parser.add_argument("--demo", choices=MARKETS, help="显式生成已复验的人工演示")
@@ -795,12 +874,16 @@ def main(argv=None):
             with args.export_html.open("x", encoding="utf-8") as file:
                 file.write(_html(bridge.state()))
             return 0
+        if not args.self_test and not args.demo:
+            from .automatic_market import DesktopMarket
+
+            bridge._market_feed = DesktopMarket(bridge._tools)
         stage = "webview-import"
         import webview
 
         stage = "window-create"
         window = webview.create_window(
-            f"EvoQuant Studio 2 · v{__version__}",
+            f"量化研究工作台 · 版本 {__version__}",
             html=_html(webview_runtime=True),
             js_api=bridge,
             width=1000 if args.self_test else 1440,
@@ -827,7 +910,14 @@ def main(argv=None):
                 debug=False,
             )
             return result[0] if result else 1
-        webview.start(gui=gui, debug=False)
+        worker = bridge._tools.worker
+        background = threading.Thread(target=worker.run, name="shadow-research", daemon=True)
+        background.start()
+        try:
+            webview.start(gui=gui, debug=False)
+        finally:
+            worker.close()
+            background.join(timeout=15)
         return 0
     except Exception as exc:
         if args.self_test or args.export_html or args.demo:

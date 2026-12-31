@@ -9,6 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from . import market_scan as ms
 from .report import encoded
+from .research_dispatch import DESKTOP
 
 STAGES = ("全市场排名审计", "T+1交易成本审计", "净收益模型审计", "共享资金组合审计", "板块因子对照审计")
 HISTORICAL = "market-research-audit"
@@ -17,7 +18,7 @@ MINUTE_FEED = "minute-feed-audit"
 
 
 def file_limit(action, key):
-    if action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-monitor", "financial-shadow-arena"):
+    if action in DESKTOP or action in ("shadow-service-enable","evidence-query","shadow-summary"):
         return {"cognition_input":2<<20}.get(key,0)
     if action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
         return {"allocation_plan":65536,"allocation_policy":65536,"allocation_report":64<<20}.get(key,0)

@@ -18,6 +18,32 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evoquant")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     actions = p.add_subparsers(dest="action", required=True)
+    sync = actions.add_parser("server-sync", help="pull one read-only summary from a trusted SSH alias")
+    sync.add_argument("--host", required=True)
+    sync.add_argument("--out", type=Path, required=True)
+    from .public_history import SOURCES
+
+    public = actions.add_parser("public-history", help="explicit read-only public historical research")
+    public.add_argument("--symbol", choices=tuple(SOURCES), required=True)
+    public.add_argument("--workspace", type=Path, required=True)
+    public.add_argument("--verify-local", action="store_true", help="rebuild stored research state offline")
+    advisor = actions.add_parser("local-review", help="optional loopback financial review")
+    advisor.add_argument("--input", type=Path, required=True)
+    advisor.add_argument("--approve-local-model", action="store_true")
+    qa = actions.add_parser("evidence-query", help="local evidence lookup")
+    qa.add_argument("--input", type=Path, required=True)
+    qa.add_argument("--question", required=True)
+    service = actions.add_parser("shadow-service", help="local recurring simulated research")
+    commands = service.add_subparsers(dest="operation", required=True)
+    for operation in ("enable", "disable", "status", "tick", "run", "latest", "snapshot"):
+        command = commands.add_parser(operation)
+        command.add_argument("--workspace", type=Path, required=True)
+        if operation == "snapshot":
+            command.add_argument("--out", type=Path, required=True)
+        if operation == "enable":
+            command.add_argument("--input", type=Path, required=True)
+            command.add_argument("--interval", type=int, default=300)
+            command.add_argument("--budget", type=int, default=3)
     mobile = actions.add_parser("mobile-export", help="export the offline mobile viewer")
     mobile.add_argument("--out", type=Path, required=True)
     scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
@@ -52,24 +78,32 @@ def main(argv: list[str] | None = None) -> int:
     from .retrospective_regimes import configure_parser as configure_regimes
 
     configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
-    monitor = actions.add_parser("financial-shadow-monitor", help="persist offline shadow monitoring")
-    monitor.add_argument("--input", type=Path, required=True)
-    monitor.add_argument("--db", type=Path, required=True)
-    monitor.add_argument("--resume", action="store_true", help="explicitly resume shadow observation after review")
-    for action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
-        finance = actions.add_parser(action, help="local financial cognition and delayed feedback research")
-        if action != "financial-memory-audit":
-            finance.add_argument("--input", type=Path, required=True)
-        if action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena"):
+    from .research_dispatch import ACTIONS, CYCLE, PURE, STATEFUL
+
+    for action in ACTIONS:
+        finance = actions.add_parser(action, help="offline financial research")
+        finance.add_argument("--input", type=Path, required=True)
+        if action in PURE:
             out = finance.add_mutually_exclusive_group(required=True)
             out.add_argument("--out", type=Path)
             out.add_argument("--verify", type=Path)
-        else:
+        if action in STATEFUL:
             finance.add_argument("--db", type=Path, required=True)
-            if action == "financial-memory-record":
-                finance.add_argument("--create", action="store_true")
-            else:
-                finance.add_argument("--as-of", required=True)
+        if action == CYCLE:
+            finance.add_argument("--workspace", type=Path, required=True)
+        if action in (CYCLE, "financial-shadow-lab"):
+            finance.add_argument("--budget", type=int, choices=range(4), default=3)
+        if action == "financial-shadow-monitor":
+            finance.add_argument("--resume", action="store_true", help="explicitly resume after review")
+    for action in ("financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+        finance = actions.add_parser(action, help="local delayed feedback research")
+        if action != "financial-memory-audit":
+            finance.add_argument("--input", type=Path, required=True)
+        finance.add_argument("--db", type=Path, required=True)
+        if action == "financial-memory-record":
+            finance.add_argument("--create", action="store_true")
+        else:
+            finance.add_argument("--as-of", required=True)
     company = actions.add_parser("company-analysis", help="point-in-time local company financial snapshot")
     company.add_argument("--input", type=Path, required=True)
     company.add_argument("--selection-context", type=Path)
@@ -444,6 +478,55 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         args = p.parse_args(argv)
+        if args.action == "server-sync":
+            from .research_brief import sync_summary
+
+            print(json.dumps(sync_summary(args.host, args.out)))
+            return 0
+        if args.action == "public-history":
+            from .public_history import refresh, verify
+
+            operation = verify if args.verify_local else refresh
+            print(json.dumps(operation(args.workspace, args.symbol)))
+            return 0
+        if args.action == "local-review":
+            from .financial_cognition import read
+            from .local_advisor import review
+
+            print(json.dumps(review(read(args.input), approved=args.approve_local_model), ensure_ascii=False))
+            return 0
+        if args.action == "evidence-query":
+            from .financial_cognition import read
+            from .research_brief import answer
+
+            print(json.dumps(answer(read(args.input), args.question), ensure_ascii=False))
+            return 0
+        if args.action == "shadow-service":
+            from . import shadow_service as service_api
+
+            if args.operation == "snapshot":
+                from .research_brief import publish_summary
+
+                print(json.dumps(publish_summary(args.workspace, args.out)))
+                return 0
+            if args.operation == "run":
+                import logging
+                import signal
+
+                logging.basicConfig(level=logging.INFO)
+                worker = service_api.Worker(args.workspace)
+                signal.signal(signal.SIGTERM, lambda *_: worker.close())
+                try:
+                    worker.run()
+                except KeyboardInterrupt:
+                    worker.close()
+                return 0
+            if args.operation == "enable":
+                result = service_api.enable(args.workspace, args.input, args.interval, args.budget)
+            else:
+                result = getattr(service_api, args.operation)(args.workspace)
+            print(json.dumps(result, ensure_ascii=False))
+            return 1 if args.operation == "tick" and result.get("status") == "retry" else 0
         if args.action in {"online-init", "online-serve"}:
             from .online import create_app, initialize
 
@@ -580,23 +663,20 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     write_report(args.out,evaluate(args.plan,allocation))
             return 0
-        if args.action == "financial-shadow-monitor":
-            from .financial_cognition import read
-            from .shadow_ledger import track
+        from .research_dispatch import ACTIONS, PURE, dispatch
 
-            print(json.dumps(track(read(args.input), args.db, resume=args.resume), ensure_ascii=False))
-            return 0
-        if args.action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena", "financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
-            from .financial_cognition import Memory, read, research, stress_scenarios
+        if args.action in ACTIONS:
+            from .financial_cognition import read
             from .report import encoded
 
-            if args.action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-arena"):
-                operation = stress_scenarios if args.action == "financial-cognition-stress" else research
-                if args.action == "financial-shadow-arena":
-                    from .shadow_arena import arena
-
-                    operation = arena
-                report = encoded(operation(read(args.input)))
+            result = dispatch(args.action, read(args.input), workspace=getattr(args,"workspace",None),
+                              db=getattr(args,"db",None), budget=getattr(args,"budget",3),
+                              resume=getattr(args,"resume",False))
+            if args.action not in PURE:
+                print(json.dumps(result, ensure_ascii=False))
+                return 0
+            else:
+                report = encoded(result)
                 if args.verify:
                     if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size > 4 << 20 or args.verify.read_bytes() != report:
                         raise ValueError("financial cognition report mismatch")
@@ -605,6 +685,9 @@ def main(argv: list[str] | None = None) -> int:
                     with args.out.open("xb") as file:
                         file.write(report)
                 return 0
+        if args.action in ("financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
+            from .financial_cognition import Memory, read
+
             memory = Memory.create(args.db) if args.action == "financial-memory-record" and args.create else Memory(args.db)
             if args.action == "financial-memory-record":
                 result = {"receipt_id": memory.remember(read(args.input))}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily retrospective data refresh for %i
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=yes
+[Install]
+WantedBy=timers.target

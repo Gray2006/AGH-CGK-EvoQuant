@@ -17,6 +17,9 @@ from . import desktop_service as svc
 from .engine import Config
 from .factor_family import default_catalog
 from .market_audit_ui import HISTORICAL, MINUTE_FEED, SNAPSHOT, STAGES, file_limit
+from .public_history import SOURCES
+from .research_dispatch import DESKTOP
+from .research_dispatch import dispatch as dispatch_research
 
 D = Decimal
 RUN_PATTERN = re.compile(
@@ -175,15 +178,65 @@ add(
     (Field("folder","日历与每日行情目录","folder",required=True),integer("count","候选上限",6,1,20)),
 )
 add(
+    "public-history", "公开历史与多周期检验", "cgk",
+    "更新时下载公开行情并登记预测。离线复验只核对已有记录，不补记预测。",
+    (choice("history_symbol","历史序列",tuple(SOURCES),"AAPL"),
+     choice("history_mode","操作",("更新并评测","离线复验"),"更新并评测")),advanced=True,
+)
+add(
+    "local-review", "本机语言模型复核", "cgk",
+    "手动运行仅向本机 Ollama qwen2.5:7b 发送时点证据与专家评分。只生成未验证问题，不执行建议。",
+    (file("cognition_input","金融认知或影子 JSON",".json",required=True),
+     choice("model_permission","授权",("仅本地评分","允许本机模型复核"),"仅本地评分")),advanced=True,
+)
+add(
+    "evidence-query", "金融证据问答", "cgk",
+    "在本地检索时点证据，显示引文、来源及冲突，不调用外部模型。",
+    (file("cognition_input","金融认知或影子 JSON",".json",required=True),text("question","问题","属于哪个行业？")),
+)
+add(
+    "shadow-summary", "查看 EVO Server 状态", "cgk",
+    "读取已同步的只读状态快照。摘要可检查文件是否变化，不能认证服务器身份。",
+    (file("cognition_input","服务器状态 JSON",".json",required=True),),advanced=True,
+)
+add(
+    "shadow-service-enable", "启用长期模拟研究", "cgk",
+    "持续读取所选本地 JSON 的后续更新，保存文件路径。桌面退出后停止，重开自动恢复。只用于模拟研究。",
+    (file("cognition_input","持续更新的影子 JSON",".json",required=True),
+     integer("poll_seconds","检查间隔（秒）",300,10,86400),integer("lab_budget","探索预算",3,0,3)),
+)
+add(
+    "shadow-service-control", "长期模拟研究管理", "cgk",
+    "查看本工作区的运行状态、最近成功报告或停用定时任务。停用不解除模型暂停。",
+    (choice("service_mode","操作",("查看状态","最近报告","停用"),"查看状态"),),
+)
+add(
+    "financial-shadow-cycle", "金融研究统一调度", "cgk",
+    "EVO Control · 一次完成影子研究、监控、竞技场登记和复盘。暂停或重叠时跳过探索。写入本工作区两本账本，不自动恢复。",
+    (file("cognition_input","影子研究 JSON",".json",required=True),integer("lab_budget","探索预算",3,0,3)),
+)
+add(
     "financial-cognition",
     "金融认知核心研究",
     "cgk",
-    "读取本地专家证据或等间隔影子学习 JSON，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
+    "EVO Core · 读取本地专家证据或等间隔影子学习 JSON，母巢式核对冲突与成本；有缺口则转入待研究，不调用模型、不交易。",
     (file("cognition_input","本地金融认知输入 JSON",".json",required=True),),
 )
 add(
+    "financial-shadow-lab", "自主探索与回滚演练", "cgk",
+    "EVO Evolution · 只用训练区间，自动生成三项研究任务。校正后达标才进入模拟演练，退化时切回基准，不改变实际模型。",
+    (file("cognition_input","影子研究 JSON",".json",required=True),integer("lab_budget","候选预算",3,0,3)),
+    advanced=True,
+)
+add(
+    "financial-shadow-review", "影子实验复盘", "cgk",
+    "只读查询本工作区同市场、标的和周期的历史实验。单列重叠记录，复核建议不参与训练。",
+    (file("cognition_input","指定范围与截止时点的影子研究 JSON",".json",required=True),),
+    advanced=True,
+)
+add(
     "financial-shadow-arena", "影子模型竞技场", "cgk",
-    "训练期固定挑战者，按相同留出日期和双倍成本对照。仅供离线复核，不改变持续监控状态。",
+    "自动登记实验。训练期固定挑战者，留出与历史实验重叠时保留基准。仅供离线复核。",
     (file("cognition_input","影子研究 JSON",".json",required=True),),
     advanced=True,
 )
@@ -317,14 +370,14 @@ add(
 )
 add(
     "strategy-one",
-    "表达式回测并复验",
+    "运行自定义回测并复验",
     "strategy",
-    "安全 DSL；禁止任意 Python 代码或未来行情。",
+    "使用预设或编辑条件，只使用已知行情。",
     SOURCE + STRATEGY + CONF,
 )
 add(
     "strategy-grid",
-    "训练选参与双成本样本外",
+    "训练选参并验证双倍成本",
     "strategy",
     "仅使用训练区选择参数。",
     SOURCE + STRATEGY[:1] + GRID + WINDOWS + CONF,
@@ -806,7 +859,7 @@ add(
     "paper-events",
     "导入本地模拟事件",
     "paper",
-    "仅模拟事件 JSONL，原子写入 Studio2 本地账本。",
+    "仅模拟事件 JSONL，原子写入 EVO Desktop 本地账本。",
     (alias(), file("events", "模拟事件 JSONL", ".jsonl", required=True)),
     advanced=True,
 )
@@ -898,7 +951,10 @@ class LocalTools:
     """No user-supplied command names, unscoped paths, or writable source tokens."""
 
     def __init__(self, workspace: Path):
+        from .shadow_service import Worker
+
         self.workspace = workspace.resolve()
+        self.worker = Worker(self.workspace)
         self._daily_cache = {}
         self._selected = OrderedDict()
         self._guard = threading.Lock()
@@ -1040,10 +1096,10 @@ class LocalTools:
         folder = self.workspace / "studio2-managed"
         folder.mkdir(exist_ok=True)
         if folder.is_symlink() or folder.resolve().parent != self.workspace:
-            raise ValueError("Studio2 管理目录重定向")
+            raise ValueError("EVO Desktop 管理目录重定向")
         path = folder / f"{family}-{name}{suffix}"
         if path.is_symlink() or path.resolve().parent != folder.resolve():
-            raise ValueError("Studio2 管理文件重定向")
+            raise ValueError("EVO Desktop 管理文件重定向")
         return path
 
     def _update_path(self):
@@ -1259,23 +1315,44 @@ class LocalTools:
             target=self._owned_path(action,uuid4().hex,".json")
             write_report(target,report)
             return {"path":target,"verified":False,"report":summary}
-        if action in ("financial-cognition", "financial-cognition-stress", "financial-shadow-monitor", "financial-shadow-arena"):
-            from .financial_cognition import read, research, stress_scenarios
+        if action == "local-review":
+            from .financial_cognition import read
+            from .local_advisor import review
+
+            return {"report":review(read(a["cognition_input"]), approved=a["model_permission"]=="允许本机模型复核")}
+        if action in ("public-history", "evidence-query", "shadow-summary"):
+            from .financial_cognition import read
+            from .research_brief import answer, inspect_summary
+
+            if action == "public-history":
+                from .public_history import refresh, verify
+
+                operation = verify if a["history_mode"] == "离线复验" else refresh
+                report = operation(w, a["history_symbol"])
+            elif action == "evidence-query":
+                report = answer(read(a["cognition_input"]), a["question"])
+            else:
+                report = inspect_summary(read(a["cognition_input"]))
+            return {"report":report}
+        if action in ("shadow-service-enable", "shadow-service-control"):
+            from . import shadow_service
+
+            if action == "shadow-service-enable":
+                report = shadow_service.enable(w, a["cognition_input"], a["poll_seconds"], a["lab_budget"])
+            elif a["service_mode"] == "停用":
+                report = shadow_service.disable(w)
+            elif a["service_mode"] == "最近报告":
+                return {"report":shadow_service.latest(w)}
+            else:
+                return {"report":shadow_service.status(w)}
+            self.worker.wake.set()
+            return {"report":report}
+        if action in DESKTOP:
+            from .financial_cognition import read
             from .strategy_research import write_report
 
-            operation = stress_scenarios if action == "financial-cognition-stress" else research
-            data = read(a["cognition_input"])
-            if action == "financial-shadow-arena":
-                from .shadow_arena import arena
-
-                report = arena(data)
-            elif action == "financial-shadow-monitor":
-                from .shadow_ledger import track
-
-                report = track(data, self._owned_path("shadow", "monitor"),
-                               resume=a["monitor_mode"] == "复核后恢复观察")
-            else:
-                report = operation(data)
+            report = dispatch_research(action, read(a["cognition_input"]), workspace=self.workspace,
+                              budget=a.get("lab_budget",3), resume=a.get("monitor_mode")=="复核后恢复观察")
             target = self._owned_path(action, uuid4().hex, ".json")
             write_report(target, report)
             return {"path":target,"verified":False,"report":report}
@@ -2078,7 +2155,146 @@ def visible_result(value):
                 table.append({"研究策略":arm,"净收益":percent(m["net_return"]),
                               "最大回撤":percent(m["max_drawdown"]),"模拟成交":m["fills"],
                               "费用后超限成交":m["post_buy_cap_breach_fills"],"标记超限会话":m["marked_cap_breach_sessions"]})
-        if data.get("schema") == "evoquant.shadow-arena/1":
+        service_names = {"disabled":"已停用","scheduled":"等待运行","completed":"已完成","unchanged":"行情未变化","retry":"等待重试"}
+        if data.get("schema") == "evoquant.service-summary/1":
+            state = data["state"]
+            table.append({"快照":"已过期" if data["stale"] else "近期导出","服务器身份":"未认证",
+                          "状态":service_names[state["status"]],"完成轮次":state["runs"],"连续失败":state["failures"],
+                          "数据时点":state["as_of"],"最近决策":state["decision"]})
+        if data.get("schema") == "evoquant.local-review/1":
+            numeric = data["numeric"]
+            table.append({"标的":data["request"]["instrument"],"研究评分":numeric["research_score"],
+                          "双倍成本后基点":numeric["declared_double_cost_edge_bps"],"原处置":numeric["disposition"],
+                          "复核状态":data["status"],"请求次数":data["model_calls"]})
+            for item in (data["advisory"] or {}).get("proposals",[]):
+                table.append({"未验证问题":item["question"],"引用":", ".join(item["evidence_ids"]),"研究动作":item["action"]})
+        if data.get("schema") == "evoquant.evidence-answer/1":
+            table.append({"问题":data["question"],"标的":data["request"]["instrument"],"时点":data["request"]["as_of"],"数据类型":data["dataset_kind"],
+                          "检索结果":data["answer"]})
+            for fact in data["citations"]:
+                table.append({"证据":fact["id"],"来源":fact["source"],"可用时点":fact["available_at"],
+                              "原文":fact["object"]})
+        if data.get("schema") == "evoquant.public-history/1":
+            table.append({"标的":data["symbol"],"开始":data["first"],"结束":data["last"],
+                          "追加":data["appended"],"空值":data["missing"],"来源":data["url"],"获取时间":data["received_at"]})
+        if data.get("schema") in ("evoquant.public-history/1","evoquant.forward-replay/1") and "forward" in data:
+            forward = data["forward"]
+            table.append({"标的":data["symbol"],"初始冻结截止":forward["frozen_through"],"最新观察":forward["through"],
+                          "新增观察点":forward["new_observations"],"完整窗口":forward["completed_windows"],
+                          "处理":"离线复验通过" if data.get("verified") else "已更新"})
+            audit = data.get("prospective")
+            if audit:
+                latest = audit["latest"]
+                table.append({"预测台账":"尚未建立" if not latest else "行情过旧，暂停预测" if latest["age_days"]>7 else "仅本机时间，未经独立认证",
+                              "已记录批次":audit["batches"],"过期批次":audit["stale_batches"]})
+                for score in audit["scores"]:
+                    pending = score["pending"]
+                    table.append({"前瞻期数":score["horizon"],"已登记":score["issued"],"已到期计分":score["scored"],
+                                  "排除补录":score["excluded_backfill"],"待验证上涨概率":pending["probability"] if pending else None,
+                                  "预测误差":score["brier"],"中性基准误差":score["neutral_brier"]})
+            for model in forward["models"]:
+                table.append({"观察期":model["horizon"],"增量更新":model["updates"],"评测数":model["scored"],
+                              "累计概率误差":model["brier"],"冻结基准":model["baseline_brier"],
+                              "状态":"已回滚" if model["rollback"] else "仅影子观察",
+                              "回滚日期":(model["rollback"] or {}).get("end")})
+            labels = {"insufficient": "不足三窗", "consistent": "每窗改善", "mixed": "改善不稳定", "no_improvement": "无改善"}
+            for review in forward.get("restart_trials", {}).get("review", []):
+                table.append({"独立重训观察期":review["horizon"],"改善窗口":review["improved"],
+                              "完整窗口":review["windows"],"平均概率误差改善":review["mean_gain"],
+                              "最差概率误差改善":review["worst_gain"],"仅研究":labels[review["evidence"]]})
+        if data.get("schema") == "evoquant.shadow-service/1":
+            from datetime import UTC, datetime
+
+            def local_stamp(key):
+                return datetime.fromtimestamp(data[key],UTC).strftime("%Y-%m-%d %H:%M:%S") if data.get(key) else None
+            table.append({"状态":service_names[data["status"]],"文件":data.get("source_file"),"完成轮次":data["runs"],
+                          "间隔秒":data.get("interval"),"连续失败":data["failures"],"错误类型":data.get("error")})
+            table.append({"统计起点（世界时）":local_stamp("counted_since"),"重复跳过":data.get("skipped",0),
+                          "累计检查失败":data.get("failed_checks",0),"恢复次数":data.get("recoveries",0)})
+            table.append({"最近成功数据时点":data.get("as_of"),"上次决策":data.get("decision"),
+                          "最近检查（世界时）":local_stamp("checked"),
+                          "下次检查（世界时）":local_stamp("next")})
+        if data.get("schema") == "evoquant.shadow-cycle/1":
+            req, stages = data["request"], data["stages"]
+            entry = data["arena"]["registration"]
+            table.append({"市场":req["market"],"证券":req["instrument"],"时点":req["as_of"],
+                          "周期分钟":req["horizon_minutes"],"来源":data["source"],"类型":data["dataset_kind"],
+                          "总决策":{"paused":"暂停","retain_baseline":"保留基准","review_only":"仅供复核"}[data["decision"]]})
+            labels = {"abstain":"弃权","shadow_only":"仅影子观察","paused":"已暂停","observing":"观察中",
+                      "overlap":"样本重叠","recorded":"已登记","retain_baseline":"保留基准","review_only":"仅供复核",
+                      "completed":"已完成","no_budget":"预算为零"}
+            table.append({"研究":labels[stages["study"]],"监控":labels[stages["monitor"]],
+                          "登记":labels[stages["registration"]],"竞技场":labels[stages["arena"]],
+                          "复盘实验":data["history"]["included"],"探索":labels[stages["lab"]],
+                          "实际检验":data["lab"]["tested"] if data["lab"] else 0})
+            table.append({"登记序号":entry["seq"],"监控序号":data["monitor"]["ledger"]["seq"],
+                          "累计候选数":entry["total_trials"],"重叠实验":entry["overlaps"],
+                          "决策原因":"、".join(data["reasons"])})
+            hold = data["monitor"]["holdout"]
+            table.append({"有效留出":hold["scored"],"留出总数":hold["count"],"概率误差":hold["brier"],
+                          "基准概率误差":hold["baseline_brier"],"双成本合计基点":hold["sum_double_cost_bps"]})
+            if data["lab"] and data["lab"]["rehearsal"]:
+                run = data["lab"]["rehearsal"]
+                table.append({"演练初始":run["initial"],"演练结束":run["final"],
+                              "回滚时点":(run["rollback"] or {}).get("at")})
+        if data.get("schema") in ("evoquant.public-history/1","evoquant.shadow-cycle/1") and data.get("diagnostics"):
+            for h in data["diagnostics"]["horizons"]:
+                table.append({"预测观察期":h["horizon"],"覆盖":h["covered"],"检验总数":h["holdout_count"],
+                              "校准后概率误差":h["calibrated_brier"],"同样本基准":h["matched_baseline_brier"],
+                              "诊断":{"review_only":"仅供复核","no_gain":"未优于基准",
+                                    "insufficient_coverage":"覆盖不足"}[h["status"]]})
+        if data.get("schema") in ("evoquant.public-history/1","evoquant.forward-replay/1","evoquant.shadow-cycle/1") and data.get("ensemble"):
+            mixture = data["ensemble"]
+            states = {"range":"区间","rising":"上行","falling":"下行","volatile":"高波动"}
+            for route in mixture["horizons"]:
+                table.append({"专家组合周期":route["horizon"],"末期状态":states[route["state"]],
+                              "组合概率误差":route["brier"],"同期基准":route["baseline_brier"],
+                              "模拟信号":route["signals"],"往返成本基点":mixture["round_trip_bps"],
+                              "双成本模拟收益":percent(route["stressed_return"]),
+                              "双成本最大回撤":percent(route["stressed_drawdown"]),
+                              "同期被动持有双成本":percent(route["passive_stressed_return"]),
+                              "结果":{"no_signals":"无信号","insufficient":"样本不足","review_only":"仅复核","retain_baseline":"保留基准"}[route["status"]]})
+                if "gate_audit" in route:
+                    audit = route["gate_audit"]
+                    grid = audit["primary"]
+                    table.append({"诊断周期":route["horizon"],"可评测":grid["count"],"状态样本不足":grid["sparse"],
+                                  "未过概率下限":grid["below_floor"],"未过基准":grid["below_reference"],
+                                  "最高有效估计":grid["max_supported"],"实际门槛":audit["threshold"],
+                                  "其他起点有信号数":sum(bool(o["signal"]) for o in audit["alternatives"])})
+        if data.get("schema") == "evoquant.shadow-lab/1":
+            scope = data["scope"]
+            names = {"baseline":"基准","direction":"方向","magnitude":"波幅","joint":"方向与波幅"}
+            table.append({"市场":scope["market"],"证券":scope["instrument"],"周期分钟":scope["horizon_minutes"],
+                          "来源":data["source"],"类型":data["dataset_kind"],"训练截止":data["trained_through"],
+                          "候选预算":data["budget"],"实际检验":data["tested"]})
+            for task in data["research_tasks"]:
+                table.append({"研究任务":names[task["expert"]],"状态":task["status"],
+                              "条件p值":task["conditional_p"],"Holm校正":task["holm_p"],
+                              "原因":"、".join(task["reasons"])})
+            run = data["rehearsal"]
+            if run:
+                change = run["rollback"] or {}
+                table.append({"演练初始":names[run["initial"]],"演练结束":names[run["final"]],
+                              "回滚时点":change.get("at"),"回滚原因":"、".join(change.get("reasons",[])),
+                              "演练双成本合计基点":run["realized"]["double_cost_bps"],
+                              "未回滚对照bps":run["without_rollback"]["double_cost_bps"]})
+        if data.get("schema") == "evoquant.shadow-review/1":
+            req = data["request"]
+            table.append({"市场":req["market"],"证券":req["instrument"],"数据类型":data["dataset_kind"],
+                          "截止":req["as_of"],"周期分钟":req["horizon_minutes"],"匹配实验":data["matched"],
+                          "剔除重叠":data["overlap_excluded"],"纳入复盘":data["included"]})
+            for key, count in data["decision_reasons"].items():
+                table.append({"整体保留基准原因":key,"次数":count})
+            for name,label in (("direction","方向"),("magnitude","波幅"),("joint","方向与波幅")):
+                expert = data["experts"][name]
+                table.append({"专家":label,"训练入选次数":expert["selected"],"未达标实验":expert["failed"],
+                              "复核建议":"；".join(expert["review_checks"])})
+                case = expert["latest_failure"]
+                if case:
+                    table.append({"专家":label,"最近反例编号":case["seq"],"留出截止":case["through"],
+                                  "未通过项":"、".join(case["reasons"]),"留出概率误差":case["holdout"]["brier"],
+                                  "基准概率误差":case["baseline"]["brier"],"双成本合计基点":case["holdout"]["double_cost_bps"]})
+        if data.get("schema") in ("evoquant.shadow-arena/1", "evoquant.registered-arena/1"):
             names = {"baseline":"无条件基准","direction":"方向","magnitude":"波幅","joint":"方向与波幅"}
             frozen = data["frozen"]
             req = data["request"]
@@ -2086,11 +2302,16 @@ def visible_result(value):
                           "来源":data["source"],"数据类型":data["dataset_kind"],"周期分钟":req["horizon_minutes"],
                           "训练截止":frozen["trained_through"],"挑战者":names.get(frozen["challenger"],"无"),
                           "结论":"保留基准" if data["decision"] == "retain_baseline" else "仅供复核"})
+            if "registration" in data:
+                entry = data["registration"]
+                table.append({"登记序号":entry["seq"],"登记时累计候选数":entry["total_trials"],
+                              "重叠实验数":entry["overlaps"],"独立性":"未验证",
+                              "留出起点（不含）":entry["bounds"][1],"留出终点":entry["bounds"][2]})
             for name, trial in data["trials"].items():
                 hold = trial["holdout"]
-                table.append({"专家":names[name],"训练Brier":frozen["training"][name]["brier"],
-                              "留出期数":hold["count"],"留出Brier":hold["brier"],"信号数":hold["signals"],
-                              "双成本合计bps":hold["double_cost_bps"],"近8期Brier":trial["recent"]["brier"],
+                table.append({"专家":names[name],"训练概率误差":frozen["training"][name]["brier"],
+                              "留出期数":hold["count"],"留出概率误差":hold["brier"],"信号数":hold["signals"],
+                              "双成本合计基点":hold["double_cost_bps"],"近8期概率误差":trial["recent"]["brier"],
                               "回退次数":trial["fallbacks"],"未通过项":"、".join(trial["reasons"])})
             for reason in data["reasons"]:
                 table.append({"保留基准原因":reason})
@@ -2101,8 +2322,8 @@ def visible_result(value):
                           "来源":data["source"],"类型":data["dataset_kind"],"周期分钟":req["horizon_minutes"],
                           "研究状态":data["disposition"],"训练截止":data["trained_through"]})
             table.append({"上涨估计（未校准）":pred.get("p_up"),"条件均值bps":pred.get("mean_bps"),
-                          "有效留出":hold["scored"],"留出总数":hold["count"],"Brier":hold["brier"],
-                          "基准Brier":hold["baseline_brier"],"双成本信号合计bps":hold["sum_double_cost_bps"]})
+                          "有效留出":hold["scored"],"留出总数":hold["count"],"概率误差":hold["brier"],
+                          "基准概率误差":hold["baseline_brier"],"双成本信号合计bps":hold["sum_double_cost_bps"]})
             if "ledger" in data:
                 event = data["ledger"]
                 table.append({"跨会话状态":"已暂停" if event["paused_at"] is not None else "观察中",
@@ -2112,8 +2333,8 @@ def visible_result(value):
             if monitor:
                 recent = monitor["recent"]
                 table.append({"近期监控":monitor["status"],"起始":monitor["from"],"截止":monitor["through"],
-                              "近8期有效数":recent["scored"],"近期Brier":recent["brier"],
-                              "同期基准":recent["baseline_brier"],"近期双成本合计bps":recent["sum_double_cost_bps"]})
+                              "近8期有效数":recent["scored"],"近期概率误差":recent["brier"],
+                              "同期基准":recent["baseline_brier"],"近期双成本合计基点":recent["sum_double_cost_bps"]})
                 for group in monitor["reliability"]:
                     table.append({"概率区间下限":group["lower"],"样本数":group["count"],
                                   "平均预测":group["mean_prediction"],"实际上涨比例":group["observed_up"]})

@@ -1,0 +1,96 @@
+{
+  "schema": "evoquant.financial-cognition-input/1",
+  "dataset_kind": "synthetic",
+  "request": {
+    "market": "CN_A",
+    "instrument": "DEMO-A",
+    "horizon_minutes": 1440,
+    "as_of": "2025-01-03T08:00:00Z",
+    "matures_at": "2025-01-06T08:00:00Z",
+    "phase": "training",
+    "regime": "trend"
+  },
+  "risk": {
+    "data_health": "healthy",
+    "liquidity": "adequate",
+    "risk_budget_ok": false,
+    "estimated_cost_bps": 5
+  },
+  "evidence": [
+    {
+      "id": "p1",
+      "key": "demo-price",
+      "source": "fixture-price",
+      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "event_at": "2025-01-03T07:00:00Z",
+      "published_at": "2025-01-03T07:00:00Z",
+      "available_at": "2025-01-03T07:01:00Z",
+      "subject": "DEMO-A",
+      "predicate": "trend",
+      "object": "synthetic rising trend"
+    },
+    {
+      "id": "s1",
+      "key": "demo-sector",
+      "source": "fixture-sector",
+      "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "event_at": "2025-01-03T07:00:00Z",
+      "published_at": "2025-01-03T07:00:00Z",
+      "available_at": "2025-01-03T07:01:00Z",
+      "subject": "DEMO-A",
+      "predicate": "sector_member",
+      "object": "DEMO-SECTOR"
+    },
+    {
+      "id": "s2",
+      "key": "demo-link",
+      "source": "fixture-graph",
+      "source_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "event_at": "2025-01-03T06:00:00Z",
+      "published_at": "2025-01-03T06:00:00Z",
+      "available_at": "2025-01-03T06:01:00Z",
+      "subject": "DEMO-SECTOR",
+      "predicate": "exposed_to",
+      "object": "DEMO-COMMODITY"
+    },
+    {
+      "id": "future",
+      "key": "demo-future",
+      "source": "fixture-future",
+      "source_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "event_at": "2025-01-04T06:00:00Z",
+      "published_at": "2025-01-04T06:00:00Z",
+      "available_at": "2025-01-04T06:01:00Z",
+      "subject": "DEMO-A",
+      "predicate": "event_link",
+      "object": "UNKNOWN-FUTURE"
+    }
+  ],
+  "experts": [
+    {
+      "id": "trend-model",
+      "version": "synthetic-v1",
+      "family": "trend",
+      "horizon_minutes": 1440,
+      "assessed_at": "2025-01-03T07:30:00Z",
+      "evidence_ids": [
+        "p1"
+      ],
+      "score": 0.6,
+      "gross_edge_bps": 35
+    },
+    {
+      "id": "sector-model",
+      "version": "synthetic-v1",
+      "family": "sector",
+      "horizon_minutes": 1440,
+      "assessed_at": "2025-01-03T07:30:00Z",
+      "evidence_ids": [
+        "s1",
+        "s2"
+      ],
+      "score": 0.4,
+      "gross_edge_bps": 25
+    }
+  ]
+}

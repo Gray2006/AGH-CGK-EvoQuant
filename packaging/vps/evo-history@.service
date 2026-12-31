@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh isolated public history for %i
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=evo-history-%i
+StateDirectoryMode=0700
+ExecStart=/opt/evo-shadow/venv/bin/python -m evoquant public-history --symbol %i --workspace /var/lib/evo-history-%i
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+TimeoutStartSec=90

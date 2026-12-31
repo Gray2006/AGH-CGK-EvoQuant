@@ -1,0 +1,783 @@
+{
+  "schema": "evoquant.financial-shadow-input/1",
+  "cognition": {
+    "schema": "evoquant.financial-cognition-input/1",
+    "dataset_kind": "synthetic",
+    "request": {
+      "market": "GENERIC",
+      "instrument": "DEMO-A",
+      "horizon_minutes": 1440,
+      "as_of": "2025-01-03T08:00:00Z",
+      "matures_at": "2025-01-04T08:00:00Z",
+      "phase": "monitor",
+      "regime": "trend"
+    },
+    "risk": {
+      "data_health": "healthy",
+      "liquidity": "adequate",
+      "risk_budget_ok": true,
+      "estimated_cost_bps": 5
+    },
+    "evidence": [
+      {
+        "id": "p1",
+        "key": "demo-price",
+        "source": "fixture-price",
+        "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "event_at": "2025-01-03T07:00:00Z",
+        "published_at": "2025-01-03T07:00:00Z",
+        "available_at": "2025-01-03T07:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "trend",
+        "object": "synthetic rising trend"
+      },
+      {
+        "id": "s1",
+        "key": "demo-sector",
+        "source": "fixture-sector",
+        "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "event_at": "2025-01-03T07:00:00Z",
+        "published_at": "2025-01-03T07:00:00Z",
+        "available_at": "2025-01-03T07:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "sector_member",
+        "object": "DEMO-SECTOR"
+      },
+      {
+        "id": "s2",
+        "key": "demo-link",
+        "source": "fixture-graph",
+        "source_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "event_at": "2025-01-03T06:00:00Z",
+        "published_at": "2025-01-03T06:00:00Z",
+        "available_at": "2025-01-03T06:01:00Z",
+        "subject": "DEMO-SECTOR",
+        "predicate": "exposed_to",
+        "object": "DEMO-COMMODITY"
+      },
+      {
+        "id": "future",
+        "key": "demo-future",
+        "source": "fixture-future",
+        "source_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "event_at": "2025-01-04T06:00:00Z",
+        "published_at": "2025-01-04T06:00:00Z",
+        "available_at": "2025-01-04T06:01:00Z",
+        "subject": "DEMO-A",
+        "predicate": "event_link",
+        "object": "UNKNOWN-FUTURE"
+      }
+    ],
+    "experts": [
+      {
+        "id": "trend-model",
+        "version": "synthetic-v1",
+        "family": "trend",
+        "horizon_minutes": 1440,
+        "assessed_at": "2025-01-03T07:30:00Z",
+        "evidence_ids": [
+          "p1"
+        ],
+        "score": 0.6,
+        "gross_edge_bps": 35
+      },
+      {
+        "id": "sector-model",
+        "version": "synthetic-v1",
+        "family": "sector",
+        "horizon_minutes": 1440,
+        "assessed_at": "2025-01-03T07:30:00Z",
+        "evidence_ids": [
+          "s1",
+          "s2"
+        ],
+        "score": 0.4,
+        "gross_edge_bps": 25
+      }
+    ]
+  },
+  "source": "synthetic-regime-switch",
+  "bars": [
+    {
+      "at": "2024-08-21T08:00:00Z",
+      "available_at": "2024-08-21T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-08-22T08:00:00Z",
+      "available_at": "2024-08-22T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-08-23T08:00:00Z",
+      "available_at": "2024-08-23T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-08-24T08:00:00Z",
+      "available_at": "2024-08-24T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-08-25T08:00:00Z",
+      "available_at": "2024-08-25T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-08-26T08:00:00Z",
+      "available_at": "2024-08-26T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-08-27T08:00:00Z",
+      "available_at": "2024-08-27T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-08-28T08:00:00Z",
+      "available_at": "2024-08-28T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-08-29T08:00:00Z",
+      "available_at": "2024-08-29T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-08-30T08:00:00Z",
+      "available_at": "2024-08-30T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-08-31T08:00:00Z",
+      "available_at": "2024-08-31T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-01T08:00:00Z",
+      "available_at": "2024-09-01T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-02T08:00:00Z",
+      "available_at": "2024-09-02T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-03T08:00:00Z",
+      "available_at": "2024-09-03T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-04T08:00:00Z",
+      "available_at": "2024-09-04T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-05T08:00:00Z",
+      "available_at": "2024-09-05T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-06T08:00:00Z",
+      "available_at": "2024-09-06T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-07T08:00:00Z",
+      "available_at": "2024-09-07T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-08T08:00:00Z",
+      "available_at": "2024-09-08T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-09T08:00:00Z",
+      "available_at": "2024-09-09T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-10T08:00:00Z",
+      "available_at": "2024-09-10T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-11T08:00:00Z",
+      "available_at": "2024-09-11T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-12T08:00:00Z",
+      "available_at": "2024-09-12T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-13T08:00:00Z",
+      "available_at": "2024-09-13T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-14T08:00:00Z",
+      "available_at": "2024-09-14T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-15T08:00:00Z",
+      "available_at": "2024-09-15T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-16T08:00:00Z",
+      "available_at": "2024-09-16T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-17T08:00:00Z",
+      "available_at": "2024-09-17T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-18T08:00:00Z",
+      "available_at": "2024-09-18T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-19T08:00:00Z",
+      "available_at": "2024-09-19T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-20T08:00:00Z",
+      "available_at": "2024-09-20T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-21T08:00:00Z",
+      "available_at": "2024-09-21T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-22T08:00:00Z",
+      "available_at": "2024-09-22T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-23T08:00:00Z",
+      "available_at": "2024-09-23T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-24T08:00:00Z",
+      "available_at": "2024-09-24T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-25T08:00:00Z",
+      "available_at": "2024-09-25T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-26T08:00:00Z",
+      "available_at": "2024-09-26T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-27T08:00:00Z",
+      "available_at": "2024-09-27T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-28T08:00:00Z",
+      "available_at": "2024-09-28T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-09-29T08:00:00Z",
+      "available_at": "2024-09-29T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-09-30T08:00:00Z",
+      "available_at": "2024-09-30T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-01T08:00:00Z",
+      "available_at": "2024-10-01T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-02T08:00:00Z",
+      "available_at": "2024-10-02T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-03T08:00:00Z",
+      "available_at": "2024-10-03T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-04T08:00:00Z",
+      "available_at": "2024-10-04T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-05T08:00:00Z",
+      "available_at": "2024-10-05T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-06T08:00:00Z",
+      "available_at": "2024-10-06T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-07T08:00:00Z",
+      "available_at": "2024-10-07T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-08T08:00:00Z",
+      "available_at": "2024-10-08T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-09T08:00:00Z",
+      "available_at": "2024-10-09T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-10T08:00:00Z",
+      "available_at": "2024-10-10T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-11T08:00:00Z",
+      "available_at": "2024-10-11T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-12T08:00:00Z",
+      "available_at": "2024-10-12T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-13T08:00:00Z",
+      "available_at": "2024-10-13T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-14T08:00:00Z",
+      "available_at": "2024-10-14T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-15T08:00:00Z",
+      "available_at": "2024-10-15T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-16T08:00:00Z",
+      "available_at": "2024-10-16T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-17T08:00:00Z",
+      "available_at": "2024-10-17T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-18T08:00:00Z",
+      "available_at": "2024-10-18T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-19T08:00:00Z",
+      "available_at": "2024-10-19T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-20T08:00:00Z",
+      "available_at": "2024-10-20T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-21T08:00:00Z",
+      "available_at": "2024-10-21T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-22T08:00:00Z",
+      "available_at": "2024-10-22T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-23T08:00:00Z",
+      "available_at": "2024-10-23T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-24T08:00:00Z",
+      "available_at": "2024-10-24T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-25T08:00:00Z",
+      "available_at": "2024-10-25T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-26T08:00:00Z",
+      "available_at": "2024-10-26T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-27T08:00:00Z",
+      "available_at": "2024-10-27T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-28T08:00:00Z",
+      "available_at": "2024-10-28T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-29T08:00:00Z",
+      "available_at": "2024-10-29T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-10-30T08:00:00Z",
+      "available_at": "2024-10-30T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-10-31T08:00:00Z",
+      "available_at": "2024-10-31T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-01T08:00:00Z",
+      "available_at": "2024-11-01T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-02T08:00:00Z",
+      "available_at": "2024-11-02T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-03T08:00:00Z",
+      "available_at": "2024-11-03T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-04T08:00:00Z",
+      "available_at": "2024-11-04T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-05T08:00:00Z",
+      "available_at": "2024-11-05T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-06T08:00:00Z",
+      "available_at": "2024-11-06T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-07T08:00:00Z",
+      "available_at": "2024-11-07T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-08T08:00:00Z",
+      "available_at": "2024-11-08T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-09T08:00:00Z",
+      "available_at": "2024-11-09T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-10T08:00:00Z",
+      "available_at": "2024-11-10T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-11T08:00:00Z",
+      "available_at": "2024-11-11T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-12T08:00:00Z",
+      "available_at": "2024-11-12T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-13T08:00:00Z",
+      "available_at": "2024-11-13T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-14T08:00:00Z",
+      "available_at": "2024-11-14T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-15T08:00:00Z",
+      "available_at": "2024-11-15T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-16T08:00:00Z",
+      "available_at": "2024-11-16T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-17T08:00:00Z",
+      "available_at": "2024-11-17T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-18T08:00:00Z",
+      "available_at": "2024-11-18T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-19T08:00:00Z",
+      "available_at": "2024-11-19T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-20T08:00:00Z",
+      "available_at": "2024-11-20T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-21T08:00:00Z",
+      "available_at": "2024-11-21T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-22T08:00:00Z",
+      "available_at": "2024-11-22T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-23T08:00:00Z",
+      "available_at": "2024-11-23T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-24T08:00:00Z",
+      "available_at": "2024-11-24T08:00:00Z",
+      "close": 102
+    },
+    {
+      "at": "2024-11-25T08:00:00Z",
+      "available_at": "2024-11-25T08:00:00Z",
+      "close": 100
+    },
+    {
+      "at": "2024-11-26T08:00:00Z",
+      "available_at": "2024-11-26T08:00:00Z",
+      "close": 99
+    },
+    {
+      "at": "2024-11-27T08:00:00Z",
+      "available_at": "2024-11-27T08:00:00Z",
+      "close": 98
+    },
+    {
+      "at": "2024-11-28T08:00:00Z",
+      "available_at": "2024-11-28T08:00:00Z",
+      "close": 97
+    },
+    {
+      "at": "2024-11-29T08:00:00Z",
+      "available_at": "2024-11-29T08:00:00Z",
+      "close": 96
+    },
+    {
+      "at": "2024-11-30T08:00:00Z",
+      "available_at": "2024-11-30T08:00:00Z",
+      "close": 95
+    },
+    {
+      "at": "2024-12-01T08:00:00Z",
+      "available_at": "2024-12-01T08:00:00Z",
+      "close": 94
+    },
+    {
+      "at": "2024-12-02T08:00:00Z",
+      "available_at": "2024-12-02T08:00:00Z",
+      "close": 93
+    },
+    {
+      "at": "2024-12-03T08:00:00Z",
+      "available_at": "2024-12-03T08:00:00Z",
+      "close": 92
+    },
+    {
+      "at": "2024-12-04T08:00:00Z",
+      "available_at": "2024-12-04T08:00:00Z",
+      "close": 91
+    },
+    {
+      "at": "2024-12-05T08:00:00Z",
+      "available_at": "2024-12-05T08:00:00Z",
+      "close": 90
+    },
+    {
+      "at": "2024-12-06T08:00:00Z",
+      "available_at": "2024-12-06T08:00:00Z",
+      "close": 89
+    },
+    {
+      "at": "2024-12-07T08:00:00Z",
+      "available_at": "2024-12-07T08:00:00Z",
+      "close": 88
+    },
+    {
+      "at": "2024-12-08T08:00:00Z",
+      "available_at": "2024-12-08T08:00:00Z",
+      "close": 87
+    },
+    {
+      "at": "2024-12-09T08:00:00Z",
+      "available_at": "2024-12-09T08:00:00Z",
+      "close": 86
+    },
+    {
+      "at": "2024-12-10T08:00:00Z",
+      "available_at": "2024-12-10T08:00:00Z",
+      "close": 85
+    },
+    {
+      "at": "2024-12-11T08:00:00Z",
+      "available_at": "2024-12-11T08:00:00Z",
+      "close": 84
+    },
+    {
+      "at": "2024-12-12T08:00:00Z",
+      "available_at": "2024-12-12T08:00:00Z",
+      "close": 83
+    },
+    {
+      "at": "2024-12-13T08:00:00Z",
+      "available_at": "2024-12-13T08:00:00Z",
+      "close": 82
+    },
+    {
+      "at": "2024-12-14T08:00:00Z",
+      "available_at": "2024-12-14T08:00:00Z",
+      "close": 81
+    },
+    {
+      "at": "2024-12-15T08:00:00Z",
+      "available_at": "2024-12-15T08:00:00Z",
+      "close": 80
+    },
+    {
+      "at": "2024-12-16T08:00:00Z",
+      "available_at": "2024-12-16T08:00:00Z",
+      "close": 79
+    },
+    {
+      "at": "2024-12-17T08:00:00Z",
+      "available_at": "2024-12-17T08:00:00Z",
+      "close": 78
+    },
+    {
+      "at": "2024-12-18T08:00:00Z",
+      "available_at": "2024-12-18T08:00:00Z",
+      "close": 77
+    },
+    {
+      "at": "2024-12-19T08:00:00Z",
+      "available_at": "2024-12-19T08:00:00Z",
+      "close": 76
+    },
+    {
+      "at": "2024-12-20T08:00:00Z",
+      "available_at": "2024-12-20T08:00:00Z",
+      "close": 75
+    },
+    {
+      "at": "2024-12-21T08:00:00Z",
+      "available_at": "2024-12-21T08:00:00Z",
+      "close": 74
+    },
+    {
+      "at": "2024-12-22T08:00:00Z",
+      "available_at": "2024-12-22T08:00:00Z",
+      "close": 73
+    },
+    {
+      "at": "2024-12-23T08:00:00Z",
+      "available_at": "2024-12-23T08:00:00Z",
+      "close": 72
+    },
+    {
+      "at": "2024-12-24T08:00:00Z",
+      "available_at": "2024-12-24T08:00:00Z",
+      "close": 71
+    },
+    {
+      "at": "2024-12-25T08:00:00Z",
+      "available_at": "2024-12-25T08:00:00Z",
+      "close": 70
+    },
+    {
+      "at": "2024-12-26T08:00:00Z",
+      "available_at": "2024-12-26T08:00:00Z",
+      "close": 69
+    },
+    {
+      "at": "2024-12-27T08:00:00Z",
+      "available_at": "2024-12-27T08:00:00Z",
+      "close": 68
+    },
+    {
+      "at": "2024-12-28T08:00:00Z",
+      "available_at": "2024-12-28T08:00:00Z",
+      "close": 67
+    },
+    {
+      "at": "2024-12-29T08:00:00Z",
+      "available_at": "2024-12-29T08:00:00Z",
+      "close": 66
+    },
+    {
+      "at": "2024-12-30T08:00:00Z",
+      "available_at": "2024-12-30T08:00:00Z",
+      "close": 65
+    },
+    {
+      "at": "2024-12-31T08:00:00Z",
+      "available_at": "2024-12-31T08:00:00Z",
+      "close": 64
+    },
+    {
+      "at": "2025-01-01T08:00:00Z",
+      "available_at": "2025-01-01T08:00:00Z",
+      "close": 63
+    },
+    {
+      "at": "2025-01-02T08:00:00Z",
+      "available_at": "2025-01-02T08:00:00Z",
+      "close": 62
+    },
+    {
+      "at": "2025-01-03T08:00:00Z",
+      "available_at": "2025-01-03T08:00:00Z",
+      "close": 61
+    }
+  ],
+  "train_size": 128
+}
