@@ -25,15 +25,15 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 > **研究与模拟。** [OKX VPS 快连](docs/OKX_TRADING.md) 仅支持模拟盘；实盘入口保留但未开放，不连接真实账户或发送真实订单。
 
-**[下载 EvoQuant 0.15.0 Windows x64 独立安装程序（预览版）](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe)** · [SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe.sha256) · [历史版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
+**[下载 EvoQuant 0.15.0 Windows x64 独立安装程序（预览版）](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe)**
 
 双击 EXE 安装到当前用户，无需另装 Python。打开 EvoQuant Preview 进入离线 Tk 研究工作台。仅供模拟研究。
 
 预览版未签名，请先核对 SHA-256。已在 Wine 下验证安装与卸载，尚未完成原生 Windows 实机验收。
 
-[每日模拟与资金调度](docs/DAILY_FUND.md) · [服务器离线包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-vps.zip)
+SHA-256  `bab9847db6bb710377925836dd95a982bff0d35de958ef9aebe63c7b4d6e540d`
 
-
+[每日模拟与资金调度](docs/DAILY_FUND.md)
 
 ## 核心能力
 
@@ -80,7 +80,7 @@ python -m pip install -e ".[studio]"
 python -m evoquant.studio2
 ```
 
-Windows 用户请[下载独立安装程序](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe)。安装后从开始菜单打开 EvoQuant Preview。[桌面使用说明](docs/DESKTOP.md)。
+安装后从开始菜单打开 EvoQuant Preview。[桌面使用说明](docs/DESKTOP.md)。
 
 ## 手机与在线研究
 
@@ -110,7 +110,7 @@ python -m evoquant online-serve --workspace evo-online-workspace --enable-sina
 
 本预览版直接启动离线 Tk 工作台。需要原版 Studio.html 或 WebView2 客户端时，请查看[正式版说明](docs/releases/v0.15.0.md)。
 
-Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/agh_cgk_evoquant-0.15.0-py3-none-any.whl)**，进入下载文件所在目录：
+开发者可从 Releases 的 v0.15.0 获取核心 Wheel。使用 Python 3.11 或以上版本，在 Wheel 所在目录执行以下命令。
 
 ```bash
 python -m pip install --no-index ./agh_cgk_evoquant-0.15.0-py3-none-any.whl
@@ -119,7 +119,7 @@ python -m evoquant demo --offline --out runs/v0150-demo
 python -m evoquant replay runs/v0150-demo/manifest.json
 ```
 
-[源码包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/agh_cgk_evoquant-0.15.0.tar.gz) · [全部发行文件与 SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/tag/v0.15.0)。Wheel 下载后，以上核心安装与演示均可离线进行。
+核心安装与演示可离线进行。
 
 也可从固定 Git 标签安装（需 Git 和首次联网安装）：
 
@@ -181,7 +181,6 @@ python -m evoquant validate --db runs/v070-research.sqlite --demo-fixture --budg
 该人工回归夹具**故意构建先通过、后退化的场景**，验证实际 CGK 投票、暂停及回滚机制，
 不用于评估策略盈利能力。真实数据可改用 `--study-csv`、`--review-csv`、`--monitor-csv`；
 三份数据严格按照时间顺序分离。系统拒绝替换冻结后的输入或重复窗口，旧策略仅作为待复验的参考。
-
 
 ## 滚动样本外与成本压力
 
