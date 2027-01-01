@@ -16,6 +16,7 @@ import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -147,14 +148,25 @@ def _cutoff(day, as_of):
 
 def _load(config, roster_raw, price_raw, *, min_sessions=11):
     sessions, as_of = _config(config, min_sessions=min_sessions)
+    # Only memoize pure checks on CSV strings for this load. Visibility, duplicates
+    # and membership always depend on the current row and must be checked first.
+    validate_symbol = lru_cache(maxsize=MAX_SYMBOLS)(_symbol)
+    timestamp = lru_cache(maxsize=4 * MAX_SESSIONS)(_stamp)
+    closes = {day: _stamp(day + "T07:00:00Z") for day in sessions}
+    cutoffs = {day: _cutoff(day, as_of) for day in sessions}
+
+    @lru_cache(maxsize=8192)
+    def positive(raw):
+        return _num(raw, positive=True)
+
     roster = {x: {} for x in sessions}
     for day, symbol, sector, status, known_at in _rows(roster_raw, ROSTER):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol in roster[day] or len(roster[day]) >= MAX_SYMBOLS:
             raise ValueError("out-of-calendar, duplicate, or oversized roster")
         if not sector.strip() or len(sector) > 80 or status not in ("normal", "st", "suspended", "inactive"):
             raise ValueError("invalid point-in-time sector or status")
-        if _stamp(known_at) > _cutoff(day, as_of):
+        if timestamp(known_at) > cutoffs[day]:
             raise ValueError("roster membership not known by decision cutoff")
         roster[day][symbol] = (sector, status)
     if any(not x for x in roster.values()):
@@ -163,21 +175,21 @@ def _load(config, roster_raw, price_raw, *, min_sessions=11):
     seen = {x: set() for x in sessions}
     late = defaultdict(int)
     for day, symbol, op, hi, lo, cl, volume, amount, upper, stamp in _rows(price_raw, BARS):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol not in roster[day] or symbol in seen[day]:
             raise ValueError("price observation outside declared roster or duplicate")
         seen[day].add(symbol)
-        arrival = _stamp(stamp)
-        if arrival < _stamp(day + "T07:00:00Z"):
+        arrival = timestamp(stamp)
+        if arrival < closes[day]:
             raise ValueError("close observation published before close")
-        if arrival > _cutoff(day, as_of):
+        if arrival > cutoffs[day]:
             late[day] += 1
             continue  # Do not parse unavailable price payloads or use them in features.
         if roster[day][symbol][1] != "normal":
             continue
-        op, hi, lo, cl = (_num(x, positive=True) for x in (op, hi, lo, cl))
-        volume, amount = _num(volume, positive=True), _num(amount, positive=True)
-        upper = _num(upper, optional=True, positive=True)
+        op, hi, lo, cl = positive(op), positive(hi), positive(lo), positive(cl)
+        volume, amount = positive(volume), positive(amount)
+        upper = None if upper == "" else positive(upper)
         if not lo <= min(op, cl) <= max(op, cl) <= hi or (upper is not None and hi > upper + 1e-8):
             raise ValueError("inconsistent observation OHLC or declared upper limit")
         visible[day][symbol] = Bar(op, hi, lo, cl, volume, amount, upper)
@@ -199,7 +211,7 @@ def _percentiles(values):
     return ranks
 
 
-def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=()):
+def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=(), rank_batch=None):
     histories = {}
     daily, coverage, sector_reports = {}, {}, {}
     for ix, day in enumerate(sessions):
@@ -271,7 +283,10 @@ def _market_features(config, sessions, roster, data, late, *, observer=None, obs
         # Cross-section normalized per session, within requested board scope.
         rows.sort(key=lambda x: x[0])
         if rows:
-            ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            if rank_batch is None:
+                ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            else:
+                ranks = rank_batch(rows, len(FEATURES), _percentiles)
             # Keep the latest full cross-section, but bounded label-blind samples
             # of historical dates after computing full cross-sectional ranks.
             indices = list(range(len(rows)))
@@ -338,11 +353,12 @@ def _bucket(score):
     return min(4, int(score * 5))
 
 
-def _calibrate(weights, calibration):
+def _calibrate(weights, calibration, *, model=None):
     counts, hits = [0] * 5, [0] * 5
     dates = [set() for _ in range(5)]
-    for day, f, y in calibration:
-        k = _bucket(_predict(weights, f))
+    scores = model.predict(weights, [f for _, f, _ in calibration], _predict) if model is not None else None
+    for i, (day, f, y) in enumerate(calibration):
+        k = _bucket(scores[i] if scores is not None else _predict(weights, f))
         counts[k] += 1
         hits[k] += y
         dates[k].add(day)
@@ -352,11 +368,12 @@ def _calibrate(weights, calibration):
     return rates, counts, date_counts
 
 
-def _evaluate(weights, rates, holdout, base, target):
+def _evaluate(weights, rates, holdout, base, target, *, model=None):
     errors, base_errors, per_day = [], [], defaultdict(list)
     by_bucket, ranking = defaultdict(list), defaultdict(list)
-    for day, f, y in holdout:
-        raw = _predict(weights, f)
+    scores = model.predict(weights, [f for _, f, _ in holdout], _predict) if model is not None else None
+    for i, (day, f, y) in enumerate(holdout):
+        raw = scores[i] if scores is not None else _predict(weights, f)
         p = rates[_bucket(raw)]
         if p is None:
             continue
@@ -397,7 +414,7 @@ def _evaluate(weights, rates, holdout, base, target):
             and top > holdout_base and top + 1e-12 >= fallback}
 
 
-def _training(config, sessions, daily, coverage, data, target):
+def _training(config, sessions, daily, coverage, data, target, *, training_shadow=None, model=None):
     # Separate train/calibration/untouched test date blocks. Remove one boundary
     # feature date per split so its next-session label cannot cross the boundary.
     historical = sessions[:-1]
@@ -438,9 +455,12 @@ def _training(config, sessions, daily, coverage, data, target):
         meta["status"] = "insufficient_independent_dates_or_classes"
         return meta, None
     train, calibration, holdout = groups
-    weights, base = _fit([(f, y) for _, f, y in train])
-    rates, counts, date_counts = _calibrate(weights, calibration)
-    metrics = _evaluate(weights, rates, holdout, base, target)
+    samples = [(f, y) for _, f, y in train]
+    weights, base = _fit(samples) if model is None else model.fit(samples, _fit)
+    if training_shadow is not None:
+        training_shadow.compare(samples, (weights.copy(), base))
+    rates, counts, date_counts = _calibrate(weights, calibration, model=model)
+    metrics = _evaluate(weights, rates, holdout, base, target, model=model)
     meta.update(weights=dict(zip(("intercept", *FEATURES), weights, strict=True)), calibration_rates=rates,
                 calibration_counts=counts, calibration_date_counts=date_counts, holdout=metrics, base_rate=base,
                 status="validated_on_declared_history" if metrics["passed"] else "holdout_gate_failed")
@@ -453,9 +473,11 @@ def _heuristic(f, target):
     return 100 * sum(terms) / sum(abs(w) for w in weights)
 
 
-def scan(config, roster_raw, price_raw):
+def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None, model=None):
+    if model is not None and training_shadow is not None:
+        raise ValueError("choose either native model or shadow comparison")
     sessions, roster, data, late = _load(config, roster_raw, price_raw)
-    daily, coverage, sectors = _market_features(config, sessions, roster, data, late)
+    daily, coverage, sectors = _market_features(config, sessions, roster, data, late, rank_batch=rank_batch)
     last = sessions[-1]
     models, ranked = {}, {}
     current = coverage[last]
@@ -466,16 +488,17 @@ def scan(config, roster_raw, price_raw):
                      "market_percentiles": dict(zip(FEATURES, (round(v, 6) for v in f.ranks), strict=True))}
                      for f in daily[last]}
     for target in TARGETS:
-        meta, fitted = _training(config, sessions, daily, coverage, data, target)
+        meta, fitted = _training(config, sessions, daily, coverage, data, target, training_shadow=training_shadow, model=model)
         models[target] = meta
         result = []
-        for f in daily[last]:
+        scores = model.predict(fitted[0], daily[last], _predict) if fitted and model is not None else None
+        for i, f in enumerate(daily[last]):
             score = _heuristic(f, target)
             probability = None
             method = "cross_sectional_factor_rank"
             if fitted:
                 weights, rates = fitted
-                raw = _predict(weights, f)
+                raw = scores[i] if scores is not None else _predict(weights, f)
                 score = 100 * raw
                 method = "heldout_validated_model_rank"
                 if full:
@@ -496,6 +519,7 @@ def scan(config, roster_raw, price_raw):
 
 
 def configure_parser(p):
+    p.add_argument("--rust-preview", action="store_true")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--roster", type=Path, required=True)
     p.add_argument("--bars", type=Path, required=True)
@@ -504,7 +528,7 @@ def configure_parser(p):
     mode.add_argument("--verify", type=Path)
 
 
-def scan_files(manifest, roster, bars):
+def scan_files(manifest, roster, bars, *, rust_preview=False):
     def unique_pairs(pairs):
         result = {}
         for k, v in pairs:
@@ -514,11 +538,15 @@ def scan_files(manifest, roster, bars):
         return result
 
     config = json.loads(_read(manifest, 65536), object_pairs_hook=unique_pairs)
-    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20))
+    backends = {}
+    if rust_preview:
+        from .rust_rank import NativeModel, RankBatch
+        backends = dict(rank_batch=RankBatch(), model=NativeModel())
+    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20), **backends)
 
 
 def run_cli(args):
-    result = scan_files(args.manifest, args.roster, args.bars)
+    result = scan_files(args.manifest, args.roster, args.bars, rust_preview=getattr(args, "rust_preview", False))
     payload = encoded(result)
     if args.verify:
         if payload != _read(args.verify, 100 << 20):
