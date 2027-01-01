@@ -25,9 +25,15 @@ A lightweight, model-optional Python framework for quantitative research, verifi
 
 > **研究与模拟。** [OKX VPS 快连](docs/OKX_TRADING.md) 仅支持模拟盘；实盘入口保留但未开放，不连接真实账户或发送真实订单。
 
-**[下载 Windows 安装版](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-setup-x64.exe)** · [每日模拟与资金调度](docs/DAILY_FUND.md) · [服务器离线包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-vps.zip)
+**[下载 EvoQuant 0.15.0 Windows x64 独立安装程序（预览版）](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe)** · [SHA-256](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe.sha256) · [历史版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases)
 
-**[下载 Windows x64 便携版](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-windows-x64.zip)** · [下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/agh_cgk_evoquant-0.15.0-py3-none-any.whl) · [正式版本](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/latest)
+双击 EXE 安装到当前用户，无需另装 Python。打开 EvoQuant Preview 进入离线 Tk 研究工作台。仅供模拟研究。
+
+预览版未签名，请先核对 SHA-256。已在 Wine 下验证安装与卸载，尚未完成原生 Windows 实机验收。
+
+[每日模拟与资金调度](docs/DAILY_FUND.md) · [服务器离线包](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-vps.zip)
+
+
 
 ## 核心能力
 
@@ -74,7 +80,7 @@ python -m pip install -e ".[studio]"
 python -m evoquant.studio2
 ```
 
-Windows 用户可直接[下载 portable ZIP](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/EvoQuant-0.15.0-windows-x64.zip)，完整解压并打开 EvoQuant.exe，无需安装 Python（需要 Windows Edge WebView2 Runtime）。[桌面使用说明](docs/DESKTOP.md)。
+Windows 用户请[下载独立安装程序](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0-preview.1/EvoQuant-0.15.0-preview-windows-x64.exe)。安装后从开始菜单打开 EvoQuant Preview。[桌面使用说明](docs/DESKTOP.md)。
 
 ## 手机与在线研究
 
@@ -102,7 +108,7 @@ python -m evoquant online-serve --workspace evo-online-workspace --enable-sina
 
 ## 快速开始
 
-Windows 压缩包内的 Studio.html 是独立的四市场交互预览。打开后在左下角点击「检查更新」。正式客户端 EvoQuant.exe 默认启动 EVO Desktop，设置页可查询更新并明确打开原版 Tk 工作台；工作台展示已复验模拟报告和会话任务，空白状态不会编造行情或余额。详见[版本说明](docs/releases/v0.15.0.md)。
+本预览版直接启动离线 Tk 工作台。需要原版 Studio.html 或 WebView2 客户端时，请查看[正式版说明](docs/releases/v0.15.0.md)。
 
 Python 3.11+；核心无额外运行依赖，也不需要 Git 或模型。 **[下载核心 Wheel](https://github.com/Gray2006/AGH-CGK-EvoQuant/releases/download/v0.15.0/agh_cgk_evoquant-0.15.0-py3-none-any.whl)**，进入下载文件所在目录：
 
