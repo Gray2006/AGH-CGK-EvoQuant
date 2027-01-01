@@ -1,6 +1,8 @@
 import sys
+
 import pytest
 from test_market_scan import fixture
+
 from evoquant.market_scan import scan
 from evoquant.report import encoded
 from evoquant.rust_rank import RankBatch
@@ -27,8 +29,8 @@ def test_unavailable(monkeypatch):
 
 def test_training_parity():
     pytest.importorskip("evo_rank")
-    from evoquant.rust_rank import TrainingShadow
     from evoquant.market_scan import TARGETS
+    from evoquant.rust_rank import TrainingShadow
     shadow = TrainingShadow()
     args = fixture(70, 24, kind="synthetic")
     expected = encoded(scan(*args))

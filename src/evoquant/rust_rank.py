@@ -37,7 +37,9 @@ def fit_candidate(samples):
     """Numerical experiment only. Returns no orders or calibrated probabilities."""
     import math
     import sys
+
     import evo_rank
+
     from .market_scan import FEATURES
 
     if evo_rank.API_VERSION != 1 or not 0 < len(samples) <= 2**20 // len(FEATURES):
@@ -74,7 +76,7 @@ class TrainingShadow:
 
 @dataclass
 class NativeModel:
-    """Per-scan numerical backend. Time splits, calibration and eligibility stay in the host."""
+    """Per-scan numerical backend. The host controls time splits and eligibility."""
     strict: bool = False
     fits: int = 0
     calibrations: int = 0

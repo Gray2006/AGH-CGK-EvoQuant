@@ -9,3 +9,7 @@ python -m pytest -q tests/test_scan_validation_cache.py tests/test_market_scan.p
 ```
 
 此候选只含 Python 校验优化。实验性 Rust 列排名在独立测量脚本中运行，没有引入新的默认依赖。
+
+## Optional Rust backend
+
+Install with `python -m pip install . ./native/rank` using stable Rust. Pass `--rust-preview` to `evoquant market-scan` to enable ranking, fitting, prediction and calibration for the current offline scan. Omit the flag for the Python path. The Python host still determines date boundaries, holdout eligibility and risk checks. The five calibration buckets require at least 20 samples across five independent dates each. Unsupported inputs use the reference calculation. Tests can pass `NativeModel(strict=True)` to fail on fallback. No trading permissions are introduced.

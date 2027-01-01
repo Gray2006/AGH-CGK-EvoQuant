@@ -545,7 +545,7 @@ def scan_files(manifest, roster, bars, *, rust_preview=False):
     backends = {}
     if rust_preview:
         from .rust_rank import NativeModel, RankBatch
-        backends = dict(rank_batch=RankBatch(), model=NativeModel())
+        backends = {"rank_batch": RankBatch(), "model": NativeModel()}
     return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20), **backends)
 
 
