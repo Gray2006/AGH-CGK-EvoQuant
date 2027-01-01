@@ -301,18 +301,24 @@ def test_decimal_precision_bound_fails_closed(tmp_path):
     assert counts(path) == {}
 
 
-def test_strict_cli_replay_restart_and_default_parity(tmp_path):
+def test_strict_cli_replay_restart_and_default_parity(tmp_path, monkeypatch):
+    # Windows consoles need not have a Unicode code page. Exercise the inherited
+    # legacy environment deliberately; the subprocess transport is explicitly UTF-8.
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
     a = tmp_path / "first.json"
     b = tmp_path / "duplicate.json"
     a.write_text(json.dumps(sample()))
     b.write_text(json.dumps(shift(sample())))
 
     def run(src, action, path, db, strict=False, rc=0):
-        env = {**os.environ, "PYTHONPATH": str(src)}
+        env = {**os.environ, "PYTHONPATH": str(src), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         cmd = [sys.executable, "-m", "evoquant", action, "--input", str(path), "--db", str(db)]
         if strict:
             cmd.append("--strict-evidence")
-        p = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30, check=False)
+        p = subprocess.run(
+            cmd, cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False
+        )
         assert p.returncode == rc, (p.stdout, p.stderr)
         return p.stdout
 

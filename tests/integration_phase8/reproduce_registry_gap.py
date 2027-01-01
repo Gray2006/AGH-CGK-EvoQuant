@@ -48,7 +48,12 @@ if __name__ == "__main__":
     out = ROOT / "reproducer"
     out.mkdir(exist_ok=True)
     first, second = sample(), shift(sample())
-    env = {**os.environ, "PYTHONPATH": str(Path(os.environ["EVO_PHASE8_BASELINE"]) / "src")}
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(Path(os.environ["EVO_PHASE8_BASELINE"]) / "src"),
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
     paths = [out / "first.json", out / "second.json"]
     for p, d in zip(paths, (first, second), strict=True):
         p.write_text(json.dumps(d))
@@ -56,7 +61,7 @@ if __name__ == "__main__":
 
     def entry(action, path):
         args = [sys.executable, "-m", "evoquant", action, "--input", str(path), "--db", str(db)]
-        proc = subprocess.run(args, env=env, cwd=out, check=True, capture_output=True, text=True)
+        proc = subprocess.run(args, env=env, cwd=out, check=True, capture_output=True, text=True, encoding="utf-8")
         return json.loads(proc.stdout)
 
     a = entry("financial-shadow-register", paths[0])

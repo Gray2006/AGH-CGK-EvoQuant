@@ -26,6 +26,7 @@ def sha(path):
 
 def run(command, cwd, expected=0, *, timeout=240):
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     result = subprocess.run(
         [str(c) for c in command], check=False, timeout=timeout, env=env, cwd=cwd, capture_output=True
     )
