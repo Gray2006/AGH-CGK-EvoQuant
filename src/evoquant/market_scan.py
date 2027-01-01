@@ -357,6 +357,10 @@ def _calibrate(weights, calibration, *, model=None):
     counts, hits = [0] * 5, [0] * 5
     dates = [set() for _ in range(5)]
     scores = model.predict(weights, [f for _, f, _ in calibration], _predict) if model is not None else None
+    if scores is not None and hasattr(model, "calibrate"):
+        result = model.calibrate(calibration, scores)
+        if result is not None:
+            return result
     for i, (day, f, y) in enumerate(calibration):
         k = _bucket(scores[i] if scores is not None else _predict(weights, f))
         counts[k] += 1

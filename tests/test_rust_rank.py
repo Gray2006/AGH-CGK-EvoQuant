@@ -47,3 +47,18 @@ def test_native_fit_predict_and_fallback(monkeypatch):
     monkeypatch.setattr(native, "predict", lambda *_: [float("nan")])
     fallback = NativeModel()
     assert encoded(scan(*args, model=fallback)) == baseline and fallback.fallbacks >= 8
+
+
+def test_native_calibration_requires_dates_and_samples():
+    import pytest
+    native = pytest.importorskip("evo_rank")
+    from evoquant.rust_rank import NativeModel
+    model = NativeModel(strict=True)
+    for n, days in ((19, 5), (20, 4), (20, 5)):
+        data = [(i % days, None, i % 2) for i in range(n)]
+        rates, counts, dates = model.calibrate(data, [1.] * n)
+        assert counts[4] == n and dates[4] == days
+        assert rates[4] == (.5 if days == 5 and n == 20 else None)
+    assert model.calibrations == 3
+    with pytest.raises(ValueError):
+        native.calibrate([(0, float("nan"), 1)])

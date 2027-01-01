@@ -77,6 +77,7 @@ class NativeModel:
     """Per-scan numerical backend. Time splits, calibration and eligibility stay in the host."""
     strict: bool = False
     fits: int = 0
+    calibrations: int = 0
     batches: int = 0
     fallbacks: int = 0
 
@@ -107,3 +108,25 @@ class NativeModel:
             return [reference(weights, f) for f in features]
         self.batches += 1
         return result
+
+    def calibrate(self, samples, scores):
+        try:
+            import evo_rank
+            if evo_rank.API_VERSION != 1 or len(samples) > 2**20:
+                raise ValueError("calibration API or size")
+            days = {}
+            rows = [(days.setdefault(day, len(days)), score, label)
+                    for (day, _, label), score in zip(samples, scores, strict=True)]
+            rates, counts, dates = evo_rank.calibrate(rows)
+            if (not len(rates) == len(counts) == len(dates) == 5 or sum(counts) != len(rows)
+                    or any(not 0 <= d <= min(n, len(days)) or (p is None) != (n < 20 or d < 5)
+                           or p is not None and not 0 < p < 1
+                           for p, n, d in zip(rates, counts, dates, strict=True))):
+                raise ValueError("invalid calibration response")
+        except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return None
+        self.calibrations += 1
+        return rates, counts, dates
