@@ -16,6 +16,7 @@ import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -147,14 +148,25 @@ def _cutoff(day, as_of):
 
 def _load(config, roster_raw, price_raw, *, min_sessions=11):
     sessions, as_of = _config(config, min_sessions=min_sessions)
+    # Only memoize pure checks on CSV strings for this load. Visibility, duplicates
+    # and membership always depend on the current row and must be checked first.
+    validate_symbol = lru_cache(maxsize=MAX_SYMBOLS)(_symbol)
+    timestamp = lru_cache(maxsize=4 * MAX_SESSIONS)(_stamp)
+    closes = {day: _stamp(day + "T07:00:00Z") for day in sessions}
+    cutoffs = {day: _cutoff(day, as_of) for day in sessions}
+
+    @lru_cache(maxsize=8192)
+    def positive(raw):
+        return _num(raw, positive=True)
+
     roster = {x: {} for x in sessions}
     for day, symbol, sector, status, known_at in _rows(roster_raw, ROSTER):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol in roster[day] or len(roster[day]) >= MAX_SYMBOLS:
             raise ValueError("out-of-calendar, duplicate, or oversized roster")
         if not sector.strip() or len(sector) > 80 or status not in ("normal", "st", "suspended", "inactive"):
             raise ValueError("invalid point-in-time sector or status")
-        if _stamp(known_at) > _cutoff(day, as_of):
+        if timestamp(known_at) > cutoffs[day]:
             raise ValueError("roster membership not known by decision cutoff")
         roster[day][symbol] = (sector, status)
     if any(not x for x in roster.values()):
@@ -163,21 +175,21 @@ def _load(config, roster_raw, price_raw, *, min_sessions=11):
     seen = {x: set() for x in sessions}
     late = defaultdict(int)
     for day, symbol, op, hi, lo, cl, volume, amount, upper, stamp in _rows(price_raw, BARS):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol not in roster[day] or symbol in seen[day]:
             raise ValueError("price observation outside declared roster or duplicate")
         seen[day].add(symbol)
-        arrival = _stamp(stamp)
-        if arrival < _stamp(day + "T07:00:00Z"):
+        arrival = timestamp(stamp)
+        if arrival < closes[day]:
             raise ValueError("close observation published before close")
-        if arrival > _cutoff(day, as_of):
+        if arrival > cutoffs[day]:
             late[day] += 1
             continue  # Do not parse unavailable price payloads or use them in features.
         if roster[day][symbol][1] != "normal":
             continue
-        op, hi, lo, cl = (_num(x, positive=True) for x in (op, hi, lo, cl))
-        volume, amount = _num(volume, positive=True), _num(amount, positive=True)
-        upper = _num(upper, optional=True, positive=True)
+        op, hi, lo, cl = positive(op), positive(hi), positive(lo), positive(cl)
+        volume, amount = positive(volume), positive(amount)
+        upper = None if upper == "" else positive(upper)
         if not lo <= min(op, cl) <= max(op, cl) <= hi or (upper is not None and hi > upper + 1e-8):
             raise ValueError("inconsistent observation OHLC or declared upper limit")
         visible[day][symbol] = Bar(op, hi, lo, cl, volume, amount, upper)
