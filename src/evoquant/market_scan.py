@@ -260,26 +260,44 @@ def _market_features(config, sessions, roster, data, late, *, observer=None, obs
             touched = sum(bars[s].upper is not None and bars[s].high >= bars[s].upper - 1e-8 for s in members)
             stats[sec] = (n, total, up, known_limits, touched)
         rows = []
-        # Unknown sector peers are not zero, and this sector cannot be scored.
-        for s, base in basics.items():
-            sec = universe[s]
-            n, total, up, limit_n, touched = stats[sec]
-            b = bars[s]
-            self_limit = b.upper is not None
-            self_touch = self_limit and b.high >= b.upper - 1e-8
-            peers = n - 1
-            if (cov < MIN_COVERAGE or n_market < 4 or n_market / len(universe) < .9 or peers < MIN_PEERS
-                    or peers / max(1, expected[sec] - 1) < MIN_SECTOR_COVERAGE
-                    or limit_n - self_limit < MIN_PEERS
-                    or (limit_n - self_limit) / peers < MIN_SECTOR_COVERAGE):
-                continue
-            peer_return = (total - returns[s]) / peers
-            peer_breadth = (up - (returns[s] > 0)) / peers
-            peer_limit = (touched - self_touch) / (limit_n - self_limit)
-            market_return = (market_sum - returns[s]) / (n_market - 1)
-            market_breadth = (market_up - (returns[s] > 0)) / (n_market - 1)
-            rows.append((s, sec, (*base, peer_return, peer_breadth, peer_limit,
-                                  peer_return - market_return, returns[s] - peer_return, market_breadth)))
+        sector_features = getattr(rank_batch, "sector_features", None)
+        native = None
+        if (sector_features is not None and basics and cov >= MIN_COVERAGE
+                and n_market >= 4 and n_market / len(universe) >= .9):
+            members = []
+            for s in basics:
+                b = bars[s]
+                known = b.upper is not None
+                sec = universe[s]
+                members.append((returns[s], known, known and b.high >= b.upper - 1e-8,
+                                expected[sec], stats[sec]))
+            native = sector_features((n_market, market_sum, market_up), members,
+                                     (MIN_PEERS, MIN_SECTOR_COVERAGE))
+        if native is not None:
+            rows = [(s, universe[s], (*base, *factors))
+                    for (s, base), factors in zip(basics.items(), native, strict=True)
+                    if factors is not None]
+        else:
+            # Unknown sector peers are not zero, and this sector cannot be scored.
+            for s, base in basics.items():
+                sec = universe[s]
+                n, total, up, limit_n, touched = stats[sec]
+                b = bars[s]
+                self_limit = b.upper is not None
+                self_touch = self_limit and b.high >= b.upper - 1e-8
+                peers = n - 1
+                if (cov < MIN_COVERAGE or n_market < 4 or n_market / len(universe) < .9 or peers < MIN_PEERS
+                        or peers / max(1, expected[sec] - 1) < MIN_SECTOR_COVERAGE
+                        or limit_n - self_limit < MIN_PEERS
+                        or (limit_n - self_limit) / peers < MIN_SECTOR_COVERAGE):
+                    continue
+                peer_return = (total - returns[s]) / peers
+                peer_breadth = (up - (returns[s] > 0)) / peers
+                peer_limit = (touched - self_touch) / (limit_n - self_limit)
+                market_return = (market_sum - returns[s]) / (n_market - 1)
+                market_breadth = (market_up - (returns[s] > 0)) / (n_market - 1)
+                rows.append((s, sec, (*base, peer_return, peer_breadth, peer_limit,
+                                      peer_return - market_return, returns[s] - peer_return, market_breadth)))
         # Cross-section normalized per session, within requested board scope.
         rows.sort(key=lambda x: x[0])
         if rows:

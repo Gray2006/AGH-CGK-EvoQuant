@@ -50,6 +50,7 @@ fn percentiles(py: Python<'_>, mut columns: Vec<Vec<f64>>) -> PyResult<Vec<Vec<f
 #[pymodule]
 fn evo_rank(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(sector_batch, m)?)?;
     m.add_function(wrap_pyfunction!(calibrate, m)?)?;
     m.add_function(wrap_pyfunction!(predict, m)?)?;
     m.add_function(wrap_pyfunction!(fit, m)?)?;
@@ -179,4 +180,19 @@ fn predict(
 #[pyfunction]
 fn calibrate(rows: Vec<(usize, f64, u8)>) -> PyResult<calibration::Calibration> {
     calibration::calibrate(&rows).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+fn sector_batch(
+    market: sector::Market,
+    members: Vec<sector::Member>,
+    policy: (usize, f64),
+) -> PyResult<Vec<Option<sector::Factors>>> {
+    if members.len() > market.0 || members.len() > 1 << 20 {
+        return Err(PyValueError::new_err("sector size"));
+    }
+    members
+        .into_iter()
+        .map(|member| sector::factors(market, member, policy).map_err(PyValueError::new_err))
+        .collect()
 }

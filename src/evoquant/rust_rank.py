@@ -9,6 +9,31 @@ class RankBatch:
     calls: int = 0
     fallbacks: int = 0
 
+    sector_calls: int = 0
+
+    def sector_features(self, market, members, policy):
+        try:
+            import evo_rank
+
+            if evo_rank.API_VERSION != 1 or len(members) > 2**20:
+                raise ValueError("sector API or dimensions")
+            result = evo_rank.sector_batch(market, members, policy)
+            if not isinstance(result, list) or len(result) != len(members) or any(
+                row is not None and (
+                    not isinstance(row, tuple) or len(row) != 6
+                    or any(type(x) is not float or not isfinite(x) for x in row)
+                    or any(not 0 <= row[i] <= 1 for i in (1, 2, 5))
+                ) for row in result
+            ):
+                raise ValueError("invalid sector response")
+        except (ImportError, OSError, AttributeError, ValueError, TypeError, RuntimeError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return None
+        self.sector_calls += 1
+        return result
+
     def __call__(self, rows, width, reference):
         columns = [[row[2][k] for row in rows] for k in range(width)]
         try:

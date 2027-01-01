@@ -1,5 +1,7 @@
 # 原生模块开发
 
+`sector` 按交易日批量计算剔除自身后的板块与市场因子，沿用宿主的求和顺序和覆盖率阈值。覆盖不足时跳过该证券。
+
 `calibration` 是纯 Rust 库，负责样本分箱、独立交易日计数、概率平滑和最小样本数。它不导入 Python、界面或模型 SDK。`rank` 依赖该库，负责 Python 接口和错误转换。宿主负责输入来源、调用权限和对外报告。这个拆分不修改存储格式，不自动启用扩展。
 
 ## 独立验证
@@ -7,9 +9,9 @@
 在仓库根目录使用稳定版 Rust 运行以下命令。第一条仅测试核心规则，无需安装 Python 或链接解释器。
 
 ```sh
-cargo test --locked --manifest-path native/Cargo.toml -p calibration
+cargo test --locked --manifest-path native/Cargo.toml -p calibration -p sector
 cargo fmt --manifest-path native/Cargo.toml --all -- --check
-cargo clippy --locked --manifest-path native/Cargo.toml -p calibration --all-targets -- -D warnings
+cargo clippy --locked --manifest-path native/Cargo.toml -p calibration -p sector --all-targets -- -D warnings
 ```
 
 ## 集成验证

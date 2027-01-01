@@ -13,7 +13,7 @@ def test_scan_parity():
     batch = RankBatch(strict=True)
     args = fixture(24, 160)
     assert encoded(scan(*args, rank_batch=batch)) == encoded(scan(*args))
-    assert batch.calls == 14 and batch.fallbacks == 0
+    assert batch.sector_calls == batch.calls == 14 and batch.fallbacks == 0
     for columns in ([[float("nan")]], [[1.], []], [[0.]] * 257):
         with pytest.raises(ValueError):
             native.percentiles(columns)
@@ -64,3 +64,14 @@ def test_native_calibration_requires_dates_and_samples():
     assert model.calibrations == 3
     with pytest.raises(ValueError):
         native.calibrate([(0, float("nan"), 1)])
+
+
+def test_sector_response_rejected_before_ranking(monkeypatch):
+    native = pytest.importorskip("evo_rank")
+    args = fixture(24, 24)
+    monkeypatch.setattr(native, "sector_batch", lambda _, members, policy: [(float("nan"),) * 6] * len(members))
+    batch = RankBatch()
+    assert encoded(scan(*args, rank_batch=batch)) == encoded(scan(*args))
+    assert batch.fallbacks == 14 and batch.sector_calls == 0
+    with pytest.raises(ValueError, match="sector response"):
+        scan(*args, rank_batch=RankBatch(strict=True))
