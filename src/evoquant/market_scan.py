@@ -211,7 +211,7 @@ def _percentiles(values):
     return ranks
 
 
-def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=()):
+def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=(), rank_batch=None):
     histories = {}
     daily, coverage, sector_reports = {}, {}, {}
     for ix, day in enumerate(sessions):
@@ -283,7 +283,10 @@ def _market_features(config, sessions, roster, data, late, *, observer=None, obs
         # Cross-section normalized per session, within requested board scope.
         rows.sort(key=lambda x: x[0])
         if rows:
-            ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            if rank_batch is None:
+                ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            else:
+                ranks = rank_batch(rows, len(FEATURES), _percentiles)
             # Keep the latest full cross-section, but bounded label-blind samples
             # of historical dates after computing full cross-sectional ranks.
             indices = list(range(len(rows)))
@@ -409,7 +412,7 @@ def _evaluate(weights, rates, holdout, base, target):
             and top > holdout_base and top + 1e-12 >= fallback}
 
 
-def _training(config, sessions, daily, coverage, data, target):
+def _training(config, sessions, daily, coverage, data, target, *, training_shadow=None):
     # Separate train/calibration/untouched test date blocks. Remove one boundary
     # feature date per split so its next-session label cannot cross the boundary.
     historical = sessions[:-1]
@@ -450,7 +453,10 @@ def _training(config, sessions, daily, coverage, data, target):
         meta["status"] = "insufficient_independent_dates_or_classes"
         return meta, None
     train, calibration, holdout = groups
-    weights, base = _fit([(f, y) for _, f, y in train])
+    samples = [(f, y) for _, f, y in train]
+    weights, base = _fit(samples)
+    if training_shadow is not None:
+        training_shadow.compare(samples, (weights.copy(), base))
     rates, counts, date_counts = _calibrate(weights, calibration)
     metrics = _evaluate(weights, rates, holdout, base, target)
     meta.update(weights=dict(zip(("intercept", *FEATURES), weights, strict=True)), calibration_rates=rates,
@@ -465,9 +471,9 @@ def _heuristic(f, target):
     return 100 * sum(terms) / sum(abs(w) for w in weights)
 
 
-def scan(config, roster_raw, price_raw):
+def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None):
     sessions, roster, data, late = _load(config, roster_raw, price_raw)
-    daily, coverage, sectors = _market_features(config, sessions, roster, data, late)
+    daily, coverage, sectors = _market_features(config, sessions, roster, data, late, rank_batch=rank_batch)
     last = sessions[-1]
     models, ranked = {}, {}
     current = coverage[last]
@@ -478,7 +484,7 @@ def scan(config, roster_raw, price_raw):
                      "market_percentiles": dict(zip(FEATURES, (round(v, 6) for v in f.ranks), strict=True))}
                      for f in daily[last]}
     for target in TARGETS:
-        meta, fitted = _training(config, sessions, daily, coverage, data, target)
+        meta, fitted = _training(config, sessions, daily, coverage, data, target, training_shadow=training_shadow)
         models[target] = meta
         result = []
         for f in daily[last]:

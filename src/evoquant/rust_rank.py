@@ -1,0 +1,72 @@
+"""Explicit offline rank adapter. No native import on the default path."""
+from dataclasses import dataclass
+from math import isfinite
+
+
+@dataclass
+class RankBatch:
+    strict: bool = False
+    calls: int = 0
+    fallbacks: int = 0
+
+    def __call__(self, rows, width, reference):
+        columns = [[row[2][k] for row in rows] for k in range(width)]
+        try:
+            import evo_rank
+
+            if evo_rank.API_VERSION != 1 or width > 256 or len(rows) * width > 2**20:
+                raise ValueError("rank API or dimensions")
+            if any(type(x) is not float for col in columns for x in col):
+                raise TypeError("unsupported scalar")
+            result = evo_rank.percentiles(columns)
+            if len(result) != width or any(
+                len(col) != len(rows) or any(type(x) is not float or not isfinite(x) or not 0 <= x <= 1 for x in col)
+                for col in result
+            ):
+                raise ValueError("invalid rank response")
+        except (ImportError, OSError, AttributeError, ValueError, TypeError, RuntimeError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return [reference(col) for col in columns]
+        self.calls += 1
+        return result
+
+
+def fit_candidate(samples):
+    """Numerical experiment only. Returns no orders or calibrated probabilities."""
+    import math
+    import sys
+    import evo_rank
+    from .market_scan import FEATURES
+
+    if evo_rank.API_VERSION != 1 or not 0 < len(samples) <= 2**20 // len(FEATURES):
+        raise ValueError("training API or dimensions")
+    if any(len(f.ranks) != len(FEATURES) or type(y) is not int or y not in (0, 1)
+           or any(type(r) is not float for r in f.ranks) for f, y in samples):
+        raise ValueError("invalid training input")
+    labels = [y for _, y in samples]
+    base = sum(labels) / len(labels)
+    if not 0 < base < 1:
+        raise ValueError("both classes required")
+    initial = math.log(base / (1 - base))
+    result = evo_rank.fit([f.ranks for f, _ in samples], labels, initial, sys.version_info >= (3, 12))
+    if len(result) != len(FEATURES) + 1 or not all(map(isfinite, result)):
+        raise ValueError("invalid training output")
+    return result, base
+
+
+@dataclass
+class TrainingShadow:
+    calls: int = 0
+    differences: int = 0
+    errors: int = 0
+
+    def compare(self, samples, expected):
+        self.calls += 1
+        try:
+            actual = fit_candidate(samples)
+            if actual != expected:
+                self.differences += 1
+        except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
+            self.errors += 1
