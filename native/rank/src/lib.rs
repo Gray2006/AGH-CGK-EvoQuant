@@ -176,34 +176,7 @@ fn predict(
         .collect()
 }
 
-type Calibration = (Vec<Option<f64>>, Vec<usize>, Vec<usize>);
-
 #[pyfunction]
-fn calibrate(rows: Vec<(usize, f64, u8)>) -> PyResult<Calibration> {
-    use std::collections::HashSet;
-    if rows.len() > LIMIT {
-        return Err(PyValueError::new_err("calibration size"));
-    }
-    let mut counts = vec![0usize; 5];
-    let mut hits = [0usize; 5];
-    let mut dates = vec![0usize; 5];
-    let mut seen = HashSet::new();
-    for (day, probability, label) in rows {
-        if !(0.0..=1.0).contains(&probability) || label > 1 {
-            return Err(PyValueError::new_err("invalid calibration sample"));
-        }
-        let k = ((probability * 5.0) as usize).min(4);
-        counts[k] += 1;
-        hits[k] += usize::from(label);
-        if seen.insert((day, k)) {
-            dates[k] += 1;
-        }
-    }
-    let rates = (0..5)
-        .map(|k| {
-            (counts[k] >= 20 && dates[k] >= 5)
-                .then(|| (hits[k] + 1) as f64 / (counts[k] + 2) as f64)
-        })
-        .collect();
-    Ok((rates, counts, dates))
+fn calibrate(rows: Vec<(usize, f64, u8)>) -> PyResult<calibration::Calibration> {
+    calibration::calibrate(&rows).map_err(PyValueError::new_err)
 }

@@ -3,9 +3,14 @@
 version = 4
 
 [[package]]
+name = "calibration"
+version = "0.1.0"
+
+[[package]]
 name = "evo_rank"
 version = "0.1.0"
 dependencies = [
+ "calibration",
  "pyo3",
 ]
 
