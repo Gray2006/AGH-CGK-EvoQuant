@@ -35,17 +35,27 @@ def _conflicts(current, previous):
         yield "prior_training_in_holdout"
 
 
-def register(data, path):
+def register(data, path, *, strict_evidence=False):
+    if type(strict_evidence) is not bool:
+        raise ValueError("explicit strict evidence mode required")
     report = arena(data)
     path = Path(path)
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError("regular local registry required")
     with closing(sqlite3.connect(path, timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        return _register(db, data, report)
+        if strict_evidence:
+            from .shadow_independence import preflight_bound, register_in_transaction
+
+            preflight_bound(db)
+            return register_in_transaction(db, data, _register(db, data, report))
+        registered = _register(db, data, report)
+        return registered
 
 
 def _register(db, data, report):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reference_calendar_events'").fetchone():
+        raise ValueError("reference calendar audit ledger is not a model registry")
     req = report["request"]
     scope = digest(encoded([report["dataset_kind"], req["market"], req["instrument"].casefold()]))
     bars = data["bars"]
@@ -97,18 +107,26 @@ def _register(db, data, report):
     return report
 
 
-def review(data, path):
+def review(data, path, *, strict_evidence=False):
     """Read historical diagnostics only. Never feed holdout labels back into fitting."""
+    if type(strict_evidence) is not bool:
+        raise ValueError("explicit strict evidence mode required")
     from .financial_cognition import evaluate
 
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError("请先在影子模型竞技场登记实验")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if strict_evidence:
+            from .shadow_independence import review_status
+
+            # One read-only SQLite snapshot for sidecar and arena history.
+            db.execute("BEGIN")
+            return _review(db, evaluate(data["cognition"]), strict_records=review_status(db))
         return _review(db, evaluate(data["cognition"]))
 
 
-def _review(db, reference):
+def _review(db, reference, *, strict_records=None):
     from collections import Counter
     from datetime import timedelta
 
@@ -119,6 +137,7 @@ def _review(db, reference):
     cutoff = _time(req["as_of"])
     period = timedelta(minutes=req["horizon_minutes"])
     issues = Counter()
+    strict_issues = Counter()
     failures = {name: Counter() for name in NAMES[1:]}
     examples = {}
     counts = Counter()
@@ -132,6 +151,12 @@ def _review(db, reference):
         if event["flags"]:
             counts["overlap"] += 1
             continue
+        if strict_records is not None:
+            strict = strict_records.get((scope, event["seq"]))
+            if strict is None or strict["flags"]:
+                counts["strict_excluded"] += 1
+                strict_issues.update(strict["flags"] if strict is not None else ["legacy_economic_event_unverified"])
+                continue
         counts["included"] += 1
         if event["challenger"]:
             selected[event["challenger"]] += 1
@@ -182,5 +207,10 @@ def _review(db, reference):
         "automatic_deployment": False,
         "independence_verified": False,
     }
+    if strict_records is not None:
+        result["schema"] = "evoquant.shadow-review-strict/1"
+        result["strict_evidence_excluded"] = counts["strict_excluded"]
+        result["strict_evidence_reasons"] = dict(strict_issues)
+        result["external_independence_verified"] = False
     result["receipt_id"] = digest(encoded(result))
     return result

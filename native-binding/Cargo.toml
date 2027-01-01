@@ -1,0 +1,20 @@
+[package]
+name = "evo-rank-native-binding"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_evo_rank_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+evoquant-percentiles = { path = "../native" }
+pyo3 = { version = "=0.23.5", features = ["extension-module", "abi3-py311"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[lints.rust]
+unsafe_code = "forbid"

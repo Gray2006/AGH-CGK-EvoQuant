@@ -33,3 +33,27 @@ python -m evoquant online-serve --workspace ./evo-online-workspace --session-cal
 This does not enable any data provider (the existing explicit quote-provider option remains separate). The same authenticated quote API exposes `session_clock` only when configured and leaves the existing `freshness` and observation fields unchanged. The phone/desktop web quote page clearly labels open, closed, lunch, unknown coverage and whether a quote time is usable as current-interval evidence. The server loads the file once at startup; after updating evidence, review the new file and restart the service. No calendar upload, arbitrary remote path lookup, execution/trading route or additional background provider calls are introduced.
 
 The gateway CI additionally exercises the actual loopback CLI, explicit calendar, and closed-date labels in phone and desktop browser viewports using a synthetic schedule and a disabled provider. No external quote request is made. Local environments without the browser executable must report that browser check as unavailable, not passed.
+
+## Optional daily simulation ledger acceptance (research candidate)
+
+`python -m evoquant.fund_daily --workspace ./isolated-simulation --preference 均衡 --session-calendar ./reviewed-calendar.json`
+
+The explicit calendar mode keeps both fixed-six and mainland simulation refreshes
+out of closed dates and unknown coverage, with no feed attempts or settlement
+observations on those dates. It retains the existing mainland 15:15 processing
+cutoff in addition to the declared end of the session. `--require-session-calendar`
+without a file explicitly enters unknown-calendar mode. Invalid files fail closed.
+Omitting both options preserves the prior weekday behavior, not recommended for
+calendar-aware research. No automatic desktop default or real order path is changed.
+
+The existing `operations.missing_weekdays` and `forward` fields remain legacy
+metrics. Forward forecasts were trained on consecutive recorded NAV observations,
+not on an enforced exchange-session horizon. `calendar_operations` adds a covered
+scheduled-session denominator and separately counts observed, missing, unsettled
+and historical closed-date observations; unknown coverage returns null metrics.
+`calendar_forward` audits only the legacy forecast subset for which the next
+recorded NAV is exactly the next scheduled session, the schedule was available
+at issuance, both positions are verified and a portfolio had exposure. The
+paired comparison uses this same eligibility rule. Missing target sessions or
+unknown schedules are not counted as wins/losses. This is an audit of captured
+historical forecasts, not a new trained forecast or evidence of returns.

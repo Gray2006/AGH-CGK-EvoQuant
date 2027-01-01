@@ -18,10 +18,12 @@ from .automatic_market import CANDIDATES, PREFERENCES
 from .live_data import _NoRedirect, _unique_pairs
 from .protection import TIERS
 from .report import digest, encoded
+from .session_clock import SessionClock
 
 CN = timezone(timedelta(hours=8))
 URL = "https://push2.eastmoney.com/api/qt/clist/get"
 CAPITAL = 10_000_000
+_LEGACY_CALENDAR = object()
 
 
 def page(number):
@@ -483,9 +485,108 @@ def operation_summary(db, preference, now):
     }
 
 
-def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, reference_feed=None):
+def calendar_operations(db, preference, now, clock):
+    """Additional denominator; never change historical weekday counts."""
+    rows = dict(db.execute("SELECT day,settled FROM observation WHERE preference=?", (preference,)))
+    first = min(rows, default=None)
+    end = now.date()
+    if (now.hour, now.minute) < (15, 15) or (clock and clock.state(now) not in ("after_close", "closed_date")):
+        end -= timedelta(days=1)
+    result = {
+        "calendar_source": clock.source if clock else None,
+        "expected_sessions": None,
+        "observed_sessions": None,
+        "missing_sessions": None,
+        "unsettled_sessions": None,
+        "closed_date_observations": None,
+    }
+    if clock is None or now < clock.known_at or not clock.first_day <= now.date() <= clock.last_day:
+        return result
+    start = datetime.fromisoformat(first).date() if first else now.date()
+    if start < clock.first_day:
+        return result
+    expected = {day.isoformat() for day, intervals in clock.sessions if start <= day <= end and intervals}
+    closed = {day.isoformat() for day, intervals in clock.sessions if start <= day <= end and not intervals}
+    seen = expected.intersection(rows)
+    result.update(
+        expected_sessions=len(expected),
+        observed_sessions=len(seen),
+        missing_sessions=len(expected - seen),
+        unsettled_sessions=sum(not rows[d] for d in seen),
+        closed_date_observations=len(closed.intersection(rows)),
+    )
+    return result
+
+
+def calendar_forward_scores(records, clock, now):
+    """Audit the legacy next-recorded NAV forecast subset with exactly one scheduled session elapsed.
+
+    No forecast is relabeled or backfilled; no score licenses deployment.
+    """
+    losses, paired = [], []
+    skipped = {"unknown_or_not_closed": 0, "different_horizon": 0, "unverified_positions": 0}
+    for before, after in pairwise(records):
+        forecast = before.get("forecast")
+        if not forecast or forecast["model"] != "nav-direction-v1" or forecast["through"] != before["day"]:
+            continue
+        target = None
+        if clock is not None:
+            # Only a calendar available by the originating close qualifies.
+            origin_cutoff = datetime.fromisoformat(before["day"] + "T15:15:00+08:00")
+            if clock.known_at <= origin_cutoff:
+                try:
+                    target = clock.outcome_day(before["day"], 1, as_of=now)
+                except ValueError:
+                    pass
+        if target is None:
+            skipped["unknown_or_not_closed"] += 1
+            continue
+        if after["day"] != target:
+            skipped["different_horizon"] += 1
+            continue
+        if not (
+            before.get("unverified_positions") == after.get("unverified_positions") == []
+            and any(p["positions"] for r in (before, after) for p in r["products"].values())
+        ):
+            skipped["unverified_positions"] += 1
+            continue
+        direction = int(after["equity"] > before["equity"])
+        loss = (direction - forecast["up"]) ** 2
+        losses.append(loss)
+        trial = before.get("challenger", {})
+        if trial.get("model") == "direction-transition-v1" and trial.get("through") == before["day"]:
+            paired.append((loss, (direction - trial["up"]) ** 2))
+    return {
+        "horizon": "legacy_next_recorded_nav_subset_exactly_one_scheduled_session",
+        "scored": len(losses),
+        "paired": len(paired),
+        "excluded": skipped,
+        "brier": sum(losses) / len(losses) if losses else None,
+        "paired_reference": sum(x for x, _ in paired) / len(paired) if paired else None,
+        "paired_challenger": sum(y for _, y in paired) / len(paired) if paired else None,
+        "deployment_allowed": False,
+    }
+
+
+def run(
+    root,
+    preference,
+    *,
+    refresh=True,
+    advisor=False,
+    fixed_feed=None,
+    reference_feed=None,
+    session_clock=_LEGACY_CALENDAR,
+):
     if preference not in PREFERENCES:
         raise ValueError("请选择风险偏好")
+    calendar_mode = session_clock is not _LEGACY_CALENDAR
+    if (
+        calendar_mode
+        and session_clock is not None
+        and not (isinstance(session_clock, SessionClock) and session_clock.market == "CN_A")
+    ):
+        raise ValueError("需要已核验的 CN_A 日历")
     strict = os.getenv("EVO_REQUIRE_DUAL", "0")
     if strict not in ("0", "1"):
         raise ValueError("双源核验设置无效")
@@ -508,9 +609,18 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
         """)
         records = history(db, preference)
         status = "等待工作日收盘后更新"
-        if records and records[-1]["day"] == day:
+        cal_state = (session_clock.state(now) if session_clock else "unknown") if calendar_mode else None
+        if calendar_mode and cal_state == "unknown":
+            status = "日历未知，暂停行情和结算"
+        elif calendar_mode and cal_state == "closed_date":
+            status = "休市，保留原账本"
+        elif records and records[-1]["day"] == day:
             status = "今日已对账"
-        elif refresh and now.weekday() < 5 and (now.hour, now.minute) >= (15, 15):
+        elif (
+            refresh
+            and (cal_state == "after_close" if calendar_mode else now.weekday() < 5)
+            and (now.hour, now.minute) >= (15, 15)
+        ):
             row = db.execute("SELECT payload,checksum FROM market WHERE day=?", (day,)).fetchone()
             snapshot = None
             if row:
@@ -578,12 +688,16 @@ def run(root, preference, *, refresh=True, advisor=False, fixed_feed=None, refer
         result["learning"] = learn(records)
         result["forward"] = forward_scores(records)
         result["scope"] = "fixed-six" if fixed_feed is not None else "mainland"
+        if calendar_mode:
+            result["calendar_state"] = cal_state
+            result["calendar_operations"] = calendar_operations(db, preference, now, session_clock)
+            result["calendar_forward"] = calendar_forward_scores(records, session_clock, now)
     if records and advisor:
         result["review"] = review(records, True)
     return result
 
 
-def daily_accounts(root, preference, feed, *, refresh=True, advisor=False):
+def daily_accounts(root, preference, feed, *, refresh=True, advisor=False, session_clock=_LEGACY_CALENDAR):
     accounts = {}
     for key, source in (("fixed-six", feed), ("mainland", None)):
         try:
@@ -594,6 +708,7 @@ def daily_accounts(root, preference, feed, *, refresh=True, advisor=False):
                 advisor=advisor and source is None,
                 fixed_feed=source,
                 reference_feed=feed if source is None else None,
+                session_clock=session_clock,
             )
         except (ValueError, sqlite3.Error, OSError, KeyError, TypeError, ArithmeticError):
             accounts[key] = {
@@ -611,15 +726,29 @@ def main():
     parser.add_argument("--preference", choices=PREFERENCES)
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--review", action="store_true")
+    parser.add_argument("--session-calendar", type=Path)
+    parser.add_argument("--require-session-calendar", action="store_true")
     args = parser.parse_args()
     preference = args.preference or (args.workspace / "simulation-risk.txt").read_text(encoding="utf-8")
     from .automatic_market import DesktopMarket
     from .studio2_tools import LocalTools
 
     feed = DesktopMarket(LocalTools(args.workspace))
-    result = daily_accounts(args.workspace, preference, feed, refresh=not args.status, advisor=args.review)
+    clock = _LEGACY_CALENDAR
+    if args.session_calendar:
+        try:
+            clock = SessionClock.from_path(args.session_calendar)
+            if clock.market != "CN_A":
+                raise ValueError("需要 CN_A 日历")
+        except (ValueError, OSError, TypeError) as exc:
+            parser.error(str(exc))
+    elif args.require_session_calendar:
+        clock = None
+    result = daily_accounts(
+        args.workspace, preference, feed, refresh=not args.status, advisor=args.review, session_clock=clock
+    )
     print(json.dumps(result, ensure_ascii=False))
-    if not args.status and any(r["status"].startswith(("行情", "账本")) for r in result.values()):
+    if not args.status and any(r["status"].startswith(("行情", "账本", "日历未知")) for r in result.values()):
         raise SystemExit(2)
 
 

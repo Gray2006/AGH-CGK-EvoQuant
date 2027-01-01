@@ -47,12 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     mobile = actions.add_parser("mobile-export", help="export the offline mobile viewer")
     mobile.add_argument("--out", type=Path, required=True)
     scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
-    scanner.add_argument("--manifest", type=Path, required=True)
-    scanner.add_argument("--roster", type=Path, required=True)
-    scanner.add_argument("--bars", type=Path, required=True)
-    scan_output = scanner.add_mutually_exclusive_group(required=True)
-    scan_output.add_argument("--out", type=Path)
-    scan_output.add_argument("--verify", type=Path)
+    from .market_scan import configure_parser as configure_market_scan
+
+    configure_market_scan(scanner)
     from .market_rank_audit import configure_parser as configure_rank_audit
 
     configure_rank_audit(
@@ -65,19 +62,33 @@ def main(argv: list[str] | None = None) -> int:
     )
     from .ashare_selection import configure_parser as configure_ashare
 
-    configure_ashare(actions.add_parser("ashare-selection", help="sector concentration-aware and cost-gated mainboard selection"))
+    configure_ashare(
+        actions.add_parser("ashare-selection", help="sector concentration-aware and cost-gated mainboard selection")
+    )
     from .ashare_execution_model import configure_parser as configure_ashare_execution
 
-    configure_ashare_execution(actions.add_parser("ashare-execution-model", help="conditional fill and net return research"))
+    configure_ashare_execution(
+        actions.add_parser("ashare-execution-model", help="conditional fill and net return research")
+    )
     from .market_batch_import import configure_parser as configure_market_batch
 
-    configure_market_batch(actions.add_parser("market-batch-import", help="local permission-declared historical batch audit and new archive creation"))
+    configure_market_batch(
+        actions.add_parser(
+            "market-batch-import", help="local permission-declared historical batch audit and new archive creation"
+        )
+    )
     from .retrospective_mainboard import configure_parser as configure_retrospective
 
-    configure_retrospective(actions.add_parser("retrospective-mainboard", help="explicit non-PIT public sample audit and fixed-rule replay"))
+    configure_retrospective(
+        actions.add_parser("retrospective-mainboard", help="explicit non-PIT public sample audit and fixed-rule replay")
+    )
     from .retrospective_regimes import configure_parser as configure_regimes
 
-    configure_regimes(actions.add_parser("retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"))
+    configure_regimes(
+        actions.add_parser(
+            "retrospective-regimes", help="fixed retrospective strategy family and separate new-year replay"
+        )
+    )
     from .research_dispatch import ACTIONS, CYCLE, PURE, STATEFUL
 
     for action in ACTIONS:
@@ -95,6 +106,19 @@ def main(argv: list[str] | None = None) -> int:
             finance.add_argument("--budget", type=int, choices=range(4), default=3)
         if action == "financial-shadow-monitor":
             finance.add_argument("--resume", action="store_true", help="explicitly resume after review")
+        if action in (CYCLE, "financial-shadow-register", "financial-shadow-review"):
+            finance.add_argument(
+                "--strict-evidence", action="store_true", help="local exact economic path reuse audit; no deployment"
+            )
+        if action == "financial-shadow-register":
+            finance.add_argument(
+                "--business-calendar",
+                type=Path,
+                help="explicit reference-only UTC business-session audit, dedicated DB",
+            )
+            finance.add_argument(
+                "--business-calendar-sha256", help="independently pinned SHA-256 of business calendar file"
+            )
     for action in ("financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
         finance = actions.add_parser(action, help="local delayed feedback research")
         if action != "financial-memory-audit":
@@ -111,10 +135,10 @@ def main(argv: list[str] | None = None) -> int:
     company_output = company.add_mutually_exclusive_group(required=True)
     company_output.add_argument("--out", type=Path)
     company_output.add_argument("--verify", type=Path)
-    for action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+    for action in ("strategy-sleeve-allocation", "strategy-sleeve-evaluate"):
         sleeve = actions.add_parser(action, help="frozen diversified strategy sleeve allocation research")
         sleeve.add_argument("--plan", type=Path, required=True)
-        if action=="strategy-sleeve-allocation":
+        if action == "strategy-sleeve-allocation":
             sleeve.add_argument("--policy", type=Path)
         else:
             sleeve.add_argument("--allocation", type=Path, required=True)
@@ -123,9 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         output.add_argument("--verify", type=Path)
     from .net_return_policy import configure_parser as configure_net_return
 
-    configure_net_return(
-        actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research")
-    )
+    configure_net_return(actions.add_parser("net-return-policy", help="fixed cost-aware rank and abstention research"))
     from .winrate_distillation import configure_parser as configure_distillation
 
     configure_distillation(
@@ -136,13 +158,19 @@ def main(argv: list[str] | None = None) -> int:
     configure_fusion(actions.add_parser("multi-teacher-fusion", help="training-only teacher reliability fusion"))
     from .liquidity_flow import configure_audit, configure_replay
 
-    configure_audit(actions.add_parser("liquidity-flow-audit", help="local fixed-period directional flow reconciliation"))
+    configure_audit(
+        actions.add_parser("liquidity-flow-audit", help="local fixed-period directional flow reconciliation")
+    )
     configure_replay(actions.add_parser("liquidity-teacher-replay", help="frozen liquidity model execution replay"))
     from .multi_asset_relative import configure_audit as configure_multi_asset_audit
     from .multi_asset_relative import configure_parser as configure_multi_asset
 
-    configure_multi_asset_audit(actions.add_parser("multi-asset-relative-audit", help="predeclared universe coverage without price scoring"))
-    configure_multi_asset(actions.add_parser("multi-asset-relative-replay", help="frozen shared-capital multi-asset proxy replay"))
+    configure_multi_asset_audit(
+        actions.add_parser("multi-asset-relative-audit", help="predeclared universe coverage without price scoring")
+    )
+    configure_multi_asset(
+        actions.add_parser("multi-asset-relative-replay", help="frozen shared-capital multi-asset proxy replay")
+    )
     from .persistent_portfolio import configure_parser as configure_persistent
 
     configure_persistent(
@@ -293,7 +321,9 @@ def main(argv: list[str] | None = None) -> int:
     history_paper.add_argument("--calendar", type=Path)
     history_creation = history_paper.add_mutually_exclusive_group()
     history_creation.add_argument("--create", action="store_true", help="allow creation or resume (legacy)")
-    history_creation.add_argument("--create-only", action="store_true", help="require a new, exclusively created account")
+    history_creation.add_argument(
+        "--create-only", action="store_true", help="require a new, exclusively created account"
+    )
     history_paper.add_argument("--max-sessions", type=int, default=128, help="0 verifies without appending")
     history_paper.add_argument("--strategy", choices=("cash", "hold", "trend", "buffered"), default="trend")
     history_paper.add_argument("--lookback", type=int, default=20)
@@ -629,39 +659,45 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.action == "ashare-execution-model":
             from .ashare_execution_model import run_cli
+
             run_cli(args)
             return 0
         if args.action == "market-batch-import":
             from .market_batch_import import run_cli
+
             run_cli(args)
             return 0
         if args.action == "retrospective-mainboard":
             from .retrospective_mainboard import run_cli
+
             run_cli(args)
             return 0
         if args.action == "retrospective-regimes":
             from .retrospective_regimes import run_cli
+
             run_cli(args)
             return 0
-        if args.action in ("strategy-sleeve-allocation","strategy-sleeve-evaluate"):
+        if args.action in ("strategy-sleeve-allocation", "strategy-sleeve-evaluate"):
             from .strategy_research import REPORT_LIMIT, read_object, write_report
             from .strategy_sleeve_allocation import allocate, evaluate, verify, verify_evaluation
 
-            if args.action=="strategy-sleeve-allocation":
+            if args.action == "strategy-sleeve-allocation":
                 if args.verify:
-                    if not verify(args.plan,read_object(args.verify,REPORT_LIMIT)):
+                    if not verify(args.plan, read_object(args.verify, REPORT_LIMIT)):
                         raise ValueError("allocation does not reproduce")
                     print("VERIFIED")
                 else:
-                    write_report(args.out,allocate(args.plan,read_object(args.policy,65536) if args.policy else None))
+                    write_report(
+                        args.out, allocate(args.plan, read_object(args.policy, 65536) if args.policy else None)
+                    )
             else:
-                allocation=read_object(args.allocation,REPORT_LIMIT)
+                allocation = read_object(args.allocation, REPORT_LIMIT)
                 if args.verify:
-                    if not verify_evaluation(args.plan,allocation,read_object(args.verify,REPORT_LIMIT)):
+                    if not verify_evaluation(args.plan, allocation, read_object(args.verify, REPORT_LIMIT)):
                         raise ValueError("evaluation does not reproduce")
                     print("VERIFIED")
                 else:
-                    write_report(args.out,evaluate(args.plan,allocation))
+                    write_report(args.out, evaluate(args.plan, allocation))
             return 0
         from .research_dispatch import ACTIONS, PURE, dispatch
 
@@ -669,16 +705,40 @@ def main(argv: list[str] | None = None) -> int:
             from .financial_cognition import read
             from .report import encoded
 
-            result = dispatch(args.action, read(args.input), workspace=getattr(args,"workspace",None),
-                              db=getattr(args,"db",None), budget=getattr(args,"budget",3),
-                              resume=getattr(args,"resume",False))
+            if getattr(args, "business_calendar", None) or getattr(args, "business_calendar_sha256", None):
+                if not (args.strict_evidence and args.business_calendar and args.business_calendar_sha256):
+                    raise ValueError("business calendar requires strict evidence, calendar file and pinned SHA-256")
+                from .shadow_calendar import register_reference
+
+                result = register_reference(
+                    read(args.input), args.business_calendar, args.business_calendar_sha256, args.db
+                )
+                print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+                return 0
+            result = dispatch(
+                args.action,
+                read(args.input),
+                workspace=getattr(args, "workspace", None),
+                db=getattr(args, "db", None),
+                budget=getattr(args, "budget", 3),
+                resume=getattr(args, "resume", False),
+                strict_evidence=getattr(args, "strict_evidence", False),
+            )
             if args.action not in PURE:
-                print(json.dumps(result, ensure_ascii=False))
+                # New strict receipts have canonical console key ordering
+                # across initial INSERT and later JSON-loaded idempotent replay.
+                # Preserve the ordinary legacy console output when not opted in.
+                print(json.dumps(result, ensure_ascii=False, sort_keys=getattr(args, "strict_evidence", False)))
                 return 0
             else:
                 report = encoded(result)
                 if args.verify:
-                    if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size > 4 << 20 or args.verify.read_bytes() != report:
+                    if (
+                        args.verify.is_symlink()
+                        or not args.verify.is_file()
+                        or args.verify.stat().st_size > 4 << 20
+                        or args.verify.read_bytes() != report
+                    ):
                         raise ValueError("financial cognition report mismatch")
                     print("VERIFIED")
                 else:
@@ -688,7 +748,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.action in ("financial-memory-record", "financial-memory-feedback", "financial-memory-audit"):
             from .financial_cognition import Memory, read
 
-            memory = Memory.create(args.db) if args.action == "financial-memory-record" and args.create else Memory(args.db)
+            memory = (
+                Memory.create(args.db) if args.action == "financial-memory-record" and args.create else Memory(args.db)
+            )
             if args.action == "financial-memory-record":
                 result = {"receipt_id": memory.remember(read(args.input))}
             elif args.action == "financial-memory-feedback":
@@ -701,12 +763,17 @@ def main(argv: list[str] | None = None) -> int:
             from .company_analysis import analyze_company_file, research_context
             from .report import encoded
 
-            report=analyze_company_file(args.input)
+            report = analyze_company_file(args.input)
             if args.selection_context or args.allocation_context:
-                report["research_context"]=research_context(report,args.selection_context,args.allocation_context)
-            raw=encoded(report)
+                report["research_context"] = research_context(report, args.selection_context, args.allocation_context)
+            raw = encoded(report)
             if args.verify:
-                if args.verify.is_symlink() or not args.verify.is_file() or args.verify.stat().st_size>1<<20 or args.verify.read_bytes()!=raw:
+                if (
+                    args.verify.is_symlink()
+                    or not args.verify.is_file()
+                    or args.verify.stat().st_size > 1 << 20
+                    or args.verify.read_bytes() != raw
+                ):
                     raise ValueError("company analysis report mismatch")
                 print("VERIFIED")
             else:
@@ -1143,10 +1210,16 @@ def main(argv: list[str] | None = None) -> int:
                     for item in statuses:
                         k = item["last_result"]
                         counts[k] = counts.get(k, 0) + 1
-                    result = {"schema": "evoquant.local-quote-batch-result/1", "count": len(statuses),
-                              "result_counts": counts, "fresh_for_display": sum(s["fresh_for_display"] for s in statuses),
-                              "network_calls": 0, "execution_enabled": False, "statuses": statuses}
-                    if any(s["last_result"] not in {"accepted","duplicate"} for s in statuses):
+                    result = {
+                        "schema": "evoquant.local-quote-batch-result/1",
+                        "count": len(statuses),
+                        "result_counts": counts,
+                        "fresh_for_display": sum(s["fresh_for_display"] for s in statuses),
+                        "network_calls": 0,
+                        "execution_enabled": False,
+                        "statuses": statuses,
+                    }
+                    if any(s["last_result"] not in {"accepted", "duplicate"} for s in statuses):
                         exit_code = 3
                 else:
                     observations = []

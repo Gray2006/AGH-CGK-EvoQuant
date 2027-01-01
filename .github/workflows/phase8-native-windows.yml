@@ -1,0 +1,137 @@
+name: Phase 8 independent Windows verification
+on:
+  push:
+    branches: [verify/phase8-native-windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/verify/phase8-native-windows'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Verify Python and install reviewed dependencies
+        shell: pwsh
+        run: |
+          python -c "import struct,sys; assert sys.version_info[:2] == (3,12) and struct.calcsize('P') == 8"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install "build" "maturin==1.8.3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m build --wheel --outdir wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wheels = @(Get-ChildItem wheels/agh_cgk_evoquant-*.whl)
+          if ($wheels.Count -ne 1) { throw "Expected exactly one Python wheel" }
+          $wheel = $wheels[0]
+          python -m pip install "$($wheel.FullName)[cgk,dev,calendar]" "pyinstaller==6.16.0" "pywebview==6.2.1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force receipts | Out-Null
+          python -m pip freeze | Out-File -Encoding utf8 receipts/dependencies.txt
+          python -c "import importlib.util; assert importlib.util.find_spec('_evo_rank_native') is None; assert importlib.util.find_spec('PIL') is None"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Confirm absence fails closed before add-on installation
+        run: python packaging/phase8_native_windows_check.py --kind absent --out receipts/python-absent --run-root "$env:RUNNER_TEMP"
+      - name: Build ordinary frozen package with native extension explicitly excluded
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --distpath dist/standard --workpath build/standard --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --add-data "src/evoquant/studio2.html:evoquant" --collect-data webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments --hidden-import agh_cgk.exploration --exclude-module _evo_rank_native packaging/studio2_entry.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-ChildItem -Recurse dist/standard -Filter "*evo_rank_native*") { throw "Unexpected native module in standard package" }
+      - name: Actual standard frozen window and offline capability checks
+        shell: pwsh
+        run: |
+          python packaging/phase8_native_windows_check.py --kind frozen-standard --exe dist/standard/EvoQuant/EvoQuant.exe --run-root "$env:RUNNER_TEMP" --out receipts/frozen-standard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content receipts/frozen-standard/webview.txt
+          python packaging/verify_windows_brand.py --dist dist/standard/EvoQuant --studio2 --receipt receipts/standard-brand.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Official pinned Rust and locked native build
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup override set 1.101.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = rustc --version
+          if ($version -notmatch '^rustc 1\.101\.0 ') { throw "Wrong Rust" }
+          "$version" | Out-File -Encoding utf8 receipts/rust-version.txt
+          cargo test --locked --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked --manifest-path native-binding/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          maturin build --release --locked --interpreter python --manifest-path native-binding/Cargo.toml --out native-wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $natives = @(Get-ChildItem native-wheels/*win_amd64.whl)
+          if ($natives.Count -ne 1) { throw "Expected exactly one native wheel" }
+          $native = $natives[0]
+          if ($native.Name -notmatch 'cp311-abi3-win_amd64') { throw "Wrong native ABI" }
+          python -m pip install "$($native.FullName)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual Python installed CLI and focused native/evidence tests
+        shell: pwsh
+        run: |
+          python packaging/phase8_native_windows_check.py --kind installed --out receipts/python-installed --run-root "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q tests/integration_phase8 tests/test_frozen_scan.py tests/test_phase8_bundle_copy.py tests/test_fund_calendar.py tests/test_shadow_calendar.py tests/test_session_clock.py --junitxml=receipts/native-regressions.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m ruff check .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build separately named native-capable frozen preview
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --distpath dist/native --workpath build/native --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --add-data "src/evoquant/studio2.html:evoquant" --collect-data webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments --hidden-import agh_cgk.exploration --collect-all _evo_rank_native packaging/studio2_entry.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Get-ChildItem -Recurse dist/native -Filter "*evo_rank_native*.pyd")) { throw "Missing frozen native extension" }
+      - name: Real native-capable frozen GUI, fallback, diagnosis and opt-in scans
+        shell: pwsh
+        run: |
+          python packaging/phase8_native_windows_check.py --kind frozen-native --exe dist/native/EvoQuant/EvoQuant.exe --run-root "$env:RUNNER_TEMP" --out receipts/frozen-native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content receipts/frozen-native/webview.txt
+          python packaging/phase8_native_windows_check.py --kind frozen-removed --exe dist/native/EvoQuant/EvoQuant.exe --run-root "$env:RUNNER_TEMP" --out receipts/frozen-removed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/verify_windows_brand.py --dist dist/native/EvoQuant --studio2 --receipt receipts/native-brand.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json,pathlib; r=[json.loads(p.read_text(encoding='utf-8')) for p in pathlib.Path('receipts').glob('*/summary.json')]; assert len(r)==5; assert all(a['outside_checkout'] and a['python_package_outside_checkout'] for a in r); assert len({x['sha256'] for a in r for x in a['report_modes']})==1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Archive distinct validation packages (not release assets)
+        shell: pwsh
+        run: |
+          foreach ($variant in @("standard","native")) {
+            $dest = "dist/$variant/EvoQuant"
+            Copy-Item src/evoquant/vps_reference/LICENSE.txt "$dest/VPS-REFERENCE-LICENSE.txt"
+            Copy-Item packaging/START-HERE.txt "$dest/START-HERE.txt"
+            Copy-Item packaging/Start-Legacy.cmd "$dest/Start-Legacy.cmd"
+            Copy-Item packaging/Start-Diagnostics.cmd "$dest/Start-Diagnostics.cmd"
+            Copy-Item docs/INTEGRATION_PHASE8.md "$dest/Phase8-guide.md"
+            Compress-Archive -Path $dest -DestinationPath "dist/Phase8-$variant-windows-x64.zip"
+          }
+          python -c "import hashlib,pathlib,zipfile; files=sorted(pathlib.Path('dist').glob('Phase8-*.zip'))+sorted(pathlib.Path('wheels').glob('*.whl'))+sorted(pathlib.Path('native-wheels').glob('*.whl')); assert len(files)==4; assert all(zipfile.ZipFile(p).testzip() is None for p in files); pathlib.Path('receipts/SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.name)+'\n' for p in files),encoding='ascii')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase8-windows-validation-packages
+          path: |
+            dist/Phase8-*-windows-x64.zip
+            wheels/*.whl
+            native-wheels/*.whl
+            receipts/SHA256SUMS.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-windows-verification-receipts
+          path: receipts/
+          if-no-files-found: warn

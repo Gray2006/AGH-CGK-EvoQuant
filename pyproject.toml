@@ -18,6 +18,9 @@ market-roster = ["akshare>=1.16,<2"]
 online = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "tzdata>=2025.1"]
 online-test = ["httpx>=0.28,<1"]
 cgk = ["agh-cgk @ git+https://github.com/Gray2006/AGH-CGK.git@e2b3533fdd337f6310cc5a50e7ba0e64c9cd71c1"]
+# Explicit local integration variant: supply reviewed candidate wheels to the normal resolver.
+integrated-cgk = ["agh-cgk==1.4.0"]
+native-rank = ["evoquant-rank-native-experiment==0.1.0"]
 
 [project.scripts]
 evoquant = "evoquant.cli:main"

@@ -1,0 +1,9 @@
+[package]
+name = "evoquant-percentiles"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Bounded deterministic offline percentile batch compatibility prototype"
+[profile.release]
+lto = "thin"
+codegen-units = 1
