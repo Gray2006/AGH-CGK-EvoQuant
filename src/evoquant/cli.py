@@ -47,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     mobile = actions.add_parser("mobile-export", help="export the offline mobile viewer")
     mobile.add_argument("--out", type=Path, required=True)
     scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
+    scanner.add_argument("--rust-preview", action="store_true", help="use offline native ranking and model if available")
     scanner.add_argument("--manifest", type=Path, required=True)
     scanner.add_argument("--roster", type=Path, required=True)
     scanner.add_argument("--bars", type=Path, required=True)

@@ -50,6 +50,7 @@ fn percentiles(py: Python<'_>, mut columns: Vec<Vec<f64>>) -> PyResult<Vec<Vec<f
 #[pymodule]
 fn evo_rank(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(predict, m)?)?;
     m.add_function(wrap_pyfunction!(fit, m)?)?;
     m.add_function(wrap_pyfunction!(percentiles, m)?)
 }
@@ -137,4 +138,39 @@ fn train(
         }
     }
     Ok(weights)
+}
+
+#[pyfunction]
+fn predict(
+    py: Python<'_>,
+    weights: Vec<f64>,
+    rows: Vec<Vec<f64>>,
+    compensated: bool,
+) -> PyResult<Vec<f64>> {
+    if !(2..=257).contains(&weights.len())
+        || weights.iter().any(|x| !x.is_finite() || x.abs() > 1e6)
+        || rows.len().saturating_mul(weights.len() - 1) > LIMIT
+        || rows
+            .iter()
+            .any(|r| r.len() + 1 != weights.len() || r.iter().any(|x| !(0.0..=1.0).contains(x)))
+    {
+        return Err(PyValueError::new_err("invalid prediction matrix"));
+    }
+    let logits = py.detach(|| {
+        rows.iter()
+            .map(|r| -(weights[0] + dot(&weights[1..], r, compensated)).clamp(-30., 30.))
+            .collect::<Vec<_>>()
+    });
+    #[cfg(windows)]
+    let exp = py.import("math")?.getattr("exp")?;
+    logits
+        .into_iter()
+        .map(|x| {
+            #[cfg(windows)]
+            let v = exp.call1((x,))?.extract::<f64>()?;
+            #[cfg(not(windows))]
+            let v = x.exp();
+            Ok(1. / (1. + v))
+        })
+        .collect()
 }

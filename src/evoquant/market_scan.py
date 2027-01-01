@@ -353,11 +353,12 @@ def _bucket(score):
     return min(4, int(score * 5))
 
 
-def _calibrate(weights, calibration):
+def _calibrate(weights, calibration, *, model=None):
     counts, hits = [0] * 5, [0] * 5
     dates = [set() for _ in range(5)]
-    for day, f, y in calibration:
-        k = _bucket(_predict(weights, f))
+    scores = model.predict(weights, [f for _, f, _ in calibration], _predict) if model is not None else None
+    for i, (day, f, y) in enumerate(calibration):
+        k = _bucket(scores[i] if scores is not None else _predict(weights, f))
         counts[k] += 1
         hits[k] += y
         dates[k].add(day)
@@ -367,11 +368,12 @@ def _calibrate(weights, calibration):
     return rates, counts, date_counts
 
 
-def _evaluate(weights, rates, holdout, base, target):
+def _evaluate(weights, rates, holdout, base, target, *, model=None):
     errors, base_errors, per_day = [], [], defaultdict(list)
     by_bucket, ranking = defaultdict(list), defaultdict(list)
-    for day, f, y in holdout:
-        raw = _predict(weights, f)
+    scores = model.predict(weights, [f for _, f, _ in holdout], _predict) if model is not None else None
+    for i, (day, f, y) in enumerate(holdout):
+        raw = scores[i] if scores is not None else _predict(weights, f)
         p = rates[_bucket(raw)]
         if p is None:
             continue
@@ -412,7 +414,7 @@ def _evaluate(weights, rates, holdout, base, target):
             and top > holdout_base and top + 1e-12 >= fallback}
 
 
-def _training(config, sessions, daily, coverage, data, target, *, training_shadow=None):
+def _training(config, sessions, daily, coverage, data, target, *, training_shadow=None, model=None):
     # Separate train/calibration/untouched test date blocks. Remove one boundary
     # feature date per split so its next-session label cannot cross the boundary.
     historical = sessions[:-1]
@@ -454,11 +456,11 @@ def _training(config, sessions, daily, coverage, data, target, *, training_shado
         return meta, None
     train, calibration, holdout = groups
     samples = [(f, y) for _, f, y in train]
-    weights, base = _fit(samples)
+    weights, base = _fit(samples) if model is None else model.fit(samples, _fit)
     if training_shadow is not None:
         training_shadow.compare(samples, (weights.copy(), base))
-    rates, counts, date_counts = _calibrate(weights, calibration)
-    metrics = _evaluate(weights, rates, holdout, base, target)
+    rates, counts, date_counts = _calibrate(weights, calibration, model=model)
+    metrics = _evaluate(weights, rates, holdout, base, target, model=model)
     meta.update(weights=dict(zip(("intercept", *FEATURES), weights, strict=True)), calibration_rates=rates,
                 calibration_counts=counts, calibration_date_counts=date_counts, holdout=metrics, base_rate=base,
                 status="validated_on_declared_history" if metrics["passed"] else "holdout_gate_failed")
@@ -471,7 +473,9 @@ def _heuristic(f, target):
     return 100 * sum(terms) / sum(abs(w) for w in weights)
 
 
-def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None):
+def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None, model=None):
+    if model is not None and training_shadow is not None:
+        raise ValueError("choose either native model or shadow comparison")
     sessions, roster, data, late = _load(config, roster_raw, price_raw)
     daily, coverage, sectors = _market_features(config, sessions, roster, data, late, rank_batch=rank_batch)
     last = sessions[-1]
@@ -484,16 +488,17 @@ def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None
                      "market_percentiles": dict(zip(FEATURES, (round(v, 6) for v in f.ranks), strict=True))}
                      for f in daily[last]}
     for target in TARGETS:
-        meta, fitted = _training(config, sessions, daily, coverage, data, target, training_shadow=training_shadow)
+        meta, fitted = _training(config, sessions, daily, coverage, data, target, training_shadow=training_shadow, model=model)
         models[target] = meta
         result = []
-        for f in daily[last]:
+        scores = model.predict(fitted[0], daily[last], _predict) if fitted and model is not None else None
+        for i, f in enumerate(daily[last]):
             score = _heuristic(f, target)
             probability = None
             method = "cross_sectional_factor_rank"
             if fitted:
                 weights, rates = fitted
-                raw = _predict(weights, f)
+                raw = scores[i] if scores is not None else _predict(weights, f)
                 score = 100 * raw
                 method = "heldout_validated_model_rank"
                 if full:
@@ -514,6 +519,7 @@ def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None
 
 
 def configure_parser(p):
+    p.add_argument("--rust-preview", action="store_true")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--roster", type=Path, required=True)
     p.add_argument("--bars", type=Path, required=True)
@@ -522,7 +528,7 @@ def configure_parser(p):
     mode.add_argument("--verify", type=Path)
 
 
-def scan_files(manifest, roster, bars):
+def scan_files(manifest, roster, bars, *, rust_preview=False):
     def unique_pairs(pairs):
         result = {}
         for k, v in pairs:
@@ -532,11 +538,15 @@ def scan_files(manifest, roster, bars):
         return result
 
     config = json.loads(_read(manifest, 65536), object_pairs_hook=unique_pairs)
-    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20))
+    backends = {}
+    if rust_preview:
+        from .rust_rank import NativeModel, RankBatch
+        backends = dict(rank_batch=RankBatch(), model=NativeModel())
+    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20), **backends)
 
 
 def run_cli(args):
-    result = scan_files(args.manifest, args.roster, args.bars)
+    result = scan_files(args.manifest, args.roster, args.bars, rust_preview=getattr(args, "rust_preview", False))
     payload = encoded(result)
     if args.verify:
         if payload != _read(args.verify, 100 << 20):

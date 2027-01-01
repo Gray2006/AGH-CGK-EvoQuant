@@ -70,3 +70,40 @@ class TrainingShadow:
                 self.differences += 1
         except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
             self.errors += 1
+
+
+@dataclass
+class NativeModel:
+    """Per-scan numerical backend. Time splits, calibration and eligibility stay in the host."""
+    strict: bool = False
+    fits: int = 0
+    batches: int = 0
+    fallbacks: int = 0
+
+    def fit(self, samples, reference):
+        try:
+            result = fit_candidate(samples)
+        except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return reference(samples)
+        self.fits += 1
+        return result
+
+    def predict(self, weights, features, reference):
+        import sys
+        try:
+            import evo_rank
+            if evo_rank.API_VERSION != 1 or len(features) * (len(weights) - 1) > 2**20:
+                raise ValueError("prediction API or size")
+            result = evo_rank.predict(weights, [f.ranks for f in features], sys.version_info >= (3, 12))
+            if len(result) != len(features) or not all(type(p) is float and 0 <= p <= 1 for p in result):
+                raise ValueError("invalid probability response")
+        except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return [reference(weights, f) for f in features]
+        self.batches += 1
+        return result

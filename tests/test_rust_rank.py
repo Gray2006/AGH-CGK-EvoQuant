@@ -34,3 +34,16 @@ def test_training_parity():
     expected = encoded(scan(*args))
     assert encoded(scan(*args, training_shadow=shadow, rank_batch=RankBatch(strict=True))) == expected
     assert (shadow.calls, shadow.errors, shadow.differences) == (len(TARGETS), 0, 0)
+
+
+def test_native_fit_predict_and_fallback(monkeypatch):
+    native = pytest.importorskip("evo_rank")
+    from evoquant.rust_rank import NativeModel
+    args = fixture(70, 24, kind="synthetic")
+    baseline = encoded(scan(*args))
+    model = NativeModel(strict=True)
+    assert encoded(scan(*args, model=model, rank_batch=RankBatch(strict=True))) == baseline
+    assert model.fits == 4 and model.batches >= 8 and not model.fallbacks
+    monkeypatch.setattr(native, "predict", lambda *_: [float("nan")])
+    fallback = NativeModel()
+    assert encoded(scan(*args, model=fallback)) == baseline and fallback.fallbacks >= 8
