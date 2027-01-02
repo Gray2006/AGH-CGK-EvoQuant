@@ -84,3 +84,19 @@ def test_native_validation_rejects_bad_shapes_and_scalars():
     assert not native.valid_columns([[0.]], 1, 2, True)
     assert not native.valid_sectors([(0., 0., 2., 0., 0., 1.)], 1)
     assert native.valid_sectors([None, (2., 0., 1., -1., 0., 0.)], 2)
+
+
+def test_daily_hits_ties_small_days_and_invalid_counts(monkeypatch):
+    native = pytest.importorskip("evo_rank")
+    from evoquant.rust_rank import NativeModel
+
+    days = [[(.1, "x", 1, .2)], [(.5, "B", 0, .3)] * 5 + [(.5, "A", 1, .2)]]
+    model = NativeModel(strict=True)
+    assert model.daily_hits(days) == [(1, 1, 1), (1, 0, 1)]
+    assert model.evaluations == 1
+    with pytest.raises(ValueError):
+        native.daily_hits([[(float("nan"), "B", 1, 1.)]])
+    monkeypatch.setattr(native, "daily_hits", lambda _: [(0, 0, 1), (0, 0, 1)])
+    assert NativeModel().daily_hits(days) is None
+    with pytest.raises(ValueError):
+        model.daily_hits(days)

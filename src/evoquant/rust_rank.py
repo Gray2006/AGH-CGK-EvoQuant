@@ -99,6 +99,33 @@ class NativeModel:
     batches: int = 0
     fallbacks: int = 0
 
+    evaluations: int = 0
+
+    def daily_hits(self, days):
+        try:
+            import evo_rank
+
+            if evo_rank.API_VERSION != 1 or sum(map(len, days)) > 2**20:
+                raise ValueError("holdout API or size")
+            result = evo_rank.daily_hits(days)
+            if type(result) is not list or len(result) != len(days):
+                raise ValueError("holdout dimensions")
+            for day, triple in zip(days, result, strict=True):
+                if type(triple) is not tuple or len(triple) != 3 or any(type(x) is not int for x in triple):
+                    raise ValueError("invalid holdout counts")
+                a, b, total = triple
+                n = min(len(day), 5)
+                if (not 0 <= total <= len(day) or min(a, b) < max(0, total + n - len(day))
+                        or max(a, b) > min(total, n)):
+                    raise ValueError("inconsistent holdout counts")
+        except (ImportError, AttributeError, OSError, TypeError, RuntimeError, ValueError, OverflowError):
+            self.fallbacks += 1
+            if self.strict:
+                raise
+            return None
+        self.evaluations += 1
+        return result
+
     def fit(self, samples, reference):
         try:
             result = fit_candidate(samples)

@@ -412,16 +412,23 @@ def _evaluate(weights, rates, holdout, base, target, *, model=None):
     coverage = len(errors) / len(holdout)
     top_daily, heuristic_daily, base_daily = [], [], []
     hits = total = 0
-    for records in ranking.values():
+    evaluator = getattr(model, "daily_hits", None)
+    daily_counts = evaluator(list(ranking.values())) if evaluator is not None else None
+    for i, records in enumerate(ranking.values()):
         n = min(5, len(records))
-        ranked = sorted(records, key=lambda x: (-x[0], x[1]))[:n]
-        heuristic = sorted(records, key=lambda x: (-x[3], x[1]))[:n]
-        hit = sum(x[2] for x in ranked)
+        if daily_counts is None:
+            ranked = sorted(records, key=lambda x: (-x[0], x[1]))[:n]
+            heuristic = sorted(records, key=lambda x: (-x[3], x[1]))[:n]
+            hit = sum(x[2] for x in ranked)
+            heuristic_hits = sum(x[2] for x in heuristic)
+            panel_hits = sum(x[2] for x in records)
+        else:
+            hit, heuristic_hits, panel_hits = daily_counts[i]
         hits += hit
         total += n
         top_daily.append(hit / n)
-        heuristic_daily.append(sum(x[2] for x in heuristic) / n)
-        base_daily.append(sum(x[2] for x in records) / len(records))
+        heuristic_daily.append(heuristic_hits / n)
+        base_daily.append(panel_hits / len(records))
     top = sum(top_daily) / len(top_daily)
     fallback = sum(heuristic_daily) / len(heuristic_daily)
     holdout_base = sum(base_daily) / len(base_daily)

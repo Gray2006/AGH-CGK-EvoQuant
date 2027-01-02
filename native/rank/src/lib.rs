@@ -50,6 +50,7 @@ fn percentiles(py: Python<'_>, mut columns: Vec<Vec<f64>>) -> PyResult<Vec<Vec<f
 #[pymodule]
 fn evo_rank(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(daily_hits, m)?)?;
     m.add_function(wrap_pyfunction!(valid_columns, m)?)?;
     m.add_function(wrap_pyfunction!(valid_sectors, m)?)?;
     m.add_function(wrap_pyfunction!(sector_batch, m)?)?;
@@ -242,4 +243,11 @@ fn valid_columns(columns: &Bound<'_, PyList>, width: usize, height: usize, ranke
                 !ranked || (0.0..=1.0).contains(&x.value())
             })
     })
+}
+
+#[pyfunction]
+fn daily_hits(
+    days: Vec<Vec<calibration::holdout::Record>>,
+) -> PyResult<Vec<calibration::holdout::Hits>> {
+    calibration::holdout::daily(&days).map_err(PyValueError::new_err)
 }
