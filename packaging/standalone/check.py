@@ -1,4 +1,5 @@
 """Build and smoke-test the preview installer on a disposable Windows runner."""
+
 import os
 import shutil
 import subprocess
@@ -19,8 +20,7 @@ payload.mkdir()
 
 def run(*args):
     print("Running", args[0], flush=True)
-    result = subprocess.run(args, cwd=work, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=360)
+    result = subprocess.run(args, check=False, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=360)
     if result.returncode:
         message = result.stdout.decode(errors="replace")[-900:].replace("\n", " ")
         print(f"::error::{args[0]} {message}")
@@ -31,13 +31,24 @@ for pattern in ("python.exe", "pythonw.exe", "python*.dll", "vcruntime*.dll", "L
     for path in base.glob(pattern):
         shutil.copy2(path, payload)
 for name in ("Lib", "DLLs", "tcl"):
-    shutil.copytree(base / name, payload / name,
-                    ignore=shutil.ignore_patterns("site-packages", "__pycache__"))
+    shutil.copytree(base / name, payload / name, ignore=shutil.ignore_patterns("site-packages", "__pycache__"))
 for name in ("start.py", "project.ico"):
     shutil.copy2(source / name, payload)
-run(sys.executable, "-I", "-m", "pip", "install", "--no-compile",
-    "--target", payload / "Lib/site-packages", root, root / "native/rank", "tzdata", "numpy",
-    "git+https://github.com/Gray2006/AGH-CGK.git@1a626c671a4e769c0a3f383a65784098a2cac548")
+run(
+    sys.executable,
+    "-I",
+    "-m",
+    "pip",
+    "install",
+    "--no-compile",
+    "--target",
+    payload / "Lib/site-packages",
+    root,
+    root / "native/rank",
+    "tzdata",
+    "numpy",
+    "git+https://github.com/Gray2006/AGH-CGK.git@1a626c671a4e769c0a3f383a65784098a2cac548",
+)
 
 compiler = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
 recipe = (source / "install.iss").read_text()
@@ -45,7 +56,7 @@ if not (compiler.parent / "Languages/ChineseSimplified.isl").exists():
     recipe = "\n".join(line for line in recipe.splitlines() if "ChineseSimplified" not in line)
 (work / "install.iss").write_text(recipe)
 run(compiler, "/Q", "install.iss")
-installer, = (work / "Output").glob("*.exe")
+(installer,) = (work / "Output").glob("*.exe")
 app = work / "Installed Preview"
 silent = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 for attempt in range(2):
@@ -53,8 +64,7 @@ for attempt in range(2):
 try:
     python = app / "python.exe"
     run(python, "-IB", "-c", "import evo_rank, agh_cgk; assert callable(evo_rank.settle_fill)")
-    run(python, "-IB", "-X", "utf8", app / "start.py", "--self-test", "--with-cgk",
-        "--receipt", work / "receipt.txt")
+    run(python, "-IB", "-X", "utf8", app / "start.py", "--self-test", "--with-cgk", "--receipt", work / "receipt.txt")
     assert (work / "receipt.txt").stat().st_size > 0
 finally:
     run(app / "unins000.exe", *silent)
