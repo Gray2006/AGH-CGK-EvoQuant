@@ -268,3 +268,48 @@ def test_challenger_frozen_and_paired():
     assert result["paired_reference"] == pytest.approx(0.49)
     trial["through"] = "2026-01-01"
     assert d.forward_scores(records)["paired"] == 0
+
+
+def test_incremental_equivalence_and_legacy_restart(monkeypatch):
+    from evoquant.research_models import _features, _predict
+
+    prices = [1000 + (i * i + 13 * i) % 29 for i in range(140)]
+    prices[30:35] = [990] * 5
+    records = []
+    for i, price in enumerate(prices):
+        entry = {"equity": price}
+        if i >= 10:
+            original = json.dumps(records)
+            state = d.next_checkpoint(records, price)
+            assert json.dumps(records) == original
+            entry["model_state"] = json.loads(json.dumps(state))
+            series = prices[: i + 1]
+            weights, loss = d.fit_direction(series)
+            assert state["weights"] == weights and state["loss"] == loss
+            assert state["next_up"] == _predict(weights, _features(series, i))
+            assert (state["up"], state["total"]) == d.transition_counts(series)
+        records.append(entry)
+    legacy = [{"equity": price} for price in prices]
+    assert d.learn(records) == d.learn(legacy)
+    assert d.next_checkpoint(records, 980) == d.next_checkpoint(legacy, 980)
+    monkeypatch.setattr(d, "fit_direction", lambda _: pytest.fail("unexpected full replay"))
+    assert d.learn(records)["scored"] == 129
+    assert d.next_checkpoint(records, 980)["observations"] == 141
+
+
+def test_restart_reuses_checked_state_and_rejects_modified_weights(tmp_path, monkeypatch):
+    d.run(tmp_path, "均衡", refresh=False)
+    path = tmp_path / "daily-simulation.sqlite"
+    with sqlite3.connect(path) as db:
+        for i in range(12):
+            day = (datetime(2025, 1, 1) + timedelta(days=i)).date().isoformat()
+            d.advance(db, day, sample(i), "均衡")
+    monkeypatch.setattr(d, "fit_direction", lambda _: pytest.fail("unexpected full replay"))
+    result = d.run(tmp_path, "均衡", refresh=False)
+    assert "model_state" not in result and result["learning"]["next_up"] == result["forecast"]["up"]
+    with sqlite3.connect(path) as db:
+        row = d.advance(db, "2025-01-13", sample(12), "均衡")[-1]
+        row["model_state"]["weights"][0] += 1
+        db.execute("UPDATE nav SET payload=? WHERE day=?", (d.encoded(row), row["day"]))
+    with pytest.raises(ValueError, match="账本校验失败"):
+        d.run(tmp_path, "均衡", refresh=False)

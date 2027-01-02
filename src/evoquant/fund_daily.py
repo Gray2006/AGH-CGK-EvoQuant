@@ -269,12 +269,14 @@ def advance(db, day, snapshot, preference):
     }
     exposed = {code for group in (old, products) for product in group.values() for code in product["positions"]}
     state["unverified_positions"] = sorted(exposed.difference(snapshot.get("verified_codes", ())))
-    prediction = learn([*prior, state]).get("next_up")
-    if prediction is not None:
-        state["forecast"] = {"model": "nav-direction-v1", "up": prediction, "through": day}
+    if len(prior) >= 10:
+        checkpoint = next_checkpoint(prior, state["equity"])
+        state["model_state"] = checkpoint
+        state["forecast"] = {"model": "nav-direction-v1", "up": checkpoint["next_up"], "through": day}
+        direction = state["equity"] > prior[-1]["equity"]
         state["challenger"] = {
             "model": "direction-transition-v1",
-            "up": transition_model([r["equity"] for r in [*prior, state]])[state["equity"] > prior[-1]["equity"]],
+            "up": checkpoint["up"][direction] / checkpoint["total"][direction],
             "through": day,
         }
     data = encoded(state)
@@ -301,7 +303,7 @@ def history(db, preference):
     return result
 
 
-def transition_model(prices):
+def transition_counts(prices):
     """Two conditional probabilities, each with a symmetric Beta(10,10) prior."""
     moves = [right > left for left, right in pairwise(prices)]
     up = [10, 10]
@@ -309,6 +311,11 @@ def transition_model(prices):
     for previous, current in pairwise(moves):
         total[previous] += 1
         up[previous] += current
+    return up, total
+
+
+def transition_model(prices):
+    up, total = transition_counts(prices)
     return [up[i] / total[i] for i in (0, 1)]
 
 
@@ -348,7 +355,7 @@ def summary(records, status):
     base = {"status": status, "execution_enabled": False, "automatic_deployment": False, "sessions": len(records)}
     if not records:
         return base
-    latest = records[-1]
+    latest = {k: v for k, v in records[-1].items() if k != "model_state"}
     periods = {}
     for label, span in (("近一周", 7), ("近一月", 30), ("近一年", 365)):
         cutoff = (datetime.fromisoformat(latest["day"]) - timedelta(days=span)).date().isoformat()
@@ -383,37 +390,75 @@ def frozen_holdout(products):
     }
 
 
-def learn(records):
-    """Score the frozen reference and challenger before updating on each observed NAV."""
-    from .research_models import _features, _predict
+def update_direction(weights, loss, x, target):
+    from .research_models import _predict
 
-    prices = [r["equity"] for r in records]
-    if len(prices) < 11:
-        return {"observations": len(prices), "scored": 0, "deployment_allowed": False}
-    weights, loss = fit_direction(prices)
-    count = len(prices) - 11
-    return {
-        "observations": len(prices),
-        "scored": count,
-        "brier": loss / count if count else None,
-        "baseline_brier": 0.25,
-        "next_up": _predict(weights, _features(prices, len(prices) - 1)),
-        "deployment_allowed": False,
-    }
+    probability = _predict(weights, x)
+    loss += (target - probability) ** 2
+    return [w + 0.025 * (target - probability) * f for w, f in zip(weights, x, strict=True)], loss
 
 
 def fit_direction(prices):
-    from .research_models import _features, _predict
+    from .research_models import _features
 
     weights = [0.0] * 5
     loss = 0.0
     for i in range(10, len(prices) - 1):
-        x = _features(prices, i)
-        probability = _predict(weights, x)
-        target = int(prices[i + 1] > prices[i])
-        loss += (target - probability) ** 2
-        weights = [w + 0.025 * (target - probability) * f for w, f in zip(weights, x, strict=True)]
+        weights, loss = update_direction(weights, loss, _features(prices, i), int(prices[i + 1] > prices[i]))
     return weights, loss
+
+
+def saved_checkpoint(records):
+    # Only use the last record after history() has verified the entire ledger.
+    state = records[-1].get("model_state")
+    if state and state.get("version") == 1 and state.get("observations") == len(records):
+        return state
+    return None
+
+
+def next_checkpoint(prior, equity):
+    """Update using the newly settled target. Bootstrap v0.15 ledgers without rewriting them."""
+    from .research_models import _features, _predict
+
+    previous = saved_checkpoint(prior)
+    if previous is None:
+        prices = [r["equity"] for r in prior] + [equity]
+        weights, loss = fit_direction(prices)
+        up, total = transition_counts(prices)
+    else:
+        prices = [r["equity"] for r in prior[-11:]]
+        target = int(equity > prices[-1])
+        weights, loss = update_direction(previous["weights"], previous["loss"], _features(prices, 10), target)
+        up, total = previous["up"].copy(), previous["total"].copy()
+        direction = prices[-1] > prices[-2]
+        up[direction] += target
+        total[direction] += 1
+        prices.append(equity)
+    return {
+        "version": 1,
+        "observations": len(prior) + 1,
+        "weights": weights,
+        "loss": loss,
+        "up": up,
+        "total": total,
+        "next_up": _predict(weights, _features(prices, len(prices) - 1)),
+    }
+
+
+def learn(records):
+    size = len(records)
+    if size < 11:
+        return {"observations": size, "scored": 0, "deployment_allowed": False}
+    state = saved_checkpoint(records) or next_checkpoint(records[:-1], records[-1]["equity"])
+    count = size - 11
+    return {
+        "observations": size,
+        "scored": count,
+        "brier": state["loss"] / count if count else None,
+        "baseline_brier": 0.25,
+        "next_up": state["next_up"],
+        "deployment_allowed": False,
+    }
 
 
 def review(records, approved=False):
