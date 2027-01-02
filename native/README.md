@@ -24,3 +24,7 @@ cargo clippy --locked --manifest-path native/Cargo.toml -p calibration -p sector
 在组合模拟、研究及对应复核命令中传入 `--rust-preview`，或使用 `with evoquant.portfolio.rust_portfolio(strict=True) as runtime:`。严格模式在无法调用原生计算时抛出异常。普通模式允许回退。通过 `runtime.matrices`、`runtime.settlements` 和 `runtime.fallbacks` 核对实际执行。
 
 Rust 仅对称计算上三角，乘加沿用宿主的 40 位 Decimal 上下文。整手成交用整数最小货币单位及检查溢出的运算，仍逐笔与独立模拟账本核对，账本不一致时终止。未接入真实交易。去掉开关即可使用原路径复核同一份报告。
+
+## 候选版协方差
+
+安装 rank 扩展后，8 个资产、250 至 2000 期的 Decimal 协方差自动使用 API 1。EVOQUANT_DISABLE_NATIVE=1 关闭自动选择，显式 rust_portfolio() 仍优先。自动选择只影响矩阵运算，模拟结算、信号生成和数据时效限制不变。预览版升级检查使用独立 AppId，保留正式版。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -263,6 +264,10 @@ def covariance(histories, lookback):
             avg = sum(r, ZERO) / lookback
             values[name] = [x - avg for x in r]
         runtime = _risk_runtime.get()
+        if (runtime is None and len(names) == MAX_ASSETS and 250 <= lookback <= MAX_SESSIONS
+                and os.getenv("EVOQUANT_DISABLE_NATIVE") != "1"):
+            # Matrix only. Do not enable the settlement backend implicitly.
+            runtime = RiskRuntime()
         if runtime is not None and names:
             matrix = _native_covariance(runtime, names, values, lookback)
             if matrix is not None:

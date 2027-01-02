@@ -44,12 +44,12 @@ run(
     "--target",
     payload / "Lib/site-packages",
     root,
-    "git+https://github.com/Gray2006/AGH.git@0af56e20fa9641d381b4dfed7bdde4e499a1c1fb#subdirectory=native/evidence",
-    "git+https://github.com/Gray2006/AGH-CGK.git@e6ff5255d126643687e06acfc3fd5d96570be9f7#subdirectory=native/quality",
+    "git+https://github.com/Gray2006/AGH.git@fa8e5fde303500579f52a69a98b89669b7877576#subdirectory=native/evidence",
+    "git+https://github.com/Gray2006/AGH-CGK.git@bdf95775e514ef8e2a201926c7d93b1180d25fe2#subdirectory=native/quality",
     root / "native/rank",
     "tzdata",
     "numpy",
-    "git+https://github.com/Gray2006/AGH-CGK.git@e6ff5255d126643687e06acfc3fd5d96570be9f7",
+    "git+https://github.com/Gray2006/AGH-CGK.git@bdf95775e514ef8e2a201926c7d93b1180d25fe2",
 )
 
 compiler = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"

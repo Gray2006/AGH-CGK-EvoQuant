@@ -123,3 +123,24 @@ def test_decimal_risk_and_full_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(native, "decimal_gram", lambda *_: [float("nan")])
     with rust_portfolio() as runtime:
         assert covariance(prices, 2) == reference and runtime.fallbacks == 1
+
+
+def test_large_matrix_auto_selection_and_rollback(monkeypatch):
+    from decimal import Decimal
+    from unittest.mock import Mock
+
+    from evoquant.portfolio import covariance
+
+    native = pytest.importorskip("evo_rank")
+    measure = Mock(wraps=native.decimal_gram)
+    monkeypatch.setattr(native, "decimal_gram", measure)
+    prices = {str(i): [Decimal(100 + i + j % 37) for j in range(251)] for i in range(8)}
+    monkeypatch.setenv("EVOQUANT_DISABLE_NATIVE", "1")
+    expected = covariance(prices, 250)
+    monkeypatch.delenv("EVOQUANT_DISABLE_NATIVE")
+    covariance(prices, 249)
+    assert not measure.called
+    assert covariance(prices, 250) == expected
+    measure.assert_called_once()
+    measure.return_value = []
+    assert covariance(prices, 250) == expected
