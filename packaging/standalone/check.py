@@ -47,7 +47,7 @@ run(
     root / "native/rank",
     "tzdata",
     "numpy",
-    "git+https://github.com/Gray2006/AGH-CGK.git@1a626c671a4e769c0a3f383a65784098a2cac548",
+    "git+https://github.com/Gray2006/AGH-CGK.git@dfa9555e0087f004be1cb146263e88cf98691b48",
 )
 
 compiler = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
