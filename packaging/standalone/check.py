@@ -1,5 +1,6 @@
 """Build and smoke-test the preview installer on a disposable Windows runner."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -66,6 +67,9 @@ previous = Path(os.environ["RUNNER_TEMP"]) / "old-preview"
 (old_setup,) = previous.glob("*/Output/*.exe")
 python = app / "python.exe"
 marker = app / "用户记录.txt"
+# The previous install test populated this ledger. Keep the original intact.
+ledger = Path(os.environ["LOCALAPPDATA"]) / "EvoQuant Preview/runs/.self-test-paper.sqlite"
+original = hashlib.sha256(ledger.read_bytes()).digest()
 run(old_setup, *silent, f"/DIR={app}")
 try:
     run(python, "-IB", "-c", "import agh; assert agh.__version__ == '5.14.0', agh.__version__")
@@ -91,10 +95,37 @@ try:
         "-c",
         "import evo_rank, agh_cgk, cgk_metrics; assert cgk_metrics.API_VERSION == 1; assert callable(evo_rank.settle_fill)",
     )
-    run(python, "-IB", "-X", "utf8", app / "start.py", "--self-test", "--with-cgk", "--receipt", work / "receipt.txt")
+    run(
+        python,
+        "-IB",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; from evoquant.desktop_service import invoke; "
+        "report = invoke('paper-status', '--db', sys.argv[1]); "
+        "assert report['event_count'] == 2 and report['state']['available_cash'] == 210; "
+        "assert report['state']['positions'] == {'SYNTH': 2}",
+        ledger,
+    )
+    # The GUI self-test creates an empty account and exclusive fixtures.
+    # Never reuse or remove the old profile to make those assertions pass.
+    run(
+        python,
+        "-IB",
+        "-X",
+        "utf8",
+        app / "start.py",
+        "--workspace",
+        work / "fresh",
+        "--self-test",
+        "--with-cgk",
+        "--receipt",
+        work / "receipt.txt",
+    )
     assert (work / "receipt.txt").stat().st_size > 0
 finally:
     run(app / "unins000.exe", *silent)
+    assert hashlib.sha256(ledger.read_bytes()).digest() == original
     assert marker.read_bytes() == b"preserve-on-upgrade"
     if python.exists() or (app / "start.py").exists():
         raise RuntimeError("Installer left application files behind")
