@@ -47,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     mobile = actions.add_parser("mobile-export", help="export the offline mobile viewer")
     mobile.add_argument("--out", type=Path, required=True)
     scanner = actions.add_parser("market-scan", help="point-in-time cross-sectional sector-aware A-share scan")
+    scanner.add_argument("--rust-preview", action="store_true", help="use offline native ranking and model if available")
     scanner.add_argument("--manifest", type=Path, required=True)
     scanner.add_argument("--roster", type=Path, required=True)
     scanner.add_argument("--bars", type=Path, required=True)
@@ -403,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         if action == "portfolio-demo":
             portfolio.add_argument("--out", type=Path, required=True)
         else:
+            portfolio.add_argument("--rust-preview", action="store_true", help="offline Decimal risk matrix")
             portfolio.add_argument("--manifest", type=Path, required=True)
             if action in {"portfolio-study", "verify-portfolio-study"}:
                 portfolio.add_argument("--study", type=Path)
@@ -868,13 +870,18 @@ def main(argv: list[str] | None = None) -> int:
                 is_study = args.action in {"portfolio-study", "verify-portfolio-study"}
                 prior = read_object(args.report, REPORT_LIMIT) if args.action.startswith("verify-") else None
                 contract = report_contract(prior) if prior is not None else CONTRACT
-                report = (
-                    portfolio_study(
-                        args.manifest, read_object(args.study) if args.study else default_study(), contract=contract
+                from contextlib import nullcontext
+
+                from .portfolio import rust_portfolio
+
+                with rust_portfolio() if args.rust_preview else nullcontext():
+                    report = (
+                        portfolio_study(
+                            args.manifest, read_object(args.study) if args.study else default_study(), contract=contract
+                        )
+                        if is_study
+                        else portfolio_report(args.manifest, contract=contract)
                     )
-                    if is_study
-                    else portfolio_report(args.manifest, contract=contract)
-                )
                 if prior is not None:
                     if report != prior:
                         raise ValueError("portfolio report recomputation differs")

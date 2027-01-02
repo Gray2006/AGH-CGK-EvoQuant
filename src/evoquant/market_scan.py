@@ -16,6 +16,7 @@ import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -147,14 +148,25 @@ def _cutoff(day, as_of):
 
 def _load(config, roster_raw, price_raw, *, min_sessions=11):
     sessions, as_of = _config(config, min_sessions=min_sessions)
+    # Only memoize pure checks on CSV strings for this load. Visibility, duplicates
+    # and membership always depend on the current row and must be checked first.
+    validate_symbol = lru_cache(maxsize=MAX_SYMBOLS)(_symbol)
+    timestamp = lru_cache(maxsize=4 * MAX_SESSIONS)(_stamp)
+    closes = {day: _stamp(day + "T07:00:00Z") for day in sessions}
+    cutoffs = {day: _cutoff(day, as_of) for day in sessions}
+
+    @lru_cache(maxsize=8192)
+    def positive(raw):
+        return _num(raw, positive=True)
+
     roster = {x: {} for x in sessions}
     for day, symbol, sector, status, known_at in _rows(roster_raw, ROSTER):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol in roster[day] or len(roster[day]) >= MAX_SYMBOLS:
             raise ValueError("out-of-calendar, duplicate, or oversized roster")
         if not sector.strip() or len(sector) > 80 or status not in ("normal", "st", "suspended", "inactive"):
             raise ValueError("invalid point-in-time sector or status")
-        if _stamp(known_at) > _cutoff(day, as_of):
+        if timestamp(known_at) > cutoffs[day]:
             raise ValueError("roster membership not known by decision cutoff")
         roster[day][symbol] = (sector, status)
     if any(not x for x in roster.values()):
@@ -163,21 +175,21 @@ def _load(config, roster_raw, price_raw, *, min_sessions=11):
     seen = {x: set() for x in sessions}
     late = defaultdict(int)
     for day, symbol, op, hi, lo, cl, volume, amount, upper, stamp in _rows(price_raw, BARS):
-        _symbol(symbol)
+        validate_symbol(symbol)
         if day not in roster or symbol not in roster[day] or symbol in seen[day]:
             raise ValueError("price observation outside declared roster or duplicate")
         seen[day].add(symbol)
-        arrival = _stamp(stamp)
-        if arrival < _stamp(day + "T07:00:00Z"):
+        arrival = timestamp(stamp)
+        if arrival < closes[day]:
             raise ValueError("close observation published before close")
-        if arrival > _cutoff(day, as_of):
+        if arrival > cutoffs[day]:
             late[day] += 1
             continue  # Do not parse unavailable price payloads or use them in features.
         if roster[day][symbol][1] != "normal":
             continue
-        op, hi, lo, cl = (_num(x, positive=True) for x in (op, hi, lo, cl))
-        volume, amount = _num(volume, positive=True), _num(amount, positive=True)
-        upper = _num(upper, optional=True, positive=True)
+        op, hi, lo, cl = positive(op), positive(hi), positive(lo), positive(cl)
+        volume, amount = positive(volume), positive(amount)
+        upper = None if upper == "" else positive(upper)
         if not lo <= min(op, cl) <= max(op, cl) <= hi or (upper is not None and hi > upper + 1e-8):
             raise ValueError("inconsistent observation OHLC or declared upper limit")
         visible[day][symbol] = Bar(op, hi, lo, cl, volume, amount, upper)
@@ -199,7 +211,7 @@ def _percentiles(values):
     return ranks
 
 
-def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=()):
+def _market_features(config, sessions, roster, data, late, *, observer=None, observe_dates=(), rank_batch=None):
     histories = {}
     daily, coverage, sector_reports = {}, {}, {}
     for ix, day in enumerate(sessions):
@@ -248,30 +260,51 @@ def _market_features(config, sessions, roster, data, late, *, observer=None, obs
             touched = sum(bars[s].upper is not None and bars[s].high >= bars[s].upper - 1e-8 for s in members)
             stats[sec] = (n, total, up, known_limits, touched)
         rows = []
-        # Unknown sector peers are not zero, and this sector cannot be scored.
-        for s, base in basics.items():
-            sec = universe[s]
-            n, total, up, limit_n, touched = stats[sec]
-            b = bars[s]
-            self_limit = b.upper is not None
-            self_touch = self_limit and b.high >= b.upper - 1e-8
-            peers = n - 1
-            if (cov < MIN_COVERAGE or n_market < 4 or n_market / len(universe) < .9 or peers < MIN_PEERS
-                    or peers / max(1, expected[sec] - 1) < MIN_SECTOR_COVERAGE
-                    or limit_n - self_limit < MIN_PEERS
-                    or (limit_n - self_limit) / peers < MIN_SECTOR_COVERAGE):
-                continue
-            peer_return = (total - returns[s]) / peers
-            peer_breadth = (up - (returns[s] > 0)) / peers
-            peer_limit = (touched - self_touch) / (limit_n - self_limit)
-            market_return = (market_sum - returns[s]) / (n_market - 1)
-            market_breadth = (market_up - (returns[s] > 0)) / (n_market - 1)
-            rows.append((s, sec, (*base, peer_return, peer_breadth, peer_limit,
-                                  peer_return - market_return, returns[s] - peer_return, market_breadth)))
+        sector_features = getattr(rank_batch, "sector_features", None)
+        native = None
+        if (sector_features is not None and basics and cov >= MIN_COVERAGE
+                and n_market >= 4 and n_market / len(universe) >= .9):
+            members = []
+            for s in basics:
+                b = bars[s]
+                known = b.upper is not None
+                sec = universe[s]
+                members.append((returns[s], known, known and b.high >= b.upper - 1e-8,
+                                expected[sec], stats[sec]))
+            native = sector_features((n_market, market_sum, market_up), members,
+                                     (MIN_PEERS, MIN_SECTOR_COVERAGE))
+        if native is not None:
+            rows = [(s, universe[s], (*base, *factors))
+                    for (s, base), factors in zip(basics.items(), native, strict=True)
+                    if factors is not None]
+        else:
+            # Unknown sector peers are not zero, and this sector cannot be scored.
+            for s, base in basics.items():
+                sec = universe[s]
+                n, total, up, limit_n, touched = stats[sec]
+                b = bars[s]
+                self_limit = b.upper is not None
+                self_touch = self_limit and b.high >= b.upper - 1e-8
+                peers = n - 1
+                if (cov < MIN_COVERAGE or n_market < 4 or n_market / len(universe) < .9 or peers < MIN_PEERS
+                        or peers / max(1, expected[sec] - 1) < MIN_SECTOR_COVERAGE
+                        or limit_n - self_limit < MIN_PEERS
+                        or (limit_n - self_limit) / peers < MIN_SECTOR_COVERAGE):
+                    continue
+                peer_return = (total - returns[s]) / peers
+                peer_breadth = (up - (returns[s] > 0)) / peers
+                peer_limit = (touched - self_touch) / (limit_n - self_limit)
+                market_return = (market_sum - returns[s]) / (n_market - 1)
+                market_breadth = (market_up - (returns[s] > 0)) / (n_market - 1)
+                rows.append((s, sec, (*base, peer_return, peer_breadth, peer_limit,
+                                      peer_return - market_return, returns[s] - peer_return, market_breadth)))
         # Cross-section normalized per session, within requested board scope.
         rows.sort(key=lambda x: x[0])
         if rows:
-            ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            if rank_batch is None:
+                ranks = [_percentiles([r[2][k] for r in rows]) for k in range(len(FEATURES))]
+            else:
+                ranks = rank_batch(rows, len(FEATURES), _percentiles)
             # Keep the latest full cross-section, but bounded label-blind samples
             # of historical dates after computing full cross-sectional ranks.
             indices = list(range(len(rows)))
@@ -338,11 +371,16 @@ def _bucket(score):
     return min(4, int(score * 5))
 
 
-def _calibrate(weights, calibration):
+def _calibrate(weights, calibration, *, model=None):
     counts, hits = [0] * 5, [0] * 5
     dates = [set() for _ in range(5)]
-    for day, f, y in calibration:
-        k = _bucket(_predict(weights, f))
+    scores = model.predict(weights, [f for _, f, _ in calibration], _predict) if model is not None else None
+    if scores is not None and hasattr(model, "calibrate"):
+        result = model.calibrate(calibration, scores)
+        if result is not None:
+            return result
+    for i, (day, f, y) in enumerate(calibration):
+        k = _bucket(scores[i] if scores is not None else _predict(weights, f))
         counts[k] += 1
         hits[k] += y
         dates[k].add(day)
@@ -352,11 +390,12 @@ def _calibrate(weights, calibration):
     return rates, counts, date_counts
 
 
-def _evaluate(weights, rates, holdout, base, target):
+def _evaluate(weights, rates, holdout, base, target, *, model=None):
     errors, base_errors, per_day = [], [], defaultdict(list)
     by_bucket, ranking = defaultdict(list), defaultdict(list)
-    for day, f, y in holdout:
-        raw = _predict(weights, f)
+    scores = model.predict(weights, [f for _, f, _ in holdout], _predict) if model is not None else None
+    for i, (day, f, y) in enumerate(holdout):
+        raw = scores[i] if scores is not None else _predict(weights, f)
         p = rates[_bucket(raw)]
         if p is None:
             continue
@@ -373,16 +412,23 @@ def _evaluate(weights, rates, holdout, base, target):
     coverage = len(errors) / len(holdout)
     top_daily, heuristic_daily, base_daily = [], [], []
     hits = total = 0
-    for records in ranking.values():
+    evaluator = getattr(model, "daily_hits", None)
+    daily_counts = evaluator(list(ranking.values())) if evaluator is not None else None
+    for i, records in enumerate(ranking.values()):
         n = min(5, len(records))
-        ranked = sorted(records, key=lambda x: (-x[0], x[1]))[:n]
-        heuristic = sorted(records, key=lambda x: (-x[3], x[1]))[:n]
-        hit = sum(x[2] for x in ranked)
+        if daily_counts is None:
+            ranked = sorted(records, key=lambda x: (-x[0], x[1]))[:n]
+            heuristic = sorted(records, key=lambda x: (-x[3], x[1]))[:n]
+            hit = sum(x[2] for x in ranked)
+            heuristic_hits = sum(x[2] for x in heuristic)
+            panel_hits = sum(x[2] for x in records)
+        else:
+            hit, heuristic_hits, panel_hits = daily_counts[i]
         hits += hit
         total += n
         top_daily.append(hit / n)
-        heuristic_daily.append(sum(x[2] for x in heuristic) / n)
-        base_daily.append(sum(x[2] for x in records) / len(records))
+        heuristic_daily.append(heuristic_hits / n)
+        base_daily.append(panel_hits / len(records))
     top = sum(top_daily) / len(top_daily)
     fallback = sum(heuristic_daily) / len(heuristic_daily)
     holdout_base = sum(base_daily) / len(base_daily)
@@ -397,7 +443,7 @@ def _evaluate(weights, rates, holdout, base, target):
             and top > holdout_base and top + 1e-12 >= fallback}
 
 
-def _training(config, sessions, daily, coverage, data, target):
+def _training(config, sessions, daily, coverage, data, target, *, training_shadow=None, model=None):
     # Separate train/calibration/untouched test date blocks. Remove one boundary
     # feature date per split so its next-session label cannot cross the boundary.
     historical = sessions[:-1]
@@ -438,9 +484,12 @@ def _training(config, sessions, daily, coverage, data, target):
         meta["status"] = "insufficient_independent_dates_or_classes"
         return meta, None
     train, calibration, holdout = groups
-    weights, base = _fit([(f, y) for _, f, y in train])
-    rates, counts, date_counts = _calibrate(weights, calibration)
-    metrics = _evaluate(weights, rates, holdout, base, target)
+    samples = [(f, y) for _, f, y in train]
+    weights, base = _fit(samples) if model is None else model.fit(samples, _fit)
+    if training_shadow is not None:
+        training_shadow.compare(samples, (weights.copy(), base))
+    rates, counts, date_counts = _calibrate(weights, calibration, model=model)
+    metrics = _evaluate(weights, rates, holdout, base, target, model=model)
     meta.update(weights=dict(zip(("intercept", *FEATURES), weights, strict=True)), calibration_rates=rates,
                 calibration_counts=counts, calibration_date_counts=date_counts, holdout=metrics, base_rate=base,
                 status="validated_on_declared_history" if metrics["passed"] else "holdout_gate_failed")
@@ -453,9 +502,11 @@ def _heuristic(f, target):
     return 100 * sum(terms) / sum(abs(w) for w in weights)
 
 
-def scan(config, roster_raw, price_raw):
+def scan(config, roster_raw, price_raw, *, rank_batch=None, training_shadow=None, model=None):
+    if model is not None and training_shadow is not None:
+        raise ValueError("choose either native model or shadow comparison")
     sessions, roster, data, late = _load(config, roster_raw, price_raw)
-    daily, coverage, sectors = _market_features(config, sessions, roster, data, late)
+    daily, coverage, sectors = _market_features(config, sessions, roster, data, late, rank_batch=rank_batch)
     last = sessions[-1]
     models, ranked = {}, {}
     current = coverage[last]
@@ -466,16 +517,17 @@ def scan(config, roster_raw, price_raw):
                      "market_percentiles": dict(zip(FEATURES, (round(v, 6) for v in f.ranks), strict=True))}
                      for f in daily[last]}
     for target in TARGETS:
-        meta, fitted = _training(config, sessions, daily, coverage, data, target)
+        meta, fitted = _training(config, sessions, daily, coverage, data, target, training_shadow=training_shadow, model=model)
         models[target] = meta
         result = []
-        for f in daily[last]:
+        scores = model.predict(fitted[0], daily[last], _predict) if fitted and model is not None else None
+        for i, f in enumerate(daily[last]):
             score = _heuristic(f, target)
             probability = None
             method = "cross_sectional_factor_rank"
             if fitted:
                 weights, rates = fitted
-                raw = _predict(weights, f)
+                raw = scores[i] if scores is not None else _predict(weights, f)
                 score = 100 * raw
                 method = "heldout_validated_model_rank"
                 if full:
@@ -496,6 +548,7 @@ def scan(config, roster_raw, price_raw):
 
 
 def configure_parser(p):
+    p.add_argument("--rust-preview", action="store_true")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--roster", type=Path, required=True)
     p.add_argument("--bars", type=Path, required=True)
@@ -504,7 +557,7 @@ def configure_parser(p):
     mode.add_argument("--verify", type=Path)
 
 
-def scan_files(manifest, roster, bars):
+def scan_files(manifest, roster, bars, *, rust_preview=False):
     def unique_pairs(pairs):
         result = {}
         for k, v in pairs:
@@ -514,11 +567,15 @@ def scan_files(manifest, roster, bars):
         return result
 
     config = json.loads(_read(manifest, 65536), object_pairs_hook=unique_pairs)
-    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20))
+    backends = {}
+    if rust_preview:
+        from .rust_rank import NativeModel, RankBatch
+        backends = {"rank_batch": RankBatch(), "model": NativeModel()}
+    return scan(config, _read(roster, 160 << 20), _read(bars, 160 << 20), **backends)
 
 
 def run_cli(args):
-    result = scan_files(args.manifest, args.roster, args.bars)
+    result = scan_files(args.manifest, args.roster, args.bars, rust_preview=getattr(args, "rust_preview", False))
     payload = encoded(result)
     if args.verify:
         if payload != _read(args.verify, 100 << 20):
