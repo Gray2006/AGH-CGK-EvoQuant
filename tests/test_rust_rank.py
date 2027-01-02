@@ -105,6 +105,7 @@ def test_daily_hits_ties_small_days_and_invalid_counts(monkeypatch):
 def test_decimal_risk_and_full_ledger(tmp_path, monkeypatch):
     import json
     from decimal import Decimal
+
     from evoquant.portfolio import covariance, portfolio_report, rust_portfolio, write_demo
 
     native = pytest.importorskip("evo_rank")

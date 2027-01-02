@@ -871,6 +871,7 @@ def main(argv: list[str] | None = None) -> int:
                 prior = read_object(args.report, REPORT_LIMIT) if args.action.startswith("verify-") else None
                 contract = report_contract(prior) if prior is not None else CONTRACT
                 from contextlib import nullcontext
+
                 from .portfolio import rust_portfolio
 
                 with rust_portfolio() if args.rust_preview else nullcontext():
