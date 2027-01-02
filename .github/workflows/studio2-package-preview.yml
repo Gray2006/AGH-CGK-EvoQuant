@@ -26,8 +26,10 @@ jobs:
           python -c "import importlib.util; assert importlib.util.find_spec('PIL') is None; assert importlib.util.find_spec('playwright') is None"
       - name: Freeze additive Studio 2 runtime
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --add-data "src/evoquant/studio2.html:evoquant" --collect-data webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments --hidden-import agh_cgk.exploration packaging/studio2_entry.py
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name EvoQuant --icon assets/brand/project-icon.ico --add-data "src/evoquant/assets/*.png:evoquant/assets" --add-data "src/evoquant/studio2.html:evoquant" --collect-data webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import agh_cgk.tasks --hidden-import agh_cgk.experiments --hidden-import agh_cgk.exploration --exclude-module agh_cgk.user_relation --exclude-module agh_cgk.adapters packaging/studio2_entry.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify finance-only CGK modules
+        run: python packaging/check_finance_bundle.py dist/EvoQuant/EvoQuant.exe
       - name: Run actual frozen WebView2 and engine bridge
         run: |
           New-Item -ItemType Directory -Force receipts | Out-Null
