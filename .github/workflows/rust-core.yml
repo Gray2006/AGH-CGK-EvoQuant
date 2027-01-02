@@ -42,6 +42,12 @@ jobs:
           python -c "import evo_rank"
       - run: |
           python -m pytest -o addopts= -q --junitxml=contracts.xml tests/test_rust_rank.py tests/test_scan_validation_cache.py tests/test_market_scan.py
+      - name: Install, reinstall, exercise and remove the standalone preview
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: windows
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: python packaging/standalone/check.py
       - if: failure()
         shell: python
         run: |
