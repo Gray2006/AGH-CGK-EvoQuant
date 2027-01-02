@@ -42,7 +42,21 @@ jobs:
           python -c "import evo_rank"
       - run: |
           python -m pytest -o addopts= -q --junitxml=contracts.xml tests/test_rust_rank.py tests/test_scan_validation_cache.py tests/test_market_scan.py
-      - name: Install, reinstall, exercise and remove the standalone preview
+      - uses: actions/checkout@v6
+        if: runner.os == 'Windows'
+        with:
+          ref: 82e4b56f57464a12e78f88977d2c6ffe6eeb15e5
+          path: prior
+          persist-credentials: false
+      - name: Build and verify the previous preview with AGH 5.14
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: windows
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: |
+          $env:RUNNER_TEMP = (New-Item -ItemType Directory "$env:RUNNER_TEMP/old-preview").FullName
+          python prior/packaging/standalone/check.py
+      - name: Upgrade to AGH 5.16, reinstall, exercise and remove the preview
         if: runner.os == 'Windows'
         env:
           QT_QPA_PLATFORM: windows
