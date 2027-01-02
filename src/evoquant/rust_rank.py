@@ -18,13 +18,7 @@ class RankBatch:
             if evo_rank.API_VERSION != 1 or len(members) > 2**20:
                 raise ValueError("sector API or dimensions")
             result = evo_rank.sector_batch(market, members, policy)
-            if not isinstance(result, list) or len(result) != len(members) or any(
-                row is not None and (
-                    not isinstance(row, tuple) or len(row) != 6
-                    or any(type(x) is not float or not isfinite(x) for x in row)
-                    or any(not 0 <= row[i] <= 1 for i in (1, 2, 5))
-                ) for row in result
-            ):
+            if not evo_rank.valid_sectors(result, len(members)):
                 raise ValueError("invalid sector response")
         except (ImportError, OSError, AttributeError, ValueError, TypeError, RuntimeError, OverflowError):
             self.fallbacks += 1
@@ -41,13 +35,10 @@ class RankBatch:
 
             if evo_rank.API_VERSION != 1 or width > 256 or len(rows) * width > 2**20:
                 raise ValueError("rank API or dimensions")
-            if any(type(x) is not float for col in columns for x in col):
+            if not evo_rank.valid_columns(columns, width, len(rows), False):
                 raise TypeError("unsupported scalar")
             result = evo_rank.percentiles(columns)
-            if len(result) != width or any(
-                len(col) != len(rows) or any(type(x) is not float or not isfinite(x) or not 0 <= x <= 1 for x in col)
-                for col in result
-            ):
+            if not evo_rank.valid_columns(result, width, len(rows), True):
                 raise ValueError("invalid rank response")
         except (ImportError, OSError, AttributeError, ValueError, TypeError, RuntimeError, OverflowError):
             self.fallbacks += 1

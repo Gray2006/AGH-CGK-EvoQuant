@@ -75,3 +75,12 @@ def test_sector_response_rejected_before_ranking(monkeypatch):
     assert batch.fallbacks == 14 and batch.sector_calls == 0
     with pytest.raises(ValueError, match="sector response"):
         scan(*args, rank_batch=RankBatch(strict=True))
+
+
+def test_native_validation_rejects_bad_shapes_and_scalars():
+    native = pytest.importorskip("evo_rank")
+    assert not native.valid_columns([[True]], 1, 1, False)
+    assert not native.valid_columns([[1.1]], 1, 1, True)
+    assert not native.valid_columns([[0.]], 1, 2, True)
+    assert not native.valid_sectors([(0., 0., 2., 0., 0., 1.)], 1)
+    assert native.valid_sectors([None, (2., 0., 1., -1., 0., 0.)], 2)

@@ -50,6 +50,8 @@ fn percentiles(py: Python<'_>, mut columns: Vec<Vec<f64>>) -> PyResult<Vec<Vec<f
 #[pymodule]
 fn evo_rank(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(valid_columns, m)?)?;
+    m.add_function(wrap_pyfunction!(valid_sectors, m)?)?;
     m.add_function(wrap_pyfunction!(sector_batch, m)?)?;
     m.add_function(wrap_pyfunction!(calibrate, m)?)?;
     m.add_function(wrap_pyfunction!(predict, m)?)?;
@@ -195,4 +197,49 @@ fn sector_batch(
         .into_iter()
         .map(|member| sector::factors(market, member, policy).map_err(PyValueError::new_err))
         .collect()
+}
+
+use pyo3::types::{PyFloat, PyList, PyTuple};
+
+// Validate the Python return object before downstream consumers use it.
+#[pyfunction]
+fn valid_sectors(rows: &Bound<'_, PyList>, expected: usize) -> bool {
+    if rows.len() != expected || expected > LIMIT {
+        return false;
+    }
+    rows.iter().all(|row| {
+        if row.is_none() {
+            return true;
+        }
+        let Ok(items) = row.cast_exact::<PyTuple>() else {
+            return false;
+        };
+        items.len() == 6
+            && items.iter().enumerate().all(|(i, item)| {
+                let Ok(x) = item.cast_exact::<PyFloat>() else {
+                    return false;
+                };
+                let v = x.value();
+                v.is_finite() && (!matches!(i, 1 | 2 | 5) || (0.0..=1.0).contains(&v))
+            })
+    })
+}
+
+#[pyfunction]
+fn valid_columns(columns: &Bound<'_, PyList>, width: usize, height: usize, ranked: bool) -> bool {
+    if columns.len() != width || width > 256 || width.saturating_mul(height) > LIMIT {
+        return false;
+    }
+    columns.iter().all(|col| {
+        let Ok(values) = col.cast_exact::<PyList>() else {
+            return false;
+        };
+        values.len() == height
+            && values.iter().all(|item| {
+                let Ok(x) = item.cast_exact::<PyFloat>() else {
+                    return false;
+                };
+                !ranked || (0.0..=1.0).contains(&x.value())
+            })
+    })
 }
