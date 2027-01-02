@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
@@ -172,6 +174,81 @@ def _legacy(contract):
     return contract == LEGACY_CONTRACT
 
 
+@dataclass
+class RiskRuntime:
+    strict: bool = False
+    matrices: int = 0
+    settlements: int = 0
+    fallbacks: int = 0
+
+
+_risk_runtime = ContextVar("portfolio_risk_runtime", default=None)
+
+
+@contextmanager
+def rust_portfolio(*, strict=False):
+    """Select the Decimal kernel within one offline simulation or replay."""
+    runtime = RiskRuntime(strict)
+    token = _risk_runtime.set(runtime)
+    try:
+        yield runtime
+    finally:
+        _risk_runtime.reset(token)
+
+
+def _settle(cash, held, side, qty, price, fee):
+    runtime = _risk_runtime.get()
+    buy = side == "buy"
+    if runtime is not None:
+        try:
+            import evo_rank
+
+            if evo_rank.API_VERSION != 1:
+                raise ValueError("risk API")
+            balance, lots = evo_rank.settle_fill(cash, held, buy, qty, price, fee)
+            if type(balance) is not int or type(lots) is not int or min(balance, lots) < 0:
+                raise ValueError("invalid simulated balances")
+        except (ImportError, OSError, TypeError, ValueError, RuntimeError, AttributeError, OverflowError):
+            runtime.fallbacks += 1
+            if runtime.strict:
+                raise
+        else:
+            runtime.settlements += 1
+            return balance, lots
+    return cash + qty * price * (-1 if buy else 1) - fee, held + (qty if buy else -qty)
+
+
+def _native_covariance(runtime, names, values, lookback):
+    try:
+        import evo_rank
+
+        if evo_rank.API_VERSION != 1 or len(names) > MAX_ASSETS or not 2 <= lookback <= MAX_SESSIONS:
+            raise ValueError("invalid risk matrix")
+        columns = [values[name] for name in names]
+        if any(type(x) is not Decimal or not x.is_finite() for col in columns for x in col):
+            raise ValueError("unsupported risk value")
+        upper = evo_rank.decimal_gram(columns, ZERO)
+        if len(upper) != len(names)*(len(names)+1)//2 or any(
+            type(x) is not Decimal or not x.is_finite() for x in upper
+        ):
+            raise ValueError("invalid covariance response")
+        raw = {}
+        products = iter(upper)
+        for i, a in enumerate(names):
+            for b in names[i:]:
+                v = next(products) / (lookback-1)
+                if a == b and v < ZERO:
+                    raise ValueError("negative variance")
+                raw[a, b] = raw[b, a] = max(v, D("0.00000001")) if a == b else v * D("0.8")
+    except (ImportError, OSError, TypeError, ValueError, RuntimeError, AttributeError, OverflowError):
+        runtime.fallbacks += 1
+        if runtime.strict:
+            raise
+        return None
+    runtime.matrices += 1
+    return {(a, b): raw[a, b] for a in names for b in names}
+
+
 def covariance(histories, lookback):
     """Trailing paired simple returns, 20% off-diagonal shrinkage plus variance floor."""
     names = sorted(histories)
@@ -185,6 +262,11 @@ def covariance(histories, lookback):
             r = [b / a - 1 for a, b in pairwise(prices)]
             avg = sum(r, ZERO) / lookback
             values[name] = [x - avg for x in r]
+        runtime = _risk_runtime.get()
+        if runtime is not None and names:
+            matrix = _native_covariance(runtime, names, values, lookback)
+            if matrix is not None:
+                return matrix
         result = {}
         for a in names:
             for b in names:
@@ -460,8 +542,8 @@ def _simulate(
                             order_id = f"{i}:{n}:{side}"
                             book.submit(order_id, Order(n, side, qty, price, transaction_fee))
                             book.fill(order_id, price)
-                            cash += qty * price * (-1 if side == "buy" else 1) - transaction_fee
-                            holdings[n] += qty * (1 if side == "buy" else -1)
+                            # Independent simulated balance, reconciled against PaperLedger below.
+                            cash, holdings[n] = _settle(cash, holdings[n], side, qty, price, transaction_fee)
                             if (
                                 cash != book.available
                                 or any(holdings[k] != book.holdings(k) for k in names)

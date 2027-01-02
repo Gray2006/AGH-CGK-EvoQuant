@@ -100,3 +100,25 @@ def test_daily_hits_ties_small_days_and_invalid_counts(monkeypatch):
     assert NativeModel().daily_hits(days) is None
     with pytest.raises(ValueError):
         model.daily_hits(days)
+
+
+def test_decimal_risk_and_full_ledger(tmp_path, monkeypatch):
+    import json
+    from decimal import Decimal
+    from evoquant.portfolio import covariance, portfolio_report, rust_portfolio, write_demo
+
+    native = pytest.importorskip("evo_rank")
+    path = write_demo(tmp_path / "demo")
+    manifest = json.loads(path.read_bytes())
+    for mode in ("inverse_volatility", "greedy_min_variance"):
+        manifest["allocation_mode"] = mode
+        path.write_bytes(encoded(manifest))
+        expected = encoded(portfolio_report(path))
+        with rust_portfolio(strict=True) as runtime:
+            assert encoded(portfolio_report(path)) == expected
+            assert runtime.matrices and runtime.settlements and not runtime.fallbacks
+    prices = {"a": [Decimal(10), Decimal(9), Decimal(11)]}
+    reference = covariance(prices, 2)
+    monkeypatch.setattr(native, "decimal_gram", lambda *_: [float("nan")])
+    with rust_portfolio() as runtime:
+        assert covariance(prices, 2) == reference and runtime.fallbacks == 1

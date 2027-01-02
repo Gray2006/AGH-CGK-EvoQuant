@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub mod holdout;
+pub mod settlement;
 pub type ContractResult<T> = Result<T, &'static str>;
 const LIMIT: usize = 1 << 20;
 pub type Calibration = (Vec<Option<f64>>, Vec<usize>, Vec<usize>);

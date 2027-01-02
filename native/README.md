@@ -18,3 +18,9 @@ cargo clippy --locked --manifest-path native/Cargo.toml -p calibration -p sector
 ## 集成验证
 
 同一仓库的原生模块共用 `native/Cargo.lock`。在已安装项目依赖的隔离 Python 3.12 环境中运行 `python -m pip install ./native/rank`。双平台工作流位于 `.github/workflows/rust-core.yml`。模块内部版本独立于应用版本。调用方按 API 版本 1 检查兼容性，旧宿主可继续使用 Python 路径。
+
+## 离线组合模拟
+
+在组合模拟、研究及对应复核命令中传入 `--rust-preview`，或使用 `with evoquant.portfolio.rust_portfolio(strict=True) as runtime:`。严格模式在无法调用原生计算时抛出异常。普通模式允许回退。通过 `runtime.matrices`、`runtime.settlements` 和 `runtime.fallbacks` 核对实际执行。
+
+Rust 仅对称计算上三角，乘加沿用宿主的 40 位 Decimal 上下文。整手成交用整数最小货币单位及检查溢出的运算，仍逐笔与独立模拟账本核对，账本不一致时终止。未接入真实交易。去掉开关即可使用原路径复核同一份报告。

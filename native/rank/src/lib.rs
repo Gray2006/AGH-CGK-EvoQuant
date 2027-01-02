@@ -50,6 +50,8 @@ fn percentiles(py: Python<'_>, mut columns: Vec<Vec<f64>>) -> PyResult<Vec<Vec<f
 #[pymodule]
 fn evo_rank(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("API_VERSION", 1)?;
+    m.add_function(wrap_pyfunction!(settle_fill, m)?)?;
+    m.add_function(wrap_pyfunction!(decimal_gram, m)?)?;
     m.add_function(wrap_pyfunction!(daily_hits, m)?)?;
     m.add_function(wrap_pyfunction!(valid_columns, m)?)?;
     m.add_function(wrap_pyfunction!(valid_sectors, m)?)?;
@@ -250,4 +252,41 @@ fn daily_hits(
     days: Vec<Vec<calibration::holdout::Record>>,
 ) -> PyResult<Vec<calibration::holdout::Hits>> {
     calibration::holdout::daily(&days).map_err(PyValueError::new_err)
+}
+
+// Keep every product and addition in the caller's Decimal context.
+// Symmetry avoids a second evaluation of each off-diagonal entry.
+#[pyfunction]
+fn decimal_gram<'py>(
+    columns: Vec<Vec<Bound<'py, PyAny>>>,
+    zero: Bound<'py, PyAny>,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let n = columns.first().map_or(0, Vec::len);
+    if columns.len() > 8 || !(2..=2000).contains(&n) || columns.iter().any(|c| c.len() != n) {
+        return Err(PyValueError::new_err("invalid covariance dimensions"));
+    }
+    let mut upper = Vec::new();
+    for (i, col) in columns.iter().enumerate() {
+        for other in &columns[i..] {
+            let mut sum = zero.clone();
+            for (x, y) in col.iter().zip(other) {
+                sum = sum.add(x.mul(y)?)?;
+            }
+            upper.push(sum);
+        }
+    }
+    Ok(upper)
+}
+
+#[pyfunction]
+fn settle_fill(
+    cash: u128,
+    held: u128,
+    buy: bool,
+    lots: u128,
+    price: u128,
+    fee: u128,
+) -> PyResult<(u128, u128)> {
+    calibration::settlement::settle(cash, held, buy, lots, price, fee)
+        .ok_or_else(|| PyValueError::new_err("invalid simulated settlement"))
 }
